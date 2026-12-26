@@ -277,7 +277,9 @@ class _EntryEditorState extends State<_EntryEditor>
     _saveSoon = null;
     final wanted = _wanted;
     // During another write, what the journal has is about to change.
-    if (_writes > 0 || wanted != _stored) await attempt(() => _write(wanted));
+    if (_writes > 0 || wanted != _stored) {
+      await attempt(() => _write(wanted).timeout(patience));
+    }
     // More may have been typed in the meantime. That has a timer of its own.
     if (mounted) setState(() => _unsaved = _wanted != _stored);
   }

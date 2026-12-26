@@ -73,8 +73,8 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
     if (!await QuitGuard.askAll()) return;
     try {
       // By hand, or the unlock screen would ask for a fingerprint on the way out.
-      await widget.vault.lock(byHand: true);
-      await _closed;
+      await widget.vault.lock(byHand: true).timeout(patience);
+      await _closed?.timeout(patience);
     } catch (error, stack) {
       debugPrint('${error.runtimeType}\n$stack');
     }

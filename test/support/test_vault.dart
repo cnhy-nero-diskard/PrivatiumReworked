@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -35,6 +36,15 @@ final class TestVault {
   /// What the app has open, to look at and to change behind its back.
   JournalDatabase get database => vault.database;
   Journal get journal => Journal(database);
+
+  /// Keeps every change waiting until it is released.
+  ({Future<void> holding, void Function() release}) holdStorage() {
+    final released = Completer<void>();
+    return (
+      holding: database.change(() => released.future),
+      release: released.complete,
+    );
+  }
 
   /// A copy of the files from the moment the app ended.
   Directory? _left;

@@ -1,5 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+/// How long something may take to be written, before the app says that it failed
+/// or quits without it. Storage that needs longer has stopped answering.
+const patience = Duration(seconds: 15);
+
 /// For a page that may have something to save, or to ask, before the app quits.
 ///
 /// Flutter asks everyone who listens for that, in the order they came. The app

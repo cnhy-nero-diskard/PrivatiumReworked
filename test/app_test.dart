@@ -93,6 +93,20 @@ void main() {
     });
   });
 
+  testWidgets('quits if the storage never answers, also while it is locking', (
+    tester,
+  ) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.pumpApp(test);
+    final (:holding, :release) = test.holdStorage();
+    final locking = test.vault.lock();
+    await tester.askToQuit();
+    expect(test.ended, isFalse);
+    await tester.until(() => test.ended, reason: 'for the app to end');
+    release();
+    await tester.finish(() => Future.wait([holding, locking]));
+  });
+
   testWidgets('asks for no fingerprint on its way out', (tester) async {
     final test = await TestVault.withJournal(tester);
     await tester.runAsync(

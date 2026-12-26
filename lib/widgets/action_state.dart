@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -60,7 +61,7 @@ String? explain(Object error, StackTrace stack) {
           'the app on this device to open it.';
     case NameTaken():
       return 'There is already one by that name.';
-    case JournalUnavailable():
+    case JournalUnavailable() || TimeoutException():
       return "The journal file can't be used right now. This device's storage "
           'may be full, or another app may have the file open.';
     case BiometricException(:final problem):

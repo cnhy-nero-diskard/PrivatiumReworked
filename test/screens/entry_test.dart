@@ -371,6 +371,21 @@ void main() {
       expect(find.text('Leave without saving?'), findsNothing);
       expect(find.byType(DatePickerDialog), findsOneWidget);
       expect(test.ended, isFalse);
+      // The last request may still be trying to save.
+      await tester.finish(test.vault.lock);
+    });
+
+    testWidgets('or the storage never answers', (tester) async {
+      final test = await writing(tester);
+      final (:holding, :release) = test.holdStorage();
+      await tester.askToQuit();
+      await tester.see(find.text('Leave without saving?'));
+      expect(find.text('Not saved'), findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.choose(find.text('Leave'));
+      await tester.until(() => test.ended, reason: 'for the app to end');
+      release();
+      await tester.finish(() => holding);
     });
 
     testWidgets('and an entry that cannot be deleted stays', (tester) async {
