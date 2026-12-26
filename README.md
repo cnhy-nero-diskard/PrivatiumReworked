@@ -21,6 +21,7 @@ These are the fixed choices for the MVP. Adding or swapping one is a decision fo
 | Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up |
 | Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package |
 | SHA-256 | `crypto` | Only for the checksum in the recovery code |
+| Where files go | `path_provider` | Finds the app's own folder on each platform |
 | Google Drive | `googleapis` | The Drive client only. The sign-in package is picked in M5 |
 
 Two of these add native code while the app is being built, never while it runs: `sqlite3` downloads its SQLCipher library from the package's GitHub release and checks it against a SHA-256 hash, and `sodium` compiles libsodium once for each CPU type, so the first Android build takes a few minutes.

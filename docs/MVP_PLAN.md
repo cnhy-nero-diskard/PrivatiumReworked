@@ -220,9 +220,10 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M1. Vault
 
-- [ ] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
+- [x] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
+  - Built: keyring.enc and the database are written after the three words are typed back, not before the code is shown as in Flows. Quitting setup halfway then leaves nothing behind. Passwords need at least 10 characters.
 - [ ] Argon2id settings tuned on a real Android phone and stored in keyring.enc
-- [ ] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
+- [x] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
 - [ ] Unlock works by password, by recovery code and by biometrics on both platforms
 - [ ] Auto-lock closes the database after the set time in the background
 - [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on

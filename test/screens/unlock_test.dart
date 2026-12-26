@@ -1,0 +1,178 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/vault/biometric_seal.dart';
+import 'package:privatium/vault/vault.dart';
+
+import '../support/test_vault.dart';
+
+const _home = 'Your journal is open, and still empty.';
+
+void main() {
+  /// A locked journal, on screen.
+  Future<TestVault> locked(
+    WidgetTester tester, {
+    bool biometrics = false,
+    bool byHand = false,
+  }) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.finish(() async {
+      if (biometrics) await test.vault.turnOnBiometrics();
+      await test.vault.lock(byHand: byHand);
+    });
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpApp(test);
+    return test;
+  }
+
+  testWidgets('opens with the password only', (tester) async {
+    await locked(tester);
+    expect(find.textContaining('fingerprint'), findsNothing);
+
+    await tester.type('Password', 'a wrong password');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.see(find.text("That isn't the password."));
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+
+    await tester.type('Password', testPassword);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.see(find.text(_home));
+    expect(find.text('Forgot your password?'), findsNothing);
+  });
+
+  testWidgets('opens with the recovery code, then takes a new password', (
+    tester,
+  ) async {
+    final test = await locked(tester);
+    final words = test.recoveryCode.words;
+    await tester.scrollAndTap(find.text('Forgot your password?'));
+    await tester.pump();
+
+    await tester.type('Recovery code', words.take(12).join(' '));
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.textContaining('has 24 words, and this has 12'));
+
+    await tester.type('Recovery code', '${('abandon ' * 23)}art');
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.textContaining('That code is for another journal'));
+
+    await tester.type('Recovery code', words.join('\n').toUpperCase());
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.text(_home));
+
+    await tester.scrollAndTap(find.text('Forgot your password?'));
+    await tester.see(field('New password'));
+    expect(field('Current password'), findsNothing);
+    await tester.type('New password', 'the next password');
+    await tester.type('Repeat new password', 'the next password');
+    await tester.scrollAndTap(
+      find.widgetWithText(FilledButton, 'Change password'),
+    );
+    await tester.see(find.text('Your new password works from now on.'));
+    await tester.see(find.text(_home));
+    expect(find.text('Forgot your password?'), findsNothing);
+
+    await tester.finish(test.vault.lock);
+    await tester.type('Password', 'the next password');
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.text(_home));
+  });
+
+  testWidgets('asks for a fingerprint by itself', (tester) async {
+    final test = await locked(tester, biometrics: true);
+
+    await tester.see(find.text(_home));
+    expect(test.biometrics.prompts, 1);
+  });
+
+  testWidgets('asks once, and then only when its button is pressed', (
+    tester,
+  ) async {
+    final test = await TestVault.withJournal(tester);
+    test.biometrics.problem = null;
+    await tester.finish(() async {
+      await test.vault.turnOnBiometrics();
+      await test.vault.lock();
+    });
+    test.biometrics.problem = BiometricProblem.cancelled;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpApp(test);
+    await tester.until(() => test.biometrics.prompts == 1);
+
+    // Closing the system's prompt brings the app to the front again.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(test.biometrics.prompts, 1);
+    expect(find.text('Your journal is locked'), findsOneWidget);
+
+    test.biometrics.problem = null;
+    await tester.scrollAndTap(find.text('Use fingerprint or face'));
+    await tester.see(find.text(_home));
+    expect(test.biometrics.prompts, 2);
+  });
+
+  testWidgets('leaves someone who pressed Lock alone', (tester) async {
+    final test = await locked(tester, biometrics: true, byHand: true);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(test.biometrics.prompts, 0);
+    expect(find.text('Use fingerprint or face'), findsOneWidget);
+  });
+
+  testWidgets('waits to ask until the app is in front', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.pumpApp(test);
+    await tester.finish(test.vault.turnOnBiometrics);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.finish(test.vault.lock);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Your journal is locked'), findsOneWidget);
+    expect(test.biometrics.prompts, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.see(find.text(_home));
+    expect(test.biometrics.prompts, 1);
+  });
+
+  testWidgets('says why biometrics no longer work, and takes the password', (
+    tester,
+  ) async {
+    final test = await locked(tester, biometrics: true, byHand: true);
+    test.biometrics.problem = BiometricProblem.invalidated;
+    await tester.scrollAndTap(find.text('Use fingerprint or face'));
+    await tester.see(find.textContaining('biometric unlock is off'));
+    expect(find.text('Use fingerprint or face'), findsNothing);
+
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.text(_home));
+  });
+
+  testWidgets('says something even when it runs into a bug', (tester) async {
+    final test = await locked(tester, biometrics: true, byHand: true);
+    test.biometrics.error = UnsupportedError('a message with secrets');
+    final log = <String?>[];
+    final original = debugPrint;
+    debugPrint = (message, {wrapWidth}) => log.add(message);
+    await tester.scrollAndTap(find.text('Use fingerprint or face'));
+    await tester.see(find.text('Something went wrong. Try again.'));
+    debugPrint = original;
+
+    expect(log.single, contains('UnsupportedError'));
+    expect(log.single, isNot(contains('a message with secrets')));
+  });
+
+  testWidgets('tells a damaged journal from a wrong password', (tester) async {
+    final test = await locked(tester);
+    final journal = test.file('journal.db');
+    journal.writeAsBytesSync(journal.readAsBytesSync()..[60] ^= 1);
+
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.textContaining('is damaged'));
+    expect(test.vault.status, VaultStatus.locked);
+  });
+}

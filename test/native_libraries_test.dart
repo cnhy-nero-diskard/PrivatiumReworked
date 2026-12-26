@@ -19,6 +19,16 @@ void main() {
       expect(rows.single.values.single, startsWith('4.'));
     });
 
+    test('keeps temporary tables in memory, as they are not encrypted', () {
+      final options = db
+          .select('PRAGMA compile_options')
+          .map((row) => row.values.single);
+
+      // 2 means memory unless told otherwise, 3 means always.
+      expect(options, contains(matches(r'^TEMP_STORE=[23]$')));
+      expect(db.select('PRAGMA temp_store').single.values.single, isNot(1));
+    });
+
     test('has FTS5 for search', () {
       db
         ..execute('CREATE VIRTUAL TABLE notes USING fts5(title, body)')

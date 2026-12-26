@@ -165,6 +165,8 @@ final class KeyringFile {
     await next.writeAsString(keyring.encode(), flush: true);
     await next.rename(_file.path);
   }
+
+  Future<void> delete() => _file.delete();
 }
 
 /// The data key locked with a key that Argon2id makes from the password.

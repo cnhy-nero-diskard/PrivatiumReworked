@@ -1,0 +1,118 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../data/journal_database.dart';
+import '../vault/biometric_seal.dart';
+import '../vault/keyring.dart';
+import '../vault/recovery_code.dart';
+
+/// For a page with buttons that can fail or take a while.
+mixin ActionState<T extends StatefulWidget> on State<T> {
+  /// Whether something started with [run] is still going.
+  bool busy = false;
+
+  /// What to say about the last thing that went wrong.
+  String? problem;
+
+  /// Does [action], and sets [problem] if it fails.
+  Future<void> attempt(Future<void> Function() action) async {
+    String? problem;
+    try {
+      await action();
+    } catch (error, stack) {
+      problem = _explain(error, stack);
+    }
+    if (mounted) setState(() => this.problem = problem);
+  }
+
+  /// Does [action] like [attempt], and is [busy] until it is done. A second
+  /// press in the meantime does nothing.
+  Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      problem = null;
+    });
+    try {
+      await attempt(action);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+}
+
+/// What to tell someone about [error], or null if they already know.
+String? _explain(Object error, StackTrace stack) {
+  switch (error) {
+    case WrongPassword():
+      return "That isn't the password.";
+    case WrongRecoveryCode():
+      return 'That code is for another journal, or a newer one has replaced it.';
+    case RecoveryCodeException(:final message):
+      return message;
+    case JournalUnreadable():
+      return "The journal file on this device is damaged and can't be opened.";
+    case BiometricException(:final problem):
+      return switch (problem) {
+        BiometricProblem.cancelled => null,
+        BiometricProblem.lockedOut =>
+          'Too many tries. Use your password for now.',
+        BiometricProblem.unavailable =>
+          "Biometrics can't be used right now. Use your password.",
+        BiometricProblem.invalidated =>
+          'The fingerprints or faces on this device have changed, so biometric '
+              'unlock is off. You can turn it on again in Settings.',
+      };
+    case FileSystemException():
+      return "Couldn't use this device's storage. It may be full.";
+    default:
+      // Without the error's message, which could quote what was typed.
+      debugPrint('${error.runtimeType}\n$stack');
+      return 'Something went wrong. Try again.';
+  }
+}
+
+/// The main button of a page with [ActionState].
+class ActionButton extends StatelessWidget {
+  const ActionButton({
+    super.key,
+    required this.label,
+    required this.busy,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    onPressed: busy ? null : onPressed,
+    child: busy
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: 'Working',
+            ),
+          )
+        : Text(label),
+  );
+}
+
+/// Shows [ActionState.problem], and has screen readers say it.
+class ProblemText extends StatelessWidget {
+  const ProblemText(this.problem, {super.key});
+
+  final String problem;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      problem,
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    ),
+  );
+}

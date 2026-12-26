@@ -1,0 +1,519 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/vault/biometric_seal.dart';
+import 'package:privatium/vault/keyring.dart';
+import 'package:privatium/vault/recovery_code.dart';
+import 'package:privatium/vault/vault.dart';
+import 'package:privatium/vault/vault_crypto.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../support/fake_biometric_seal.dart';
+import '../support/hex.dart';
+import '../support/test_vault.dart';
+
+void main() {
+  late VaultCrypto crypto;
+  late Directory folder;
+  late FakeBiometricSeal biometrics;
+
+  setUpAll(() async => crypto = await VaultCrypto.load());
+  setUp(() async {
+    folder = await Directory.systemTemp.createTemp('privatium_vault_');
+    biometrics = FakeBiometricSeal();
+  });
+  tearDown(() => folder.delete(recursive: true));
+
+  File file(String name) => File('${folder.path}/$name');
+
+  /// What starting the app does.
+  Future<Vault> start() async {
+    final vault = await Vault.open(
+      folder: folder,
+      crypto: crypto,
+      biometrics: biometrics,
+      settings: quickArgon2,
+    );
+    addTearDown(vault.lock);
+    return vault;
+  }
+
+  /// Goes through setup, and returns the vault with its recovery code.
+  Future<(Vault, RecoveryCode)> setUpJournal() async {
+    final vault = await start();
+    final journal = await vault.prepare(testPassword);
+    await vault.create(journal);
+    journal.dispose();
+    return (vault, journal.recoveryCode);
+  }
+
+  group('first run', () {
+    test('starts empty', () async {
+      final vault = await start();
+
+      expect(vault.status, VaultStatus.empty);
+      expect(() => vault.database, throwsStateError);
+    });
+
+    test('writes nothing until the recovery code is confirmed', () async {
+      final vault = await start();
+      final journal = await vault.prepare(testPassword);
+
+      expect(folder.listSync(), isEmpty);
+      expect(vault.status, VaultStatus.empty);
+
+      journal.dispose();
+      expect((await start()).status, VaultStatus.empty);
+    });
+
+    test('writes keyring.enc and opens a new journal', () async {
+      final (vault, _) = await setUpJournal();
+
+      expect(vault.status, VaultStatus.unlocked);
+      expect(vault.unlockedWith, UnlockedWith.setup);
+      expect(file('keyring.enc').existsSync(), isTrue);
+      expect(file('journal.db').existsSync(), isTrue);
+
+      final keyring = Keyring.decode(file('keyring.enc').readAsStringSync());
+      expect(
+        await vault.database.readMeta('data_key_id'),
+        toHex(keyring.keyId),
+      );
+    });
+
+    test('never writes the data key where it can be read', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      final keyring = Keyring.decode(file('keyring.enc').readAsStringSync());
+      final dataKey = (await keyring.openWithPassword(
+        crypto,
+        testPassword,
+      )).extractBytes();
+
+      for (final written in folder.listSync().whereType<File>()) {
+        final contents = latin1.decode(written.readAsBytesSync());
+        for (final form in [
+          latin1.decode(dataKey),
+          toHex(dataKey),
+          base64Encode(dataKey),
+        ]) {
+          expect(contents, isNot(contains(form)), reason: written.path);
+        }
+      }
+    });
+
+    test('never replaces a journal that is already there', () async {
+      final (vault, _) = await setUpJournal();
+      final before = file('keyring.enc').readAsStringSync();
+
+      final journal = await vault.prepare('another password');
+      await expectLater(vault.create(journal), throwsStateError);
+      await vault.lock();
+      await expectLater(vault.create(journal), throwsStateError);
+
+      expect(file('keyring.enc').readAsStringSync(), before);
+    });
+
+    test('never replaces one that was put there during setup', () async {
+      final vault = await start();
+      final journal = await vault.prepare(testPassword);
+      for (final name in ['keyring.enc', 'journal.db']) {
+        file(name).writeAsStringSync('from a backup');
+        await expectLater(vault.create(journal), throwsStateError);
+        expect(file(name).readAsStringSync(), 'from a backup');
+        file(name).deleteSync();
+      }
+    });
+
+    test('can be tried again when it fails', () async {
+      final vault = await start();
+      final journal = await vault.prepare(testPassword);
+      final inTheWay = Directory(file('journal.db').path)..createSync();
+
+      await expectLater(vault.create(journal), throwsA(isA<Exception>()));
+      expect(vault.status, VaultStatus.empty);
+      expect(file('keyring.enc').existsSync(), isFalse);
+
+      inTheWay.deleteSync();
+      await vault.create(journal);
+      expect(vault.status, VaultStatus.unlocked);
+    });
+  });
+
+  group('a journal whose key file is unusable', () {
+    test('is damaged, not new, when keyring.enc is missing', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.lock();
+      file('keyring.enc').deleteSync();
+
+      final next = await start();
+      expect(next.status, VaultStatus.damaged);
+      await expectLater(
+        next.create(await next.prepare(testPassword)),
+        throwsStateError,
+      );
+    });
+
+    test('is damaged when keyring.enc is broken, until it is back', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.lock();
+      final good = file('keyring.enc').readAsStringSync();
+      file('keyring.enc').writeAsStringSync(good.substring(9));
+
+      final next = await start();
+      expect(next.status, VaultStatus.damaged);
+
+      file('keyring.enc').writeAsStringSync(good);
+      await next.reload();
+      expect(next.status, VaultStatus.locked);
+      await next.unlockWithPassword(testPassword);
+      expect(next.status, VaultStatus.unlocked);
+    });
+
+    test('says so when the journal itself is damaged, on any page', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.lock();
+      final good = file('journal.db').readAsBytesSync();
+
+      for (var at = 50; at < good.length; at += 4096) {
+        file('journal.db').writeAsBytesSync([...good]..[at] ^= 1);
+        final next = await start();
+        await expectLater(
+          next.unlockWithPassword(testPassword),
+          throwsA(isA<JournalUnreadable>()),
+          reason: 'byte $at',
+        );
+        expect(next.status, VaultStatus.locked);
+      }
+
+      file('journal.db').writeAsBytesSync(good);
+      await vault.unlockWithPassword(testPassword);
+      expect(vault.status, VaultStatus.unlocked);
+    });
+  });
+
+  group('unlocking', () {
+    test('takes the password, and keeps what was written', () async {
+      final (first, _) = await setUpJournal();
+      await first.database.writeMeta('note', 'still here');
+      await first.lock();
+
+      final vault = await start();
+      expect(vault.status, VaultStatus.locked);
+      await vault.unlockWithPassword(testPassword);
+
+      expect(vault.status, VaultStatus.unlocked);
+      expect(vault.unlockedWith, UnlockedWith.password);
+      expect(await vault.database.readMeta('note'), 'still here');
+    });
+
+    test('takes the recovery code', () async {
+      final (first, code) = await setUpJournal();
+      await first.lock();
+
+      final vault = await start();
+      await vault.unlockWithRecoveryCode(
+        RecoveryCode.parse(code.words.join(' ')),
+      );
+
+      expect(vault.status, VaultStatus.unlocked);
+      expect(vault.unlockedWith, UnlockedWith.recoveryCode);
+    });
+
+    test('refuses the wrong password and the wrong code', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.lock();
+
+      await expectLater(
+        vault.unlockWithPassword('not the password'),
+        throwsA(isA<WrongSecret>()),
+      );
+      await expectLater(
+        vault.unlockWithRecoveryCode(RecoveryCode(crypto.randomBytes(32))),
+        throwsA(isA<WrongSecret>()),
+      );
+      expect(vault.status, VaultStatus.locked);
+    });
+
+    test('gives SQLCipher the key that the plan derives', () async {
+      // The keyring from keyring_test.dart, made by other tools. Python's hmac
+      // module worked out the database key that belongs to its data key.
+      file('keyring.enc').writeAsStringSync('''
+{"format": "privatium-keyring-v1", "key_id": "EBESExQVFhcYGRobHB0eHw==",
+"password": {"kdf": "argon2id", "memory_kib": 65536, "iterations": 3,
+"parallelism": 1, "salt": "oKGio6SlpqeoqaqrrK2urw==",
+"nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+"wrapped_key": "B5zqUYXYdEtiqYLCeOV68NzN/HzcUFACLK6Wt+P9psao33L3QASCQdJGCcaTGfPR"},
+"recovery": {"kdf": "hkdf-sha256", "nonce": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaX",
+"wrapped_key": "rEgYe9+17E9fmNQJn7hNfz70L8Zl9lkfxPXqML55I2e40B/EHJU796kBdY3jKHkR"}}
+''');
+      final vault = await start();
+      await vault.unlockWithPassword('correct horse battery staple ñ');
+      await vault.lock();
+
+      final database = sqlite3.open(file('journal.db').path)
+        ..execute(
+          'PRAGMA key = "x\'0342f3436e6ef7c60d1a66150e79adba'
+          '3c6d6f7b07878e57dae3908eef4dd3f6\'"',
+        );
+      addTearDown(database.close);
+      expect(
+        database.select('SELECT value FROM meta WHERE key = ?', [
+          'data_key_id',
+        ]).single['value'],
+        '101112131415161718191a1b1c1d1e1f',
+      );
+    });
+
+    test('copes with two ways in at once', () async {
+      final (vault, code) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      await vault.lock();
+
+      await Future.wait([
+        vault.unlockWithPassword(testPassword),
+        vault.unlockWithBiometrics(),
+        vault.unlockWithRecoveryCode(code),
+      ]);
+
+      expect(vault.status, VaultStatus.unlocked);
+      expect(await vault.database.readMeta('data_key_id'), isNotNull);
+    });
+  });
+
+  group('locking', () {
+    test('drops the journal at once and closes the file', () async {
+      final (vault, _) = await setUpJournal();
+      final database = vault.database;
+      final seen = <VaultStatus>[];
+      vault.addListener(() => seen.add(vault.status));
+
+      final closed = vault.lock(byHand: true);
+      expect(seen, [VaultStatus.locked], reason: 'before the file is closed');
+      expect(() => vault.database, throwsStateError);
+      expect(vault.unlockedWith, isNull);
+      expect(vault.lockedByHand, isTrue);
+
+      await closed;
+      await expectLater(database.readMeta('data_key_id'), throwsA(anything));
+    });
+
+    test('can be followed by an unlock right away', () async {
+      final (vault, _) = await setUpJournal();
+
+      for (var i = 0; i < 3; i++) {
+        final closing = vault.lock();
+        await vault.unlockWithPassword(testPassword);
+        await closing;
+        expect(vault.status, VaultStatus.unlocked);
+        expect(await vault.database.readMeta('data_key_id'), isNotNull);
+      }
+    });
+  });
+
+  group('changing the password', () {
+    test('needs the current one', () async {
+      final (vault, _) = await setUpJournal();
+
+      await expectLater(
+        vault.changePassword(current: 'a guess', next: 'the next password'),
+        throwsA(isA<WrongSecret>()),
+      );
+      await vault.lock();
+      await vault.unlockWithPassword(testPassword);
+    });
+
+    test('works from the next start on, and keeps the code', () async {
+      final (first, code) = await setUpJournal();
+      await first.changePassword(
+        current: testPassword,
+        next: 'the next password',
+      );
+      await first.lock();
+
+      final vault = await start();
+      await expectLater(
+        vault.unlockWithPassword(testPassword),
+        throwsA(isA<WrongSecret>()),
+      );
+      await vault.unlockWithPassword('the next password');
+      await vault.lock();
+      await vault.unlockWithRecoveryCode(code);
+      expect(vault.status, VaultStatus.unlocked);
+    });
+
+    test('works without the old one only after the recovery code', () async {
+      final (vault, code) = await setUpJournal();
+      await expectLater(
+        vault.replaceForgottenPassword('the next password'),
+        throwsStateError,
+      );
+      await vault.lock();
+
+      await vault.unlockWithRecoveryCode(code);
+      await vault.replaceForgottenPassword('the next password');
+      await expectLater(
+        vault.replaceForgottenPassword('and another one'),
+        throwsStateError,
+      );
+      await vault.lock();
+      await vault.unlockWithPassword('the next password');
+      expect(vault.status, VaultStatus.unlocked);
+    });
+  });
+
+  test('a new recovery code takes over once it is confirmed', () async {
+    final (vault, old) = await setUpJournal();
+    await expectLater(
+      vault.newRecoveryCode(password: 'a guess'),
+      throwsA(isA<WrongSecret>()),
+    );
+
+    final next = await vault.newRecoveryCode(password: testPassword);
+    await vault.lock();
+    await vault.unlockWithRecoveryCode(old);
+
+    await vault.useRecoveryCode(next);
+    await vault.lock();
+    await expectLater(
+      vault.unlockWithRecoveryCode(old),
+      throwsA(isA<WrongSecret>()),
+    );
+    await vault.unlockWithRecoveryCode(next);
+    expect(vault.status, VaultStatus.unlocked);
+  });
+
+  group('biometric unlock', () {
+    test('is off until it is turned on, and then survives a restart', () async {
+      final (first, _) = await setUpJournal();
+      expect(first.biometricsOn, isFalse);
+      await first.turnOnBiometrics();
+      await first.lock();
+
+      final vault = await start();
+      expect(vault.biometricsOn, isTrue);
+      await vault.unlockWithBiometrics();
+      expect(vault.status, VaultStatus.unlocked);
+      expect(vault.unlockedWith, UnlockedWith.biometrics);
+    });
+
+    test('asks again every single time', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+
+      for (var time = 1; time <= 3; time++) {
+        await vault.lock();
+        await vault.unlockWithBiometrics();
+        expect(biometrics.prompts, time);
+      }
+    });
+
+    test('stays on after a cancelled prompt', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      await vault.lock();
+
+      for (final problem in [
+        BiometricProblem.cancelled,
+        BiometricProblem.lockedOut,
+        BiometricProblem.unavailable,
+      ]) {
+        biometrics.problem = problem;
+        await expectLater(
+          vault.unlockWithBiometrics(),
+          throwsA(isA<BiometricException>()),
+        );
+        expect(vault.status, VaultStatus.locked);
+        expect(vault.biometricsOn, isTrue);
+      }
+    });
+
+    test('turns itself off when the fingerprints have changed', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      await vault.lock();
+      biometrics.problem = BiometricProblem.invalidated;
+
+      await expectLater(
+        vault.unlockWithBiometrics(),
+        throwsA(isA<BiometricException>()),
+      );
+      expect(vault.biometricsOn, isFalse);
+      expect(file('biometric.key').existsSync(), isFalse);
+
+      await vault.unlockWithPassword(testPassword);
+      expect(vault.status, VaultStatus.unlocked);
+    });
+
+    test('turns itself off when its file has gone', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      await vault.lock();
+      file('biometric.key').deleteSync();
+
+      await expectLater(
+        vault.unlockWithBiometrics(),
+        throwsA(isA<BiometricException>()),
+      );
+      expect(vault.biometricsOn, isFalse);
+    });
+
+    test('refuses a key that belongs to another journal', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      await vault.lock();
+      final json = jsonDecode(
+        file('keyring.enc').readAsStringSync(),
+      ) as Map<String, Object?>;
+      json['key_id'] = base64Encode(List.filled(16, 7));
+      file('keyring.enc').writeAsStringSync(jsonEncode(json));
+
+      final next = await start();
+      await expectLater(
+        next.unlockWithBiometrics(),
+        throwsA(isA<BiometricException>()),
+      );
+      expect(next.biometricsOn, isFalse);
+    });
+
+    test('can be turned off', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.turnOnBiometrics();
+      final sealed = file('biometric.key').readAsBytesSync();
+      await vault.turnOffBiometrics();
+
+      expect(vault.biometricsOn, isFalse);
+      expect(file('biometric.key').existsSync(), isFalse);
+      await expectLater(
+        biometrics.open(sealed),
+        throwsA(isA<BiometricException>()),
+        reason: 'a copy of the old file must not open either',
+      );
+    });
+
+    test('stays off when turning it on is cancelled', () async {
+      final (vault, _) = await setUpJournal();
+      biometrics.problem = BiometricProblem.cancelled;
+
+      await expectLater(
+        vault.turnOnBiometrics(),
+        throwsA(isA<BiometricException>()),
+      );
+      expect(vault.biometricsOn, isFalse);
+      expect(file('biometric.key').existsSync(), isFalse);
+    });
+  });
+
+  test('the auto-lock time starts at 5 minutes and is remembered', () async {
+    final (first, _) = await setUpJournal();
+    expect(first.autoLockAfter, const Duration(minutes: 5));
+    await first.setAutoLockAfter(const Duration(minutes: 1));
+    await first.lock();
+
+    final vault = await start();
+    await vault.unlockWithPassword(testPassword);
+    expect(vault.autoLockAfter, const Duration(minutes: 1));
+  });
+}
