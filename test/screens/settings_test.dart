@@ -1,0 +1,217 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/vault/biometric_seal.dart';
+import 'package:privatium/vault/keyring.dart';
+import 'package:privatium/vault/recovery_code.dart';
+import 'package:privatium/vault/vault.dart';
+
+import '../support/test_vault.dart';
+
+void main() {
+  Future<TestVault> openSettings(WidgetTester tester) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.pumpApp(test);
+    await tester.scrollAndTap(find.byTooltip('Settings'));
+    await tester.see(find.text('Lock automatically'));
+    await tester.pump(const Duration(seconds: 1));
+    return test;
+  }
+
+  testWidgets('changes the auto-lock time', (tester) async {
+    final test = await openSettings(tester);
+    SegmentedButton<Duration> choices() =>
+        tester.widget(find.byType(SegmentedButton<Duration>));
+    expect(choices().selected, {const Duration(minutes: 5)});
+
+    await tester.scrollAndTap(find.text('1 min'));
+    await tester.pump();
+    expect(choices().selected, {const Duration(minutes: 1)});
+
+    await tester.finish(() async {
+      await test.vault.lock();
+      await test.vault.unlockWithPassword(testPassword);
+    });
+    expect(test.vault.autoLockAfter, const Duration(minutes: 1));
+  });
+
+  testWidgets('changes the password', (tester) async {
+    final test = await openSettings(tester);
+    await tester.scrollAndTap(find.text('Change password'));
+    await tester.see(field('Current password'));
+    final button = find.widgetWithText(FilledButton, 'Change password');
+
+    await tester.type('Current password', 'a wrong password');
+    await tester.type('New password', 'the next password');
+    await tester.type('Repeat new password', 'the next password');
+    await tester.scrollAndTap(button);
+    await tester.see(find.text("That isn't the password."));
+
+    await tester.type('Current password', testPassword);
+    await tester.scrollAndTap(button);
+    await tester.see(find.text('Your new password works from now on.'));
+
+    await tester.finish(test.vault.lock);
+    expect(
+      await tester.failure(() => test.vault.unlockWithPassword(testPassword)),
+      isA<WrongPassword>(),
+    );
+    await tester.finish(
+      () => test.vault.unlockWithPassword('the next password'),
+    );
+    expect(test.vault.status, VaultStatus.unlocked);
+  });
+
+  testWidgets('stays on the page until the password is changed', (
+    tester,
+  ) async {
+    await openSettings(tester);
+    await tester.scrollAndTap(find.text('Change password'));
+    await tester.see(field('Current password'));
+    await tester.type('Current password', testPassword);
+    await tester.type('New password', 'the next password');
+    await tester.type('Repeat new password', 'the next password');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.scrollAndTap(
+      find.widgetWithText(FilledButton, 'Change password'),
+    );
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(field('Current password'), findsOneWidget);
+
+    await tester.see(find.text('Your new password works from now on.'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(field('Current password'), findsNothing);
+    expect(find.text('Lock automatically'), findsOneWidget);
+  });
+
+  testWidgets('makes a new recovery code', (tester) async {
+    final test = await openSettings(tester);
+    await tester.scrollAndTap(find.text('New recovery code'));
+    await tester.see(field('Password'));
+
+    await tester.type('Password', 'a wrong password');
+    await tester.scrollAndTap(find.text('Continue'));
+    await tester.see(find.text("That isn't the password."));
+
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Continue'));
+    await tester.see(find.text('Write down your recovery code'));
+    final words = tester.shownWords;
+    expect(words, isNot(test.recoveryCode.words));
+
+    await tester.scrollAndTap(find.text("I've written them down"));
+    await tester.see(find.text('Check your recovery code'));
+    await tester.typeAskedWords(words);
+    await tester.scrollAndTap(find.text('Finish'));
+    await tester.see(find.text('Your new recovery code works from now on.'));
+
+    await tester.finish(test.vault.lock);
+    expect(
+      await tester.failure(
+        () => test.vault.unlockWithRecoveryCode(test.recoveryCode),
+      ),
+      isA<WrongRecoveryCode>(),
+    );
+    await tester.finish(
+      () => test.vault.unlockWithRecoveryCode(
+        RecoveryCode.parse(words.join(' ')),
+      ),
+    );
+    expect(test.vault.status, VaultStatus.unlocked);
+  });
+
+  testWidgets('keeps the old code when a new one is not finished', (
+    tester,
+  ) async {
+    final test = await openSettings(tester);
+    await tester.scrollAndTap(find.text('New recovery code'));
+    await tester.see(field('Password'));
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Continue'));
+    await tester.see(find.text('Write down your recovery code'));
+    await tester.scrollAndTap(find.text('Back'));
+    await tester.see(find.text('Lock automatically'));
+
+    await tester.finish(() async {
+      await test.vault.lock();
+      await test.vault.unlockWithRecoveryCode(test.recoveryCode);
+    });
+    expect(test.vault.status, VaultStatus.unlocked);
+  });
+
+  testWidgets('turns biometric unlock on and off', (tester) async {
+    final test = await openSettings(tester);
+    final toggle = find.byType(SwitchListTile);
+
+    await tester.scrollAndTap(toggle);
+    await tester.see(field('Password'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.type('Password', 'a wrong password');
+    await tester.scrollAndTap(find.text('Turn on'));
+    await tester.see(find.text("That isn't the password."));
+    expect(test.vault.biometricsOn, isFalse);
+
+    test.biometrics.problem = BiometricProblem.unavailable;
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Turn on'));
+    await tester.see(find.textContaining("can't be used right now"));
+    expect(test.vault.biometricsOn, isFalse);
+
+    test.biometrics.problem = null;
+    await tester.scrollAndTap(find.text('Turn on'));
+    await tester.until(() => test.vault.biometricsOn);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+    await tester.scrollAndTap(toggle);
+    await tester.until(() => !test.vault.biometricsOn);
+  });
+
+  testWidgets('has no biometric unlock on a device without it', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    test.biometrics.available = false;
+    await tester.pumpApp(test);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Turn on'), findsNothing);
+
+    await tester.scrollAndTap(find.byTooltip('Settings'));
+    await tester.see(find.text("This device doesn't have it set up."));
+    final toggle = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+    expect(toggle.onChanged, isNull);
+  });
+
+  group('the offer of biometric unlock', () {
+    testWidgets('turns it on', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.see(find.text('Turn on'));
+
+      await tester.scrollAndTap(find.text('Turn on'));
+      await tester.see(field('Password'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.type('Password', testPassword);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.until(() => test.vault.biometricsOn);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Turn on'), findsNothing);
+      expect(find.text('Not now'), findsNothing);
+    });
+
+    testWidgets('is not made again after a no', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.see(find.text('Not now'));
+      await tester.scrollAndTap(find.text('Not now'));
+      await tester.pump();
+      expect(find.text('Turn on'), findsNothing);
+
+      await tester.finish(test.vault.lock);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      expect(await tester.finish(test.vault.shouldOfferBiometrics), isFalse);
+    });
+  });
+}

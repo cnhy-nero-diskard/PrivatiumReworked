@@ -220,13 +220,19 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M1. Vault
 
-- [ ] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
-- [ ] Argon2id settings tuned on a real Android phone and stored in keyring.enc
-- [ ] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
-- [ ] Unlock works by password, by recovery code and by biometrics on both platforms
-- [ ] Auto-lock closes the database after the set time in the background
-- [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
-- [ ] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
+- [x] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
+  - Built: keyring.enc and the database are written after the three words are typed back, not before the code is shown as in Flows. Quitting setup halfway then leaves nothing behind. Passwords need at least 10 characters.
+- [x] Argon2id settings tuned on a real Android phone and stored in keyring.enc
+  - Built: 128 MiB, 4 iterations and parallelism 1. On a Xiaomi 14T a whole unlock then takes about 0.8 seconds. The starting point of 64 MiB and 3 iterations took only 0.3 seconds there, and 5 iterations sometimes more than 1. To measure another phone, run `flutter run --release -t tool/argon2_timing.dart`.
+- [x] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
+- [x] Unlock works by password, by recovery code and by biometrics on both platforms
+  - Built: biometric unlock is offered after setup and off until then, so the data key is stored on the device only for people who want that. Turning it on asks for the password. The key is not kept by flutter\_secure\_storage or in the Keychain, but in a file sealed by an Android Keystore key or, on macOS, a Secure Enclave key. Opening it needs a new fingerprint, face or Touch ID every time, and it stops working when a fingerprint or face is added. This needs Android 9 and macOS 14, and on Android a fingerprint or face that the system rates as strong. Tried on a Xiaomi 14T, where face unlock isn’t, so only the fingerprint works. Touch ID works on a Mac. Adding a fingerprint has only been tried on the phone so far.
+- [x] Auto-lock closes the database after the set time in the background
+  - Built: in the background means whenever another app is in use, so on macOS also while the window is still visible. Android freezes an app soon after it leaves the screen, so there a small foreground service keeps it awake until it has locked. That matters: a Xiaomi 14T on battery froze the app after 7 seconds without it, and held back its alarm until the phone was charging again. With the service, it locked 5 minutes and 18 seconds after the screen went off. The alarm is still there for when the whole phone sleeps, and may be late, up to about 9 minutes for the 5-minute setting. Coming back after the set time always finds it locked. Setup counts too: left alone that long, it starts over with a new recovery code.
+- [x] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
+  - Built: all three are on. On a Xiaomi 14T, screenshots come out black and the app is blank in the recent apps list. Autofill is off too, so no password manager is offered the password, and so is copying the app’s data to a new phone.
+- [x] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
+  - Built: the tests also open a keyring made by other tools (argon2-cffi, PyCryptodome and Python’s hmac), and check each algorithm against its published vectors, so the format is held to this plan and not to the app’s own code.
 
 ### M2. Local journal
 

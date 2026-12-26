@@ -8,7 +8,11 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
+    // Keeps the window out of screenshots and screen sharing, where macOS allows it.
+    self.sharingType = .none
+
     RegisterGeneratedPlugins(registry: flutterViewController)
+    BiometricSeal.register(with: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

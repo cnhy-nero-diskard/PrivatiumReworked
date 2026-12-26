@@ -17,9 +17,12 @@ These are the fixed choices for the MVP. Adding or swapping one is a decision fo
 | Local database | `drift`, with `drift_dev` and `build_runner` to generate its code | Tables, migrations and queries |
 | Database encryption | `sqlite3`, built as SQLCipher 4 | Set by `source: sqlcipher4` under `hooks` in `pubspec.yaml`. This replaces `sqlcipher_flutter_libs`, which has reached end of life |
 | Rich text editor | `flutter_quill` | Stores entries as Quill Delta. It still uses the older `flutter/material.dart`, so the app must wrap it in `MaterialUiCompatibilityBridge` from `material_ui` |
-| Stored key | `flutter_secure_storage` | Android Keystore and macOS Keychain. On Android it can also require biometrics to read the key, so `biometric_storage` isn't needed. On macOS either package can only do that in a build signed with an Apple identity |
-| Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up |
+| Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up. The prompt and the key behind it are the app's own code, in `BiometricSeal.kt` and `BiometricSeal.swift`: `flutter_secure_storage` keeps the key in memory after one fingerprint, and on macOS neither it nor `biometric_storage` can ask for Touch ID in a build without an Apple signing identity |
+| Google sign-in token | `flutter_secure_storage` | Android Keystore and macOS Keychain. Used from M5 on |
 | Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package |
+| SHA-256 | `crypto` | Only for the checksum in the recovery code |
+| Where files go | `path_provider` | Finds the app's own folder on each platform |
+| Native memory | `ffi` | Only to give SQLCipher the key in memory that can be wiped |
 | Google Drive | `googleapis` | The Drive client only. The sign-in package is picked in M5 |
 
 Two of these add native code while the app is being built, never while it runs: `sqlite3` downloads its SQLCipher library from the package's GitHub release and checks it against a SHA-256 hash, and `sodium` compiles libsodium once for each CPU type, so the first Android build takes a few minutes.
