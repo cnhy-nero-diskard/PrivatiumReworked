@@ -276,9 +276,9 @@ void main() {
 
     testWidgets('when the app quits', (tester) async {
       final test = await writing(tester);
-      final (answer, text) = await tester.quit(test);
+      final (answer, left) = await tester.quit(test);
       expect(answer, AppExitResponse.exit);
-      expect(text, 'We swam. It was cold.');
+      expect(await tester.textIn(left), 'We swam. It was cold.');
     });
 
     testWidgets('when the app quits while it is still locking', (tester) async {
@@ -286,9 +286,9 @@ void main() {
       final locking = test.vault.lock();
       await tester.pump();
       expect(find.byType(QuillEditor), findsNothing);
-      final (answer, text) = await tester.quit(test);
+      final (answer, left) = await tester.quit(test);
       expect(answer, AppExitResponse.exit);
-      expect(text, 'We swam. It was cold.');
+      expect(await tester.textIn(left), 'We swam. It was cold.');
       await tester.finish(() => locking);
     });
 
@@ -350,13 +350,32 @@ void main() {
         ('Stay', AppExitResponse.cancel),
         ('Leave', AppExitResponse.exit),
       ]) {
+        expect(find.byType(QuillEditor), findsOneWidget);
         final quitting = tester.binding.handleRequestAppExit();
         await tester.see(find.text('Leave without saving?'));
         await tester.pumpAndSettle();
         await tester.choose(find.text(button));
-        expect(await quitting, answer);
-        expect(find.byType(QuillEditor), findsOneWidget);
+        expect(await tester.finish(() => quitting), answer);
       }
+    });
+
+    testWidgets('and is asked about on top of another dialog', (tester) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      await tester.choose(find.byTooltip('Change the date'));
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      final quitting = tester.binding.handleRequestAppExit();
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      // Asked for twice, which still asks once.
+      expect(
+        await tester.finish(tester.binding.handleRequestAppExit),
+        AppExitResponse.cancel,
+      );
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      await tester.choose(find.text('Stay'));
+      expect(await quitting, AppExitResponse.cancel);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
     });
 
     testWidgets('and an entry that cannot be deleted stays', (tester) async {

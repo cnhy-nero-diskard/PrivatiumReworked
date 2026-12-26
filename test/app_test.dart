@@ -1,5 +1,8 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:privatium/vault/vault.dart';
 
 import 'support/test_vault.dart';
 
@@ -48,6 +51,51 @@ void main() {
     expect(find.text('Lock automatically', skipOffstage: false), findsNothing);
     expect(find.text('Privatium', skipOffstage: false), findsNothing);
     await tester.finish(() => locked);
+  });
+
+  group('quits only once it has written', () {
+    testWidgets('a new recovery code', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final code = await tester.finish(
+        () => test.vault.newRecoveryCode(password: testPassword),
+      );
+      final changing = test.vault.useRecoveryCode(code);
+      final (answer, left) = await tester.quit(test);
+      expect(answer, AppExitResponse.exit);
+      await tester.runAsync(() => left.unlockWithRecoveryCode(code));
+      expect(left.status, VaultStatus.unlocked);
+      await tester.runAsync(left.lock);
+      await tester.finish(() => changing);
+    });
+
+    testWidgets('a new recovery code while it was locking', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final code = await tester.finish(
+        () => test.vault.newRecoveryCode(password: testPassword),
+      );
+      final changing = test.vault.useRecoveryCode(code);
+      final locking = test.vault.lock();
+      final (answer, left) = await tester.quit(test);
+      expect(answer, AppExitResponse.exit);
+      await tester.runAsync(() => left.unlockWithRecoveryCode(code));
+      expect(left.status, VaultStatus.unlocked);
+      await tester.runAsync(left.lock);
+      await tester.finish(() => Future.wait([changing, locking]));
+    });
+
+    testWidgets('a setting', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final setting = test.vault.setAutoLockAfter(const Duration(minutes: 15));
+      final (answer, left) = await tester.quit(test);
+      expect(answer, AppExitResponse.exit);
+      await tester.runAsync(() => left.unlockWithPassword(testPassword));
+      expect(left.autoLockAfter, const Duration(minutes: 15));
+      await tester.runAsync(left.lock);
+      await tester.finish(() => setting);
+    });
   });
 
   testWidgets('says that the key file is missing instead of offering setup', (

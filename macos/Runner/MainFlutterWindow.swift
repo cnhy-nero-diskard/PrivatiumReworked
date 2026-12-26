@@ -16,4 +16,11 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
   }
+
+  // The red button quits, like Cmd+Q. The app may have a question first, so the window stays
+  // open until it has an answer.
+  @objc func windowShouldClose(_ sender: NSWindow) -> Bool {
+    NSApp.terminate(nil)
+    return false
+  }
 }

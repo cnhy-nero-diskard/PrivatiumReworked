@@ -4,12 +4,12 @@ import 'package:flutter_quill/flutter_quill.dart'
     show FlutterQuillLocalizations;
 import 'package:material_ui/material_ui.dart';
 
-import 'data/journal_database.dart';
 import 'screens/damaged_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'vault/vault.dart';
+import 'widgets/quit_guard.dart';
 
 const _seedColor = Color(0xFF3B6A62);
 
@@ -27,8 +27,8 @@ class PrivatiumApp extends StatefulWidget {
 class _PrivatiumAppState extends State<PrivatiumApp> {
   late final AppLifecycleListener _lifecycle;
 
-  /// The journal that was open last. While it closes, it may still be writing.
-  JournalDatabase? _journal;
+  /// Done once the journal that was open last has closed.
+  Future<void>? _closed;
 
   @override
   void initState() {
@@ -47,14 +47,21 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
 
   void _onVaultChange() {
     if (widget.vault.status == VaultStatus.unlocked) {
-      _journal = widget.vault.database;
+      _closed = widget.vault.database.closed;
     }
   }
 
-  /// Lets every change be written. A page where someone is writing has a say in
-  /// this too.
+  /// Locks first, unless an open page says no. The journal closes after all that
+  /// was started is written, such as a new password. This also waits for that if
+  /// it was locking already.
   Future<AppExitResponse> _quit() async {
-    await _journal?.finishChanges();
+    if (!await QuitGuard.askAll()) return AppExitResponse.cancel;
+    try {
+      await widget.vault.lock();
+      await _closed;
+    } catch (error, stack) {
+      debugPrint('${error.runtimeType}\n$stack');
+    }
     return AppExitResponse.exit;
   }
 

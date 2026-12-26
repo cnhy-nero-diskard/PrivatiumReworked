@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -97,30 +98,37 @@ class JournalDatabase extends _$JournalDatabase {
     [deviceIdRow, newDeviceId()],
   );
 
+  /// Does all of [work] or nothing.
+  Future<T> change<T>(Future<T> Function() work) =>
+      _awaited(explained(transaction(work)));
+
   final _changes = <Future<void>>{};
 
-  /// Does all of [work] or nothing, and lets [finishChanges] wait for it.
-  Future<T> change<T>(Future<T> Function() work) {
-    final change = explained(transaction(work));
+  /// Lets [close] wait for [change].
+  Future<T> _awaited<T>(Future<T> change) {
     final done = change.then<void>((_) {}, onError: (_) {});
     _changes.add(done);
     done.whenComplete(() => _changes.remove(done));
     return change;
   }
 
-  /// Waits until every [change] that has been started is written, or has failed.
-  Future<void> finishChanges() async {
-    while (_changes.isNotEmpty) {
-      await Future.wait(_changes);
-    }
-  }
+  final _closed = Completer<void>();
 
-  /// Closes the file after [finishChanges]. Drift would cut them off, and what
-  /// someone typed last would be gone.
+  /// Done when [close] is, even if that failed.
+  Future<void> get closed => _closed.future;
+
+  /// Closes the file, once everything that was started is written. Drift would
+  /// cut that off, and what someone typed last would be gone.
   @override
   Future<void> close() async {
-    await finishChanges();
-    await super.close();
+    try {
+      while (_changes.isNotEmpty) {
+        await Future.wait(_changes);
+      }
+      await super.close();
+    } finally {
+      if (!_closed.isCompleted) _closed.complete();
+    }
   }
 
   Future<String?> readMeta(String key) async {
@@ -130,8 +138,10 @@ class JournalDatabase extends _$JournalDatabase {
     return row?.value;
   }
 
-  Future<void> writeMeta(String key, String value) => explained(
-    into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
+  Future<void> writeMeta(String key, String value) => _awaited(
+    explained(
+      into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
+    ),
   );
 }
 

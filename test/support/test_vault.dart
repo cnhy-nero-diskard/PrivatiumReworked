@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/widgets.dart';
@@ -34,17 +35,6 @@ final class TestVault {
   /// What the app has open, to look at and to change behind its back.
   JournalDatabase get database => vault.database;
   Journal get journal => Journal(database);
-
-  /// Copies the files as they are at this moment, which is what would be left if
-  /// the app ended now.
-  Directory copyFiles() {
-    final copy = Directory.systemTemp.createTempSync('privatium_copy_');
-    addTearDown(() => copy.deleteSync(recursive: true));
-    for (final file in folder.listSync().whereType<File>()) {
-      file.copySync('${copy.path}/${file.uri.pathSegments.last}');
-    }
-    return copy;
-  }
 
   static Future<TestVault> empty(WidgetTester tester) async {
     // Each test leaves its journal open, in a folder of its own.
@@ -125,6 +115,29 @@ extension AppTester on WidgetTester {
     }
     return null;
   });
+
+  /// Has the app quit, and returns its answer. The vault is a locked one, with a
+  /// copy of the files as they are at that moment. The app would leave no more.
+  /// It isn't the app's own, so it can be used in [runAsync].
+  Future<(AppExitResponse, Vault)> quit(TestVault test) async {
+    final files = Directory.systemTemp.createTempSync('privatium_copy_');
+    addTearDown(() => files.deleteSync(recursive: true));
+    final answer = await finish(() async {
+      final answer = await binding.handleRequestAppExit();
+      for (final file in test.folder.listSync().whereType<File>()) {
+        file.copySync('${files.path}/${file.uri.pathSegments.last}');
+      }
+      return answer;
+    });
+    final left = await runAsync(
+      () async => Vault.open(
+        folder: files,
+        crypto: await VaultCrypto.load(),
+        biometrics: FakeBiometricSeal(),
+      ),
+    );
+    return (answer, left!);
+  }
 
   /// Taps [finder], after scrolling to it if needed.
   Future<void> scrollAndTap(Finder finder) async {

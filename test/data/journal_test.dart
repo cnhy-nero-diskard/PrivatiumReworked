@@ -952,6 +952,19 @@ void main() {
       },
     );
 
+    test('keeps settings that were being written when it was closed', () async {
+      var database = await open();
+      const names = ['one', 'two', 'three'];
+      final saving = [for (final name in names) database.writeMeta(name, 'on')];
+      await database.close();
+      await Future.wait(saving);
+
+      database = await open();
+      for (final name in names) {
+        expect(await database.readMeta(name), 'on');
+      }
+    });
+
     test('keeps a change that was being written when it was closed', () async {
       final database = await open();
       final journal = Journal(database);

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show AppExitResponse;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +15,7 @@ import '../widgets/dialogs.dart';
 import '../widgets/folder_colors.dart';
 import '../widgets/moods.dart';
 import '../widgets/private_text_field.dart';
+import '../widgets/quit_guard.dart';
 import '../widgets/rich_text.dart';
 import '../widgets/tag_field.dart';
 import 'folders_screen.dart';
@@ -182,7 +182,8 @@ class _EntryEditor extends StatefulWidget {
   State<_EntryEditor> createState() => _EntryEditorState();
 }
 
-class _EntryEditorState extends State<_EntryEditor> with ActionState {
+class _EntryEditorState extends State<_EntryEditor>
+    with ActionState, QuitGuard {
   /// How long a change may wait, so that writing isn't one save per letter.
   static const _pause = Duration(seconds: 2);
 
@@ -207,6 +208,9 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
   int _writes = 0;
   bool _unsaved = false;
   bool _deleted = false;
+
+  /// Whether it is being asked if the last changes may be lost.
+  bool _asking = false;
 
   bool get _isNote => _rest.kind == EntryKind.quickNote;
 
@@ -234,11 +238,7 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
       _changed();
     });
     _bodyChanges = widget.body.changes.listen((_) => _changed());
-    _lifecycle = AppLifecycleListener(
-      onInactive: _save,
-      onExitRequested: () async =>
-          await _finish() ? AppExitResponse.exit : AppExitResponse.cancel,
-    );
+    _lifecycle = AppLifecycleListener(onInactive: _save);
     widget.vault.addListener(_onVaultChange);
   }
 
@@ -302,16 +302,21 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
       await _save();
     } while (mounted && _unsaved && problem == null);
     if (!mounted || !_unsaved) return true;
-    // Not if it is being asked already.
-    return isOnTop(context) &&
-        await confirm(
-          context,
-          title: 'Leave without saving?',
-          text: '$problem\n\nIf you leave now, your last changes are lost.',
-          yes: 'Leave',
-          no: 'Stay',
-        );
+    if (_asking) return false;
+    _asking = true;
+    final sure = await confirm(
+      context,
+      title: 'Leave without saving?',
+      text: '$problem\n\nIf you leave now, your last changes are lost.',
+      yes: 'Leave',
+      no: 'Stay',
+    );
+    _asking = false;
+    return sure;
   }
+
+  @override
+  Future<bool> canQuit() => _finish();
 
   Future<void> _leave() async {
     if (await _finish()) _close();
