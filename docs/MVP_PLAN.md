@@ -226,7 +226,8 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [x] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
 - [ ] Unlock works by password, by recovery code and by biometrics on both platforms
   - Built: biometric unlock is offered after setup and off until then, so the data key is stored on the device only for people who want that. It is not kept by flutter\_secure\_storage or in the Keychain, but in a file sealed by an Android Keystore key or, on macOS, a Secure Enclave key. That key needs a new fingerprint, face or Touch ID every time, and stops working when a fingerprint or face is added. This needs Android 9 and macOS 14. Still open: try it on a real phone and with Touch ID.
-- [ ] Auto-lock closes the database after the set time in the background
+- [x] Auto-lock closes the database after the set time in the background
+  - Built: in the background means whenever another app is in use, so on macOS also while the window is still visible. Android freezes an app about a minute after it leaves the screen, so there an alarm wakes it to lock. Android may deliver it late, up to about 9 minutes for the 5-minute setting. Coming back after the set time always finds it locked.
 - [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
 - [x] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
   - Built: the tests also open a keyring made by other tools (argon2-cffi, PyCryptodome and Python’s hmac), and check each algorithm against its published vectors, so the format is held to this plan and not to the app’s own code.
