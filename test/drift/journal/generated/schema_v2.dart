@@ -2626,6 +2626,18 @@ class DatabaseAtV2 extends GeneratedDatabase {
     'entry_tags_delete',
   );
   late final EntriesFts entriesFts = EntriesFts(this);
+  late final Trigger entrySearchInsert = Trigger(
+    'CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_insert',
+  );
+  late final Trigger entrySearchUpdate = Trigger(
+    'CREATE TRIGGER entry_search_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_update',
+  );
+  late final Trigger entrySearchDelete = Trigger(
+    'CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); END',
+    'entry_search_delete',
+  );
   late final SyncCursor syncCursor = SyncCursor(this);
   late final Outbox outbox = Outbox(this);
   late final Index outboxByRecord = Index(
@@ -2649,6 +2661,9 @@ class DatabaseAtV2 extends GeneratedDatabase {
     entryTagsUpdate,
     entryTagsDelete,
     entriesFts,
+    entrySearchInsert,
+    entrySearchUpdate,
+    entrySearchDelete,
     syncCursor,
     outbox,
     outboxByRecord,
@@ -2679,6 +2694,27 @@ class DatabaseAtV2 extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('entry_tags', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'entries',
+        limitUpdateKind: UpdateKind.insert,
+      ),
+      result: [TableUpdate('entries_fts', kind: UpdateKind.insert)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'entries',
+        limitUpdateKind: UpdateKind.update,
+      ),
+      result: [TableUpdate('entries_fts', kind: UpdateKind.insert)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'entries',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('entries_fts', kind: UpdateKind.insert)],
     ),
   ]);
   @override

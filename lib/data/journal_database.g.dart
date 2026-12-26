@@ -3123,17 +3123,17 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     'entry_tags_delete',
   );
   late final EntriesFts entriesFts = EntriesFts(this);
-  late final Trigger entriesFtsInsert = Trigger(
-    'CREATE TRIGGER entries_fts_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
-    'entries_fts_insert',
+  late final Trigger entrySearchInsert = Trigger(
+    'CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_insert',
   );
-  late final Trigger entriesFtsUpdate = Trigger(
-    'CREATE TRIGGER entries_fts_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
-    'entries_fts_update',
+  late final Trigger entrySearchUpdate = Trigger(
+    'CREATE TRIGGER entry_search_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_update',
   );
-  late final Trigger entriesFtsDelete = Trigger(
-    'CREATE TRIGGER entries_fts_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); END',
-    'entries_fts_delete',
+  late final Trigger entrySearchDelete = Trigger(
+    'CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); END',
+    'entry_search_delete',
   );
   late final SyncCursor syncCursor = SyncCursor(this);
   late final Outbox outbox = Outbox(this);
@@ -3217,9 +3217,9 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     entryTagsUpdate,
     entryTagsDelete,
     entriesFts,
-    entriesFtsInsert,
-    entriesFtsUpdate,
-    entriesFtsDelete,
+    entrySearchInsert,
+    entrySearchUpdate,
+    entrySearchDelete,
     syncCursor,
     outbox,
     outboxByRecord,

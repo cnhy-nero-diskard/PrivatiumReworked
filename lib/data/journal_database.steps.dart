@@ -20,6 +20,9 @@ final class Schema2 extends i0.VersionedSchema {
     entryTagsUpdate,
     entryTagsDelete,
     entriesFts,
+    entrySearchInsert,
+    entrySearchUpdate,
+    entrySearchDelete,
     syncCursor,
     outbox,
     outboxByRecord,
@@ -135,6 +138,18 @@ final class Schema2 extends i0.VersionedSchema {
       attachedDatabase: database,
     ),
     alias: null,
+  );
+  final i1.Trigger entrySearchInsert = i1.Trigger(
+    'CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_insert',
+  );
+  final i1.Trigger entrySearchUpdate = i1.Trigger(
+    'CREATE TRIGGER entry_search_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_update',
+  );
+  final i1.Trigger entrySearchDelete = i1.Trigger(
+    'CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); END',
+    'entry_search_delete',
   );
   late final Shape5 syncCursor = Shape5(
     source: i0.VersionedTable(

@@ -4,6 +4,10 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -116,6 +120,44 @@ void main() {
         ]),
       );
     });
+
+    // Drift's own check, above, leaves out what it takes for a part of the
+    // search index, going by its name.
+    test('is then the same as a new one, down to the last trigger', () async {
+      Map<Object?, Object?> schema() => raw(
+        (database) => {
+          for (final row in database.select('SELECT * FROM sqlite_master'))
+            row['name']: row['sql'],
+        },
+      );
+      await (await open()).close();
+      final upgraded = schema();
+      await file.delete();
+      await (await open()).close();
+      expect(upgraded, schema());
+    });
+
+    test(
+      'has what is written in it from then on in the search index',
+      () async {
+        final database = await open();
+        await Journal(database).saveEntry(
+          'an entry',
+          const EntryContent(
+            kind: EntryKind.entry,
+            day: Day(2026, 6, 8),
+            title: 'By the sea',
+          ),
+        );
+        final found = await database
+            .customSelect(
+              "SELECT * FROM entries_fts WHERE entries_fts MATCH 'sea'",
+            )
+            .get();
+        expect(found.single.data['title'], 'By the sea');
+        await database.close();
+      },
+    );
 
     test('is upgraded only once', () async {
       await (await open()).close();

@@ -588,8 +588,8 @@
           0,
           10
         ],
-        "name": "entries_fts_insert",
-        "sql": "CREATE TRIGGER entries_fts_insert AFTER INSERT ON entries BEGIN\n  INSERT INTO entries_fts (rowid, title, body_text)\n    VALUES (new.local_id, new.title, new.body_text);\nEND;"
+        "name": "entry_search_insert",
+        "sql": "CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN\n  INSERT INTO entries_fts (rowid, title, body_text)\n    VALUES (new.local_id, new.title, new.body_text);\nEND;"
       }
     },
     {
@@ -605,8 +605,8 @@
           0,
           10
         ],
-        "name": "entries_fts_update",
-        "sql": "CREATE TRIGGER entries_fts_update AFTER UPDATE OF title, body_text ON entries\nBEGIN\n  INSERT INTO entries_fts (entries_fts, rowid, title, body_text)\n    VALUES ('delete', old.local_id, old.title, old.body_text);\n  INSERT INTO entries_fts (rowid, title, body_text)\n    VALUES (new.local_id, new.title, new.body_text);\nEND;"
+        "name": "entry_search_update",
+        "sql": "CREATE TRIGGER entry_search_update AFTER UPDATE OF title, body_text ON entries\nBEGIN\n  INSERT INTO entries_fts (entries_fts, rowid, title, body_text)\n    VALUES ('delete', old.local_id, old.title, old.body_text);\n  INSERT INTO entries_fts (rowid, title, body_text)\n    VALUES (new.local_id, new.title, new.body_text);\nEND;"
       }
     },
     {
@@ -622,8 +622,8 @@
           0,
           10
         ],
-        "name": "entries_fts_delete",
-        "sql": "CREATE TRIGGER entries_fts_delete AFTER DELETE ON entries BEGIN\n  INSERT INTO entries_fts (entries_fts, rowid, title, body_text)\n    VALUES ('delete', old.local_id, old.title, old.body_text);\nEND;"
+        "name": "entry_search_delete",
+        "sql": "CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN\n  INSERT INTO entries_fts (entries_fts, rowid, title, body_text)\n    VALUES ('delete', old.local_id, old.title, old.body_text);\nEND;"
       }
     },
     {
@@ -885,29 +885,29 @@
       ]
     },
     {
-      "name": "entries_fts_insert",
+      "name": "entry_search_insert",
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TRIGGER entries_fts_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts (\"rowid\", title, body_text) VALUES (new.local_id, new.title, new.body_text); END"
+          "sql": "CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts (\"rowid\", title, body_text) VALUES (new.local_id, new.title, new.body_text); END"
         }
       ]
     },
     {
-      "name": "entries_fts_update",
+      "name": "entry_search_update",
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TRIGGER entries_fts_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, \"rowid\", title, body_text) VALUES ('delete', old.local_id, old.title, old.body_text); INSERT INTO entries_fts (\"rowid\", title, body_text) VALUES (new.local_id, new.title, new.body_text); END"
+          "sql": "CREATE TRIGGER entry_search_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, \"rowid\", title, body_text) VALUES ('delete', old.local_id, old.title, old.body_text); INSERT INTO entries_fts (\"rowid\", title, body_text) VALUES (new.local_id, new.title, new.body_text); END"
         }
       ]
     },
     {
-      "name": "entries_fts_delete",
+      "name": "entry_search_delete",
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TRIGGER entries_fts_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, \"rowid\", title, body_text) VALUES ('delete', old.local_id, old.title, old.body_text); END"
+          "sql": "CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, \"rowid\", title, body_text) VALUES ('delete', old.local_id, old.title, old.body_text); END"
         }
       ]
     },
