@@ -85,7 +85,7 @@ void main() {
 
     test('never writes the data key where it can be read', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       final keyring = Keyring.decode(file('keyring.enc').readAsStringSync());
       final dataKey = (await keyring.openWithPassword(
         crypto,
@@ -269,7 +269,7 @@ void main() {
 
     test('copes with two ways in at once', () async {
       final (vault, code) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       await vault.lock();
 
       await Future.wait([
@@ -389,7 +389,7 @@ void main() {
     test('is off until it is turned on, and then survives a restart', () async {
       final (first, _) = await setUpJournal();
       expect(first.biometricsOn, isFalse);
-      await first.turnOnBiometrics();
+      await first.turnOnBiometrics(password: testPassword);
       await first.lock();
 
       final vault = await start();
@@ -401,7 +401,7 @@ void main() {
 
     test('asks again every single time', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
 
       for (var time = 1; time <= 3; time++) {
         await vault.lock();
@@ -412,7 +412,7 @@ void main() {
 
     test('stays on after a cancelled prompt', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       await vault.lock();
 
       for (final problem in [
@@ -432,7 +432,7 @@ void main() {
 
     test('turns itself off when the fingerprints have changed', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       await vault.lock();
       biometrics.problem = BiometricProblem.invalidated;
 
@@ -449,7 +449,7 @@ void main() {
 
     test('turns itself off when its file has gone', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       await vault.lock();
       file('biometric.key').deleteSync();
 
@@ -462,7 +462,7 @@ void main() {
 
     test('refuses a key that belongs to another journal', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       await vault.lock();
       final json = jsonDecode(
         file('keyring.enc').readAsStringSync(),
@@ -480,7 +480,7 @@ void main() {
 
     test('can be turned off', () async {
       final (vault, _) = await setUpJournal();
-      await vault.turnOnBiometrics();
+      await vault.turnOnBiometrics(password: testPassword);
       final sealed = file('biometric.key').readAsBytesSync();
       await vault.turnOffBiometrics();
 
@@ -493,12 +493,23 @@ void main() {
       );
     });
 
+    test('needs the password to be turned on', () async {
+      final (vault, _) = await setUpJournal();
+
+      await expectLater(
+        vault.turnOnBiometrics(password: 'a guess'),
+        throwsA(isA<WrongPassword>()),
+      );
+      expect(vault.biometricsOn, isFalse);
+      expect(folder.listSync(), hasLength(2));
+    });
+
     test('stays off when turning it on is cancelled', () async {
       final (vault, _) = await setUpJournal();
       biometrics.problem = BiometricProblem.cancelled;
 
       await expectLater(
-        vault.turnOnBiometrics(),
+        vault.turnOnBiometrics(password: testPassword),
         throwsA(isA<BiometricException>()),
       );
       expect(vault.biometricsOn, isFalse);

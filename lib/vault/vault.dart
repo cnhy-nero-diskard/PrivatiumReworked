@@ -260,13 +260,15 @@ class Vault extends ChangeNotifier {
   Future<void> declineBiometrics() =>
       database.writeMeta(_biometricsDeclinedRow, 'yes');
 
-  /// Throws a [BiometricException] if it doesn't work out.
-  Future<void> turnOnBiometrics() async {
+  /// Throws [WrongPassword] if [password] isn't the password, and a
+  /// [BiometricException] if the rest doesn't work out.
+  Future<void> turnOnBiometrics({required String password}) async {
+    final dataKey = await _keyring!.openWithPassword(_crypto, password);
     final secret = Uint8List(Keyring.keyIdBytes + VaultCrypto.keyBytes)
       ..setAll(0, _keyring!.keyId);
-    _dataKey!.runUnlockedSync(
-      (bytes) => secret.setAll(Keyring.keyIdBytes, bytes),
-    );
+    dataKey
+      ..runUnlockedSync((bytes) => secret.setAll(Keyring.keyIdBytes, bytes))
+      ..dispose();
     try {
       final sealed = await _biometrics.seal(secret);
       await _biometricFile.writeAsBytes(sealed, flush: true);

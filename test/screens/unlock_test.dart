@@ -16,7 +16,7 @@ void main() {
   }) async {
     final test = await TestVault.withJournal(tester);
     await tester.finish(() async {
-      if (biometrics) await test.vault.turnOnBiometrics();
+      if (biometrics) await test.vault.turnOnBiometrics(password: testPassword);
       await test.vault.lock(byHand: byHand);
     });
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -93,7 +93,7 @@ void main() {
     final test = await TestVault.withJournal(tester);
     test.biometrics.problem = null;
     await tester.finish(() async {
-      await test.vault.turnOnBiometrics();
+      await test.vault.turnOnBiometrics(password: testPassword);
       await test.vault.lock();
     });
     test.biometrics.problem = BiometricProblem.cancelled;
@@ -125,7 +125,9 @@ void main() {
   testWidgets('waits to ask until the app is in front', (tester) async {
     final test = await TestVault.withJournal(tester);
     await tester.pumpApp(test);
-    await tester.finish(test.vault.turnOnBiometrics);
+    await tester.finish(
+      () => test.vault.turnOnBiometrics(password: testPassword),
+    );
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.finish(test.vault.lock);
     await tester.pump(const Duration(seconds: 1));

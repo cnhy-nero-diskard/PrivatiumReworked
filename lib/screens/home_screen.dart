@@ -4,6 +4,7 @@ import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
 import 'change_password_screen.dart';
 import 'settings_screen.dart';
+import 'turn_on_biometrics_screen.dart';
 
 /// What the open journal shows. Entries arrive with M2.
 class HomeScreen extends StatelessWidget {
@@ -53,7 +54,11 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ),
-            BiometricOffer(vault: vault),
+            BiometricOffer(
+              vault: vault,
+              onTurnOn: () =>
+                  _open(context, TurnOnBiometricsScreen(vault: vault)),
+            ),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Text(

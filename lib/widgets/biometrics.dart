@@ -13,15 +13,20 @@ String get biometricsName => defaultTargetPlatform == TargetPlatform.macOS
 
 /// Suggests biometric unlock, until it is turned on or declined.
 class BiometricOffer extends StatefulWidget {
-  const BiometricOffer({super.key, required this.vault});
+  const BiometricOffer({
+    super.key,
+    required this.vault,
+    required this.onTurnOn,
+  });
 
   final Vault vault;
+  final VoidCallback onTurnOn;
 
   @override
   State<BiometricOffer> createState() => _BiometricOfferState();
 }
 
-class _BiometricOfferState extends State<BiometricOffer> with ActionState {
+class _BiometricOfferState extends State<BiometricOffer> {
   bool _offer = false;
 
   @override
@@ -56,14 +61,11 @@ class _BiometricOfferState extends State<BiometricOffer> with ActionState {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const Text('Your password keeps working too.'),
-            if (problem case final problem?) ProblemText(problem),
             OverflowBar(
               spacing: 8,
               children: [
                 FilledButton.tonal(
-                  onPressed: busy
-                      ? null
-                      : () => run(widget.vault.turnOnBiometrics),
+                  onPressed: widget.onTurnOn,
                   child: const Text('Turn on'),
                 ),
                 TextButton(onPressed: _decline, child: const Text('Not now')),
@@ -78,9 +80,14 @@ class _BiometricOfferState extends State<BiometricOffer> with ActionState {
 
 /// Turns biometric unlock on and off.
 class BiometricSwitch extends StatefulWidget {
-  const BiometricSwitch({super.key, required this.vault});
+  const BiometricSwitch({
+    super.key,
+    required this.vault,
+    required this.onTurnOn,
+  });
 
   final Vault vault;
+  final VoidCallback onTurnOn;
 
   @override
   State<BiometricSwitch> createState() => _BiometricSwitchState();
@@ -101,7 +108,7 @@ class _BiometricSwitchState extends State<BiometricSwitch> with ActionState {
   }
 
   void _set(bool on) =>
-      run(on ? widget.vault.turnOnBiometrics : widget.vault.turnOffBiometrics);
+      on ? widget.onTurnOn() : run(widget.vault.turnOffBiometrics);
 
   @override
   Widget build(BuildContext context) {

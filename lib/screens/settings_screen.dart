@@ -4,6 +4,7 @@ import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
 import 'change_password_screen.dart';
 import 'new_recovery_code_screen.dart';
+import 'turn_on_biometrics_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.vault});
@@ -42,7 +43,11 @@ class SettingsScreen extends StatelessWidget {
                       vault.setAutoLockAfter(choice.single),
                 ),
               ),
-              BiometricSwitch(vault: vault),
+              BiometricSwitch(
+                vault: vault,
+                onTurnOn: () =>
+                    _open(context, TurnOnBiometricsScreen(vault: vault)),
+              ),
               ListTile(
                 title: const Text('Change password'),
                 trailing: const Icon(Icons.chevron_right),

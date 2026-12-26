@@ -120,14 +120,24 @@ void main() {
     final test = await openSettings(tester);
     final toggle = find.byType(SwitchListTile);
 
-    test.biometrics.problem = BiometricProblem.cancelled;
     await tester.scrollAndTap(toggle);
+    await tester.see(field('Password'));
     await tester.pump(const Duration(seconds: 1));
+    await tester.type('Password', 'a wrong password');
+    await tester.scrollAndTap(find.text('Turn on'));
+    await tester.see(find.text("That isn't the password."));
+    expect(test.vault.biometricsOn, isFalse);
+
+    test.biometrics.problem = BiometricProblem.unavailable;
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Turn on'));
+    await tester.see(find.textContaining("can't be used right now"));
     expect(test.vault.biometricsOn, isFalse);
 
     test.biometrics.problem = null;
-    await tester.scrollAndTap(toggle);
+    await tester.scrollAndTap(find.text('Turn on'));
     await tester.until(() => test.vault.biometricsOn);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
 
@@ -155,9 +165,15 @@ void main() {
       await tester.see(find.text('Turn on'));
 
       await tester.scrollAndTap(find.text('Turn on'));
+      await tester.see(field('Password'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.type('Password', testPassword);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.until(() => test.vault.biometricsOn);
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Turn on'), findsNothing);
+      expect(find.text('Not now'), findsNothing);
     });
 
     testWidgets('is not made again after a no', (tester) async {
