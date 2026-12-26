@@ -103,48 +103,94 @@ void main() {
   });
 
   group('pasting', () {
-    /// An editor in which Cmd+V has been pressed, with [clipboard] to paste.
-    Future<RichTextController> pasted(
+    /// The text to paste, or what was copied last.
+    String? clipboard;
+
+    /// An editor for [parts], with the cursor in it. The clipboard has [text],
+    /// and what else a browser puts there.
+    Future<RichTextController> pumpWith(
       WidgetTester tester,
-      ClipboardService clipboard,
-    ) async {
-      ClipboardServiceProvider.setInstance(clipboard);
+      List<Map<String, Object?>> parts, {
+      String? text,
+    }) async {
+      clipboard = text;
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          switch (call.method) {
+            case 'Clipboard.setData':
+              clipboard = (call.arguments as Map)['text'] as String?;
+            case 'Clipboard.getData':
+              return clipboard == null ? null : {'text': clipboard};
+          }
+          return null;
+        });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      ClipboardServiceProvider.setInstance(_Clipboard());
       addTearDown(ClipboardServiceProvider.setInstanceToDefault);
-      final controller = await pumpEditor(tester);
-      await tester.write('We ');
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+
+      final controller = await pumpEditor(tester, rich(parts));
+      await tester.tap(find.byType(QuillEditor));
       await tester.pump();
       return controller;
     }
 
-    testWidgets('takes the words and their formatting', (tester) async {
-      final controller = await pasted(
-        tester,
-        _Clipboard(
-          html:
-              '<p><b>swam</b> <span style="color: #ffffff; background-color: '
-              '#000000; font-size: 40px">far</span>'
-              '<img src="https://example.com/sea.jpg"></p>',
-        ),
-      );
-      expect(controller.body.text, 'We swam far');
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+    }
+
+    void select(RichTextController controller, int start, int end) =>
+        controller.updateSelection(
+          TextSelection(baseOffset: start, extentOffset: end),
+          ChangeSource.local,
+        );
+
+    testWidgets('takes only the words, just as they are', (tester) async {
+      final controller = await pumpWith(tester, [
+        {'insert': 'We went home\n'},
+      ], text: 'walked by the\r\nsea');
+      select(controller, 3, 7);
+      await press(tester, LogicalKeyboardKey.keyV);
+      await tester.write(', swam and went');
       expect(partsOf(controller), [
-        {'insert': 'We '},
-        {
-          'insert': 'swam',
-          'attributes': {'bold': true},
-        },
-        {'insert': startsWith(' far')},
+        {'insert': 'We walked by the\nsea, swam and went home\n'},
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets('does not take a picture', (tester) async {
-      final picture = Uint8List.fromList([137, 80, 78, 71]);
-      final controller = await pasted(tester, _Clipboard(picture: picture));
+    testWidgets('keeps the formatting of what was copied in an entry', (
+      tester,
+    ) async {
+      const bold = {'bold': true};
+      final controller = await pumpWith(tester, [
+        {'insert': 'Salt', 'attributes': bold},
+        {'insert': ' and more \n'},
+      ]);
+      select(controller, 0, 4);
+      await press(tester, LogicalKeyboardKey.keyC);
+      expect(clipboard, 'Salt');
+      select(controller, 14, 14);
+      await press(tester, LogicalKeyboardKey.keyV);
+      expect(controller.selection.baseOffset, 18);
       expect(partsOf(controller), [
-        {'insert': 'We \n'},
+        {'insert': 'Salt', 'attributes': bold},
+        {'insert': ' and more '},
+        {'insert': 'Salt', 'attributes': bold},
+        {'insert': '\n'},
+      ]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('does nothing if there are no words', (tester) async {
+      final controller = await pumpWith(tester, [
+        {'insert': 'We went home\n'},
+      ]);
+      select(controller, 3, 7);
+      await press(tester, LogicalKeyboardKey.keyV);
+      expect(partsOf(controller), [
+        {'insert': 'We went home\n'},
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
@@ -371,6 +417,21 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
 
+  testWidgets('keeps the Ctrl keys that every text on a Mac has', (
+    tester,
+  ) async {
+    final controller = await pumpEditor(tester);
+    await tester.write('Salt');
+    controller.updateSelection(
+      const TextSelection.collapsed(offset: 1),
+      ChangeSource.local,
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    expect(controller.selection.baseOffset, 2);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('has no shortcuts to windows with other text fields', (
     tester,
   ) async {
@@ -418,27 +479,14 @@ void main() {
   });
 }
 
+/// The words 'walked by the sea' as a browser copies them, with a picture. In
+/// HTML, a line may end where there is only a space.
 class _Clipboard extends Fake implements ClipboardService {
-  _Clipboard({this.html, this.picture});
-
-  final String? html;
-  final Uint8List? picture;
+  @override
+  Future<String?> getHtmlText() async =>
+      '<p><b>walked</b> by the\nsea<img src="https://example.com/sea.jpg"></p>';
 
   @override
-  Future<String?> getHtmlText() async => html;
-
-  @override
-  Future<String?> getHtmlFile() async => null;
-
-  @override
-  Future<String?> getMarkdownFile() async => null;
-
-  @override
-  Future<Uint8List?> getImageFile() async => picture;
-
-  @override
-  Future<Uint8List?> getGifFile() async => null;
-
-  @override
-  Future<bool> get hasClipboardContent async => true;
+  Future<Uint8List?> getImageFile() async =>
+      Uint8List.fromList([137, 80, 78, 71]);
 }

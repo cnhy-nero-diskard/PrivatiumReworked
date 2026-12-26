@@ -1,8 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_quill/quill_delta.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/entry.dart';
@@ -15,14 +15,6 @@ class RichTextController extends QuillController {
     : super(
         document: _documentOf(body),
         selection: const TextSelection.collapsed(offset: 0),
-        config: QuillControllerConfig(
-          // The only way to see what is pasted before it is in the text.
-          // ignore: experimental_member_use
-          clipboardConfig: QuillClipboardConfig(
-            // ignore: experimental_member_use
-            onRichTextPaste: (pasted, _) async => textOnly(pasted),
-          ),
-        ),
       );
 
   static Document _documentOf(EntryBody body) {
@@ -38,39 +30,32 @@ class RichTextController extends QuillController {
     delta: jsonEncode(document.toDelta().toJson()),
     text: document.toPlainText().trimRight(),
   );
-}
 
-/// The formatting that the toolbar and the keyboard shortcuts offer, by its
-/// name in a Delta.
-const _formats = {
-  'bold',
-  'italic',
-  'underline',
-  'strike',
-  'code',
-  'link',
-  'header',
-  'list',
-  'indent',
-  'blockquote',
-  'code-block',
-};
-
-/// What an entry can hold of something that was copied elsewhere. That leaves
-/// out pictures, and colors that were chosen for another background.
-Delta textOnly(Delta pasted) {
-  final kept = Delta();
-  for (final part in pasted.toList()) {
-    if (part.data case final String text) {
-      final formats = {
-        for (final MapEntry(:key, :value)
-            in (part.attributes ?? const <String, Object?>{}).entries)
-          if (_formats.contains(key)) key: value,
-      };
-      kept.insert(text, formats.isEmpty ? null : formats);
-    }
+  /// Pastes words, and nothing else. Only what was copied in an entry keeps its
+  /// formatting.
+  ///
+  /// Quill would rather take HTML, but glues words together where a line of it
+  /// ends. It also leaves the cursor in the wrong place after pasting over a
+  /// selection.
+  @override
+  Future<bool> clipboardPaste({void Function()? updateEditor}) async {
+    final copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (copied == null || copied.isEmpty) return false;
+    final text = copied.replaceAll(RegExp(r'\r\n?'), '\n');
+    final TextSelection(:start, :end) = selection;
+    replaceText(
+      start,
+      end - start,
+      copied == pastePlainText ? pasteDelta : text,
+      null,
+    );
+    updateSelection(
+      TextSelection.collapsed(offset: start + text.length),
+      ChangeSource.local,
+    );
+    updateEditor?.call();
+    return true;
   }
-  return kept;
 }
 
 /// Where the text of an entry is written. It grows with the text, inside the
@@ -111,16 +96,19 @@ class RichTextEditor extends StatelessWidget {
 
 /// Quill's shortcuts for a link, a picture and a search open windows of its own,
 /// with text fields that aren't a PrivateTextField, or do nothing useful here.
+///
+/// They are with Cmd on a Mac, where Ctrl+F moves the cursor in any text. Like
+/// Quill, this looks only once at what it runs on.
 final _withoutDialogs = {
   for (final key in [
     LogicalKeyboardKey.keyK,
     LogicalKeyboardKey.keyG,
     LogicalKeyboardKey.keyF,
-  ]) ...{
-    SingleActivator(key, meta: true): const DoNothingIntent(),
-    SingleActivator(key, control: true): const DoNothingIntent(),
-  },
+  ])
+    SingleActivator(key, meta: _isMac, control: !_isMac):
+        const DoNothingIntent(),
 };
+final _isMac = defaultTargetPlatform == TargetPlatform.macOS;
 
 /// Text that is made for reading, with headings a step up from it. Quill's own
 /// styles have huge headings, and colors that can't be read on a dark page.
@@ -280,7 +268,7 @@ class RichTextToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextFieldTapRegion(
     // Counts as part of the editor, so that using it doesn't end the writing.
-    // Tab skips it, as every button has a keyboard shortcut.
+    // Tab skips it, as the keyboard has shortcuts for all these formats.
     child: FocusTraversalGroup(
       descendantsAreTraversable: false,
       child: ListenableBuilder(
