@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:privatium/vault/vault.dart';
 
 import 'support/test_vault.dart';
 
@@ -48,6 +49,77 @@ void main() {
     expect(find.text('Lock automatically', skipOffstage: false), findsNothing);
     expect(find.text('Privatium', skipOffstage: false), findsNothing);
     await tester.finish(() => locked);
+  });
+
+  group('quits only once it has written', () {
+    testWidgets('a new recovery code', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final code = await tester.finish(
+        () => test.vault.newRecoveryCode(password: testPassword),
+      );
+      final changing = test.vault.useRecoveryCode(code);
+      final left = await tester.quit(test);
+      await tester.runAsync(() => left.unlockWithRecoveryCode(code));
+      expect(left.status, VaultStatus.unlocked);
+      await tester.runAsync(left.lock);
+      await tester.finish(() => changing);
+    });
+
+    testWidgets('a new recovery code while it was locking', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final code = await tester.finish(
+        () => test.vault.newRecoveryCode(password: testPassword),
+      );
+      final changing = test.vault.useRecoveryCode(code);
+      final locking = test.vault.lock();
+      final left = await tester.quit(test);
+      await tester.runAsync(() => left.unlockWithRecoveryCode(code));
+      expect(left.status, VaultStatus.unlocked);
+      await tester.runAsync(left.lock);
+      await tester.finish(() => Future.wait([changing, locking]));
+    });
+
+    testWidgets('a setting', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final setting = test.vault.setAutoLockAfter(const Duration(minutes: 15));
+      final left = await tester.quit(test);
+      await tester.runAsync(() => left.unlockWithPassword(testPassword));
+      expect(left.autoLockAfter, const Duration(minutes: 15));
+      await tester.runAsync(left.lock);
+      await tester.finish(() => setting);
+    });
+  });
+
+  testWidgets('quits if the storage never answers, also while it is locking', (
+    tester,
+  ) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.pumpApp(test);
+    final (:holding, :release) = test.holdStorage();
+    final locking = test.vault.lock();
+    await tester.askToQuit();
+    expect(test.ended, isFalse);
+    await tester.until(() => test.ended, reason: 'for the app to end');
+    release();
+    await tester.finish(() => Future.wait([holding, locking]));
+  });
+
+  testWidgets('asks for no fingerprint on its way out', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.runAsync(
+      () => test.vault.turnOnBiometrics(password: testPassword),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpApp(test);
+    await tester.quit(test);
+    await tester.pumpAndSettle();
+    expect(find.text('Your journal is locked'), findsOneWidget);
+    // It would read this first.
+    await tester.finish(test.file('biometric.key').readAsBytes);
+    expect(test.biometrics.prompts, 0);
   });
 
   testWidgets('says that the key file is missing instead of offering setup', (

@@ -1,0 +1,37 @@
+import 'package:flutter/widgets.dart';
+
+/// How long something may take to be written, before the app says that it failed
+/// or quits without it. Storage that needs longer has stopped answering.
+const patience = Duration(seconds: 15);
+
+/// For a page that may have something to save, or to ask, before the app quits.
+///
+/// Flutter asks everyone who listens for that, in the order they came. The app
+/// itself was there first, and would lock before a page had its say. So only the
+/// app listens, and asks these pages before it locks.
+mixin QuitGuard<T extends StatefulWidget> on State<T> {
+  static final _open = <QuitGuard<StatefulWidget>>{};
+
+  /// Asks the open pages one by one, until one says no.
+  static Future<bool> askAll() async {
+    for (final page in [..._open]) {
+      if (!await page.canQuit()) return false;
+    }
+    return true;
+  }
+
+  /// Whether the app can quit, as far as this page is concerned.
+  Future<bool> canQuit();
+
+  @override
+  void initState() {
+    super.initState();
+    _open.add(this);
+  }
+
+  @override
+  void dispose() {
+    _open.remove(this);
+    super.dispose();
+  }
+}

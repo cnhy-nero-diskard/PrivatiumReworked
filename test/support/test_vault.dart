@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/app.dart';
+import 'package:privatium/data/journal.dart';
+import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -28,6 +32,35 @@ final class TestVault {
   late final RecoveryCode recoveryCode;
 
   File file(String name) => File('${folder.path}/$name');
+
+  /// What the app has open, to look at and to change behind its back.
+  JournalDatabase get database => vault.database;
+  Journal get journal => Journal(database);
+
+  /// Keeps every change waiting until it is released.
+  ({Future<void> holding, void Function() release}) holdStorage() {
+    final released = Completer<void>();
+    return (
+      holding: database.change(() => released.future),
+      release: released.complete,
+    );
+  }
+
+  /// A copy of the files from the moment the app ended.
+  Directory? _left;
+  bool get ended => _left != null;
+
+  /// Stands in for the end of the app. What still happens after this wouldn't,
+  /// so the files are copied right away.
+  Future<void> _end() async {
+    if (ended) return;
+    final left = Directory.systemTemp.createTempSync('privatium_left_');
+    addTearDown(() => left.deleteSync(recursive: true));
+    for (final file in folder.listSync().whereType<File>()) {
+      file.copySync('${left.path}/${file.uri.pathSegments.last}');
+    }
+    _left = left;
+  }
 
   static Future<TestVault> empty(WidgetTester tester) async {
     // Each test leaves its journal open, in a folder of its own.
@@ -67,7 +100,9 @@ extension AppTester on WidgetTester {
       ..physicalSize = const Size(400, 900)
       ..devicePixelRatio = 1;
     addTearDown(view.reset);
-    await pumpWidget(PrivatiumApp(vault: test.vault));
+    // A list from the journal ends with a timer, right after the page is gone.
+    addTearDown(() => pump(Duration.zero));
+    await pumpWidget(PrivatiumApp(vault: test.vault, end: test._end));
     await pump();
   }
 
@@ -107,6 +142,27 @@ extension AppTester on WidgetTester {
     return null;
   });
 
+  /// Asks the app to quit, as Cmd+Q does. It says no, even if it will: while it
+  /// waits for the answer, Flutter takes another Cmd+Q for a yes.
+  Future<void> askToQuit() async => expect(
+    await finish(binding.handleRequestAppExit),
+    AppExitResponse.cancel,
+  );
+
+  /// Quits the app, and returns a locked vault with what it left behind. It isn't
+  /// the app's own, so it can be used in [runAsync].
+  Future<Vault> quit(TestVault test) async {
+    await askToQuit();
+    await until(() => test.ended, reason: 'for the app to end');
+    return (await runAsync(
+      () async => Vault.open(
+        folder: test._left!,
+        crypto: await VaultCrypto.load(),
+        biometrics: FakeBiometricSeal(),
+      ),
+    ))!;
+  }
+
   /// Taps [finder], after scrolling to it if needed.
   Future<void> scrollAndTap(Finder finder) async {
     await ensureVisible(finder);
@@ -116,7 +172,10 @@ extension AppTester on WidgetTester {
   }
 
   /// Types into the field called [label].
-  Future<void> type(String label, String text) => enterText(field(label), text);
+  Future<void> type(String label, String text) async {
+    await enterText(field(label), text);
+    await pump();
+  }
 
   /// The 24 words on screen, in order.
   List<String> get shownWords {

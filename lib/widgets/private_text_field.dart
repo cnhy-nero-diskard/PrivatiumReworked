@@ -1,30 +1,52 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The only kind of text field in the app. It asks the keyboard not to learn
-/// from what is typed, and is closed to autofill, so that no password manager
-/// or keyboard maker is offered a copy.
+/// The only kind of text field in the app, next to the RichTextEditor. It asks
+/// the keyboard not to learn from what is typed, and is closed to autofill, so
+/// that no password manager or keyboard maker is offered a copy.
 ///
-/// Everything typed so far is a password or a recovery code, so suggestions and
-/// corrections are off as well.
+/// It is made for a password or a recovery code, so suggestions and corrections
+/// are off as well, unless what is typed are [words].
 class PrivateTextField extends StatelessWidget {
   const PrivateTextField({
     super.key,
     required this.controller,
     required this.label,
+    this.focusNode,
     this.helper,
+    this.problem,
     this.obscure = false,
     this.suffix,
     this.lines = 1,
+    this.words = false,
+    this.capitals = true,
+    this.plain = false,
+    this.style,
     this.autofocus = false,
     this.onDone,
   });
 
   final TextEditingController controller;
   final String label;
+  final FocusNode? focusNode;
   final String? helper;
+
+  /// What is wrong with the text, in place of the [helper].
+  final String? problem;
   final bool obscure;
   final Widget? suffix;
   final int lines;
+
+  /// Whether this is for ordinary writing, such as a title. It is one line of
+  /// text, which goes on below when it doesn't fit.
+  final bool words;
+
+  /// Whether the keyboard starts [words] with a capital letter.
+  final bool capitals;
+
+  /// Whether to leave out the border, and show the label only while empty.
+  final bool plain;
+  final TextStyle? style;
   final bool autofocus;
 
   /// Called on Enter. Without it, Enter moves on to the next field.
@@ -33,13 +55,26 @@ class PrivateTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
+    focusNode: focusNode,
     enableIMEPersonalizedLearning: false,
     autofillHints: null,
-    enableSuggestions: false,
-    autocorrect: false,
+    enableSuggestions: words,
+    autocorrect: words,
+    textCapitalization: words && capitals
+        ? TextCapitalization.sentences
+        : TextCapitalization.none,
+    inputFormatters: [
+      if (words)
+        // From pasted text.
+        FilteringTextInputFormatter.deny(
+          RegExp(r'[\r\n]+'),
+          replacementString: ' ',
+        ),
+    ],
     obscureText: obscure,
     minLines: lines,
-    maxLines: lines,
+    maxLines: words ? null : lines,
+    style: style,
     autofocus: autofocus,
     // Without this, Enter in a field of several lines would start a new line.
     keyboardType: TextInputType.text,
@@ -49,14 +84,18 @@ class PrivateTextField extends StatelessWidget {
     // Not onSubmitted, which takes the cursor out of the field. Whoever
     // mistyped a password wants to go on typing.
     onEditingComplete: onDone,
-    decoration: InputDecoration(
-      labelText: label,
-      helperText: helper,
-      helperMaxLines: 3,
-      suffixIcon: suffix,
-      alignLabelWithHint: lines > 1,
-      border: const OutlineInputBorder(),
-    ),
+    decoration: plain
+        ? InputDecoration.collapsed(hintText: label)
+        : InputDecoration(
+            labelText: label,
+            helperText: helper,
+            helperMaxLines: 3,
+            errorText: problem,
+            errorMaxLines: 3,
+            suffixIcon: suffix,
+            alignLabelWithHint: lines > 1,
+            border: const OutlineInputBorder(),
+          ),
   );
 }
 

@@ -236,12 +236,18 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M2. Local journal
 
-- [ ] Versioned schema and migrations as in Data model, with a test that migrates an older version’s database
-- [ ] Create, edit and delete entries with the rich text editor. Delete writes a tombstone
-- [ ] Entry date and time can be changed. created\_at never changes
-- [ ] Folders (name, color) and tags (create, autocomplete, assign, remove), with counts
-- [ ] Mood picker with five moods; quick notes as their own kind
-- [ ] Every change sets updated\_hlc and adds an outbox row
+- [x] Versioned schema and migrations as in Data model, with a test that migrates an older version’s database
+  - Built: the test upgrades an encrypted journal with exactly the tables that M1 wrote. It ends up with the same tables, indexes and triggers as a new journal, which the test compares. An upgrade happens as a whole or not at all, and a journal from a newer version of the app is refused and left alone. As since M1, schema\_version is the number that drift keeps in the file. Beyond the table in Data model, `entries` has a whole-number key of its own, because the search index needs one that never changes, and `tags` has the merged\_into pointer. When the last page of a long entry is damaged, SQLCipher reads it as zeros without an error, so the app checks a column behind the text to notice that.
+- [x] Create, edit and delete entries with the rich text editor. Delete writes a tombstone
+  - Built: there is no save button. What is written is saved within 2 seconds, and at once when the page is left, the journal locks, the app quits or another app comes to the front. If it can’t be saved, leaving and quitting ask first. A new entry is only in the journal while it says something. Deleting asks first, and the tombstone keeps none of the entry’s words, only where it was imported from. Text from another app is pasted without its formatting or pictures. Text copied in the journal keeps its formatting. A link can be copied but not opened, because the app talks to no other host. flutter\_quill can’t ask the keyboard not to learn, so the app adds that to every request itself.
+- [x] Entry date and time can be changed. created\_at never changes
+  - Built: a new entry starts with the current day and time, and the time can be taken off.
+- [x] Folders (name, color) and tags (create, autocomplete, assign, remove), with counts
+  - Built: two folders can’t have the same name either, whatever the capitals. Deleting a folder or a tag doesn’t change the entries that had it. They only read as not having it, because a change to each of them would win over what another device has written there in the meantime.
+- [x] Mood picker with five moods; quick notes as their own kind
+  - Built: a quick note is one line, kept as its title. It can be turned into an entry.
+- [x] Every change sets updated\_hlc and adds an outbox row
+  - Built: a change takes the place of an older one of the same record that is still waiting in the outbox. Each row holds the whole record, so only the last one matters. Saving something that hasn’t changed does nothing.
 
 ### M3. Browse and search
 

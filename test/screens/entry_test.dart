@@ -1,0 +1,407 @@
+import 'dart:convert';
+
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+
+import '../support/journal_app.dart';
+import '../support/rich_text.dart';
+import '../support/test_vault.dart';
+
+void main() {
+  final sea = EntryContent(
+    kind: EntryKind.entry,
+    day: const Day(2026, 6, 8),
+    time: const ClockTime(21, 0),
+    title: 'By the sea',
+    body: plainText('We swam.'),
+    mood: Mood.happy,
+  );
+
+  group('a new entry', () {
+    testWidgets('is in the journal without pressing anything', (tester) async {
+      final test = await openJournal(tester);
+      final today = Day.of(DateTime.now());
+      await tester.create();
+      expect(find.text('Saved'), findsNothing);
+
+      // The keyboard is there for the title, and Enter goes on to the text.
+      tester.testTextInput.enterText('By the sea');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('Saving…'), findsOneWidget);
+      expect(await test.rows(tester), isEmpty);
+      await tester.write('We swam.');
+      await tester.see(find.text('Saved'));
+
+      final all = await test.everything(tester);
+      final stored = await test.row(tester);
+      expect(stored.kind, EntryKind.entry);
+      expect(stored.title, 'By the sea');
+      expect(stored.bodyText, 'We swam.');
+      expect(jsonDecode(stored.bodyDelta), [
+        {'insert': 'We swam.\n'},
+      ]);
+      expect(stored.entryDate, today);
+      expect(stored.entryTime, isNotNull);
+      expect(stored.source, EntrySource.app);
+
+      await tester.goBack();
+      await tester.see(find.text('By the sea'));
+      expect(find.text('We swam.'), findsOneWidget);
+      expect(find.text(emptyJournal), findsNothing);
+      expect(await test.everything(tester), all);
+    });
+
+    testWidgets('is only there while it says something', (tester) async {
+      final test = await openJournal(tester);
+      await tester.create();
+      await tester.goBack();
+      expect(await test.rows(tester), isEmpty);
+
+      await tester.create();
+      tester.testTextInput.enterText('Never mind');
+      await tester.see(find.text('Saved'));
+      tester.testTextInput.enterText('');
+      await tester.pump();
+      await tester.until(
+        () => find.text('Saving…').evaluate().isEmpty,
+        reason: 'for it to be gone',
+      );
+      expect(find.text('Saved'), findsNothing);
+      expect((await test.row(tester)).deletedHlc, isNotNull);
+
+      tester.testTextInput.enterText('On second thought');
+      await tester.goBack();
+      await tester.see(find.text('On second thought'));
+      final stored = await test.row(tester);
+      expect(stored.title, 'On second thought');
+      expect(stored.deletedHlc, isNull);
+    });
+  });
+
+  group('an entry', () {
+    testWidgets('can be read without changing it', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      final before = await test.everything(tester);
+
+      await tester.openEntry('By the sea');
+      expect(find.text('Mon, Jun 8, 2026'), findsOneWidget);
+      expect(find.text('9:00 PM'), findsOneWidget);
+      expect(find.text('Happy'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.goBack();
+      expect(await test.everything(tester), before);
+    });
+
+    testWidgets('stays as it is, even if this editor would write it another '
+        'way', (tester) async {
+      const inParts = EntryBody(
+        delta: r'[{"insert":"We "}, {"insert":"swam.\n"}]',
+        text: 'We swam.',
+      );
+      final test = await openJournal(tester, {
+        'sea': sea.copyWith(body: inParts),
+      });
+      final before = await test.everything(tester);
+      await tester.openEntry('By the sea');
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.goBack();
+      expect(await test.everything(tester), before);
+    });
+
+    testWidgets('can be changed, and is saved on the way out', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      final before = await test.row(tester);
+
+      await tester.openEntry('By the sea');
+      await tester.enterText(find.byType(EditableText).first, 'By the lake');
+      await tester.write(' It was cold.');
+      // Right away, and pressed twice. The second must not close the journal.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(find.byTooltip('Back'));
+      await tester.seeHome();
+      await tester.see(find.text('By the lake'));
+
+      final after = await test.row(tester);
+      expect(after.title, 'By the lake');
+      expect(after.bodyText, 'We swam. It was cold.');
+      expect(after.createdAt, before.createdAt);
+      expect(after.updatedHlc.compareTo(before.updatedHlc), isPositive);
+      expect(after.entryDate, before.entryDate);
+      expect(after.mood, Mood.happy);
+    });
+
+    testWidgets('goes on at the end after a tap below the text', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      final text = tester.getRect(find.byType(QuillEditor));
+
+      // Next to it is not below it.
+      await tester.tapAt(text.topLeft + const Offset(-8, 8));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tapAt(text.bottomCenter + const Offset(0, 100));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.write(' It was cold.');
+      await tester.goBack();
+      expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    });
+
+    testWidgets('can be deleted, after a question', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this entry?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect((await test.row(tester)).deletedHlc, isNull);
+
+      // What was typed last doesn't bring it back.
+      await tester.write(' It was cold.');
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.see(find.text(emptyJournal));
+      await tester.pump(const Duration(seconds: 5));
+
+      final tombstone = await test.row(tester);
+      expect(tombstone.deletedHlc, tombstone.updatedHlc);
+      expect(tombstone.title, '');
+      expect(tombstone.bodyText, '');
+      expect(find.text('New entry'), findsOneWidget);
+    });
+
+    testWidgets('is not shown, or saved over, if its text is damaged', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.finish(
+        () => test.database.customStatement(
+          "UPDATE entries SET body_delta = '[{\"insert\":3}]'",
+        ),
+      );
+      final before = await test.everything(tester);
+
+      await tester.tap(find.text('By the sea'));
+      await tester.see(find.textContaining('is damaged'));
+      expect(find.byType(QuillEditor), findsNothing);
+      expect(find.byType(EditableText), findsNothing);
+      await tester.pumpAndSettle();
+      await tester.pressIcon('Back');
+      await tester.pumpAndSettle();
+      expect(await test.everything(tester), before);
+    });
+
+    testWidgets('that is gone says so', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      // Without telling the list, as if this happened just before the tap.
+      await tester.finish(
+        () => test.database.customStatement(
+          "UPDATE entries SET deleted_hlc = updated_hlc",
+        ),
+      );
+      await tester.tap(find.text('By the sea'));
+      await tester.see(find.text('This has been deleted.'));
+    });
+  });
+
+  group('what was typed last is kept', () {
+    Future<TestVault> writing(WidgetTester tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.write(' It was cold.');
+      expect(find.text('Saving…'), findsOneWidget);
+      return test;
+    }
+
+    /// From now on every change to an entry fails, as on a full disk.
+    Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
+      () => test.database.customStatement(
+        'CREATE TRIGGER full BEFORE UPDATE ON entries '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      ),
+    );
+
+    testWidgets('when the journal locks', (tester) async {
+      final test = await writing(tester);
+      await tester.finish(test.vault.lock);
+      await tester.pump();
+      expect(find.byType(QuillEditor), findsNothing);
+      expect(find.text('Unlock'), findsOneWidget);
+
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    });
+
+    testWidgets('when the app goes to the background', (tester) async {
+      final test = await writing(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      // Not the two seconds that a change may wait otherwise.
+      expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+      expect(find.text('Saved'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+
+    testWidgets('when a change is taken back while it is saved', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      final title = find.byType(EditableText).first;
+      await tester.enterText(title, 'By the lake');
+      // Starts to save, and won't be done before the next line.
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.enterText(title, 'By the sea');
+      await tester.goBack();
+      expect((await test.row(tester)).title, 'By the sea');
+    });
+
+    testWidgets('when the app quits', (tester) async {
+      final test = await writing(tester);
+      final left = await tester.quit(test);
+      expect(await tester.textIn(left), 'We swam. It was cold.');
+    });
+
+    testWidgets('when the app quits while it is still locking', (tester) async {
+      final test = await writing(tester);
+      final locking = test.vault.lock();
+      await tester.pump();
+      expect(find.byType(QuillEditor), findsNothing);
+      final left = await tester.quit(test);
+      expect(await tester.textIn(left), 'We swam. It was cold.');
+      await tester.finish(() => locking);
+    });
+
+    testWidgets('with a new tag, however fast someone leaves', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.tap(field('Add a tag'));
+      await tester.pump();
+      tester.testTextInput.enterText('Lake');
+      await tester.pump();
+      // Without a frame in between.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.goBack();
+      await tester.see(find.text('#Lake'));
+      expect((await test.row(tester)).tagIds, hasLength(1));
+    });
+
+    testWidgets('on the page, when it cannot be saved', (tester) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      await tester.see(find.text('Not saved'));
+      expect(find.textContaining("can't be used right now"), findsOneWidget);
+      expect(find.text('Saving…'), findsNothing);
+
+      await tester.pressIcon('Back');
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stay'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuillEditor), findsOneWidget);
+      expect(find.text('Not saved'), findsOneWidget);
+
+      await tester.finish(
+        () => test.database.customStatement('DROP TRIGGER full'),
+      );
+      await tester.goBack();
+      expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    });
+
+    testWidgets('unless someone leaves it behind', (tester) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      // Pressed twice, which still asks once.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(find.byTooltip('Back'));
+      await tester.see(find.text('Leave without saving?'));
+      expect((await test.row(tester)).bodyText, 'We swam.');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Leave'));
+      await tester.pumpAndSettle();
+      expect(find.text('New entry'), findsOneWidget);
+      expect((await test.row(tester)).bodyText, 'We swam.');
+    });
+
+    testWidgets('or someone quits all the same', (tester) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      for (final button in ['Stay', 'Leave']) {
+        await tester.askToQuit();
+        await tester.see(find.text('Leave without saving?'));
+        await tester.pumpAndSettle();
+        expect(find.byType(QuillEditor), findsOneWidget);
+        expect(test.ended, isFalse);
+        await tester.choose(find.text(button));
+      }
+      await tester.until(() => test.ended, reason: 'for the app to end');
+    });
+
+    testWidgets('and is asked about once, on top of another dialog', (
+      tester,
+    ) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      await tester.choose(find.byTooltip('Change the date'));
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.askToQuit();
+      await tester.askToQuit();
+      await tester.see(find.text('Leave without saving?'));
+      await tester.askToQuit();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      await tester.choose(find.text('Stay'));
+      expect(find.text('Leave without saving?'), findsNothing);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(test.ended, isFalse);
+      // The last request may still be trying to save.
+      await tester.finish(test.vault.lock);
+    });
+
+    testWidgets('or the storage never answers', (tester) async {
+      final test = await writing(tester);
+      final (:holding, :release) = test.holdStorage();
+      await tester.askToQuit();
+      await tester.see(find.text('Leave without saving?'));
+      expect(find.text('Not saved'), findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.choose(find.text('Leave'));
+      await tester.until(() => test.ended, reason: 'for the app to end');
+      release();
+      await tester.finish(() => holding);
+    });
+
+    testWidgets('and an entry that cannot be deleted stays', (tester) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.see(find.textContaining("can't be used right now"));
+      await tester.finish(
+        () => test.database.customStatement('DROP TRIGGER full'),
+      );
+      await tester.goBack();
+      final stored = await test.row(tester);
+      expect(stored.deletedHlc, isNull);
+      expect(stored.bodyText, 'We swam. It was cold.');
+    });
+  });
+}
