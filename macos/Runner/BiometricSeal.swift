@@ -23,9 +23,7 @@ enum BiometricSeal {
       case "open":
         askForTouchID { answer in
           // Still off the main thread, which would freeze if the Secure Enclave is slow.
-          let opened = answer.flatMap { context in
-            Result { try open(bytes, context: context) }.mapError { _ in Problem.invalidated }
-          }
+          let opened = answer.flatMap { context in open(bytes, context: context) }
           DispatchQueue.main.async { result(opened.reply) }
         }
       case "forget":
@@ -44,12 +42,13 @@ enum BiometricSeal {
     case invalidated
   }
 
-  /// What is stored: the key, in a form only this Secure Enclave can read, and the secret
-  /// encrypted to it.
+  /// What is stored: the key, in a form only this Secure Enclave can read, the secret
+  /// encrypted to it, and which fingerprints it was made for.
   private struct Sealed: Codable {
     let key: Data
     let encapsulatedKey: Data
     let ciphertext: Data
+    let fingerprints: Data
   }
 
   private static let ciphersuite = HPKE.Ciphersuite.P256_SHA256_AES_GCM_256
@@ -57,6 +56,7 @@ enum BiometricSeal {
 
   /// Encrypts `secret` to a new key. This needs no Touch ID; only opening it does.
   static func seal(_ secret: Data) throws -> Data {
+    guard let fingerprints = fingerprints() else { throw Problem.unavailable }
     let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: try touchIDOnly())
     var sender = try HPKE.Sender(
       recipientKey: key.publicKey, ciphersuite: ciphersuite, info: info)
@@ -64,18 +64,36 @@ enum BiometricSeal {
     return try JSONEncoder().encode(
       Sealed(
         key: key.dataRepresentation, encapsulatedKey: sender.encapsulatedKey,
-        ciphertext: ciphertext))
+        ciphertext: ciphertext, fingerprints: fingerprints))
   }
 
   /// `context` already holds a Touch ID approval. Without one, macOS would ask for it.
-  static func open(_ bytes: Data, context: LAContext) throws -> Data {
-    let sealed = try JSONDecoder().decode(Sealed.self, from: bytes)
-    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(
-      dataRepresentation: sealed.key, authenticationContext: context)
-    var recipient = try HPKE.Recipient(
-      privateKey: key, ciphersuite: ciphersuite, info: info,
-      encapsulatedKey: sealed.encapsulatedKey)
-    return try recipient.open(sealed.ciphertext)
+  static func open(_ bytes: Data, context: LAContext) -> Result<Data, Problem> {
+    guard let sealed = try? JSONDecoder().decode(Sealed.self, from: bytes) else {
+      return .failure(.invalidated)
+    }
+    do {
+      let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(
+        dataRepresentation: sealed.key, authenticationContext: context)
+      var recipient = try HPKE.Recipient(
+        privateKey: key, ciphersuite: ciphersuite, info: info,
+        encapsulatedKey: sealed.encapsulatedKey)
+      return .success(try recipient.open(sealed.ciphertext))
+    } catch {
+      // The error doesn't say whether the key is gone or may work next time.
+      let now = fingerprints()
+      return .failure(now == nil || now == sealed.fingerprints ? .unavailable : .invalidated)
+    }
+  }
+
+  /// Something that changes when a fingerprint is added or removed, or nil if Touch ID can't
+  /// be used. A new version of macOS can change it too, so it only explains a failure.
+  private static func fingerprints() -> Data? {
+    let context = LAContext()
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+      return nil
+    }
+    return context.evaluatedPolicyDomainState
   }
 
   private static func touchIDOnly() throws -> SecAccessControl {

@@ -28,10 +28,11 @@ enum BiometricProblem {
   /// Too many failed tries. The system blocks biometrics for a while.
   lockedOut,
 
-  /// The sensor can't be used right now, such as when a Mac's lid is closed.
+  /// It didn't work this time, such as when a Mac's lid is closed. The seal may
+  /// still open later.
   unavailable,
 
-  /// The seal can't be opened any more. This is what happens when a
+  /// The seal can never be opened again. This is what happens when a
   /// fingerprint or face is added, so that nobody can add their own to get in.
   invalidated,
 }
@@ -88,8 +89,10 @@ final class DeviceBiometricSeal implements BiometricSeal {
       throw BiometricException(switch (error.code) {
         'cancelled' => BiometricProblem.cancelled,
         'locked_out' => BiometricProblem.lockedOut,
-        'unavailable' => BiometricProblem.unavailable,
-        _ => BiometricProblem.invalidated,
+        'invalidated' => BiometricProblem.invalidated,
+        // Also for a code of Flutter's own, which it uses when the native code
+        // crashes. Only the native code can tell that a seal is lost.
+        _ => BiometricProblem.unavailable,
       });
     }
   }

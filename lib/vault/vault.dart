@@ -376,7 +376,7 @@ class Vault extends ChangeNotifier {
   Future<Uint8List> _readBiometricFile() async {
     try {
       return await _biometricFile.readAsBytes();
-    } on FileSystemException {
+    } on PathNotFoundException {
       throw const BiometricException(BiometricProblem.invalidated);
     }
   }

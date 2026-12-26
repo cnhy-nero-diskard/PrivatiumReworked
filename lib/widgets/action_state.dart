@@ -64,8 +64,9 @@ String? _explain(Object error, StackTrace stack) {
         BiometricProblem.unavailable =>
           "Biometrics can't be used right now. Use your password.",
         BiometricProblem.invalidated =>
-          'The fingerprints or faces on this device have changed, so biometric '
-              'unlock is off. You can turn it on again in Settings.',
+          'The key for biometric unlock no longer works, so biometric unlock is '
+              'off. That happens when the fingerprints or faces on this device '
+              'change. You can turn it on again in Settings.',
       };
     case FileSystemException():
       return "Couldn't use this device's storage. It may be full.";

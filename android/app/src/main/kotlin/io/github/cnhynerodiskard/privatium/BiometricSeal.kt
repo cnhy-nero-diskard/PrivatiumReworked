@@ -15,6 +15,7 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -50,8 +51,9 @@ class BiometricSeal(private val activity: Activity) : MethodChannel.MethodCallHa
             }
         } catch (_: KeyPermanentlyInvalidatedException) {
             reply.error("invalidated")
-        } catch (_: UnrecoverableKeyException) {
-            reply.error("invalidated")
+        } catch (e: UnrecoverableKeyException) {
+            // Without a cause, the key is gone. With one, the Keystore failed to look.
+            reply.error(if (e.cause == null) "invalidated" else "unavailable")
         } catch (_: GeneralSecurityException) {
             reply.error("unavailable")
         } catch (_: ProviderException) {
@@ -107,8 +109,13 @@ class BiometricSeal(private val activity: Activity) : MethodChannel.MethodCallHa
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     try {
                         reply.success(use(cipher))
-                    } catch (_: GeneralSecurityException) {
+                    } catch (_: BadPaddingException) {
+                        // The sealed bytes are damaged, or belong to another key.
                         reply.error("invalidated")
+                    } catch (_: GeneralSecurityException) {
+                        reply.error("unavailable")
+                    } catch (_: ProviderException) {
+                        reply.error("unavailable")
                     }
                 }
 

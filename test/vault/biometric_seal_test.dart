@@ -56,6 +56,8 @@ void main() {
     ('locked_out', BiometricProblem.lockedOut),
     ('unavailable', BiometricProblem.unavailable),
     ('invalidated', BiometricProblem.invalidated),
+    // What Flutter answers when the native code crashes.
+    ('error', BiometricProblem.unavailable),
   ]) {
     test('understands "$code"', () async {
       answer(() => codec.encodeErrorEnvelope(code: code));
