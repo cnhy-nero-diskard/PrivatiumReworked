@@ -133,6 +133,12 @@ void main() {
       final controller = await pumpEditor(tester, rich(parts));
       await tester.tap(find.byType(QuillEditor));
       await tester.pump();
+      // Android's keyboard gets to know every step, and refuses this.
+      controller.addListener(() {
+        if (controller.selection.end >= controller.document.length) {
+          fail('The cursor is outside of the text.');
+        }
+      });
       return controller;
     }
 
@@ -182,6 +188,25 @@ void main() {
         {'insert': '\n'},
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    for (final (what, before, pasted) in [
+      ('a web address over a word', 'the sea', 'https://example.com/sea'),
+      ('a word over a web address', 'https://example.com/sea', 'the sea'),
+      ('a word in front of a tab and a web address', 'sea', 'lake'),
+    ]) {
+      testWidgets('puts $what', (tester) async {
+        final controller = await pumpWith(tester, [
+          {'insert': 'See $before\thttps://example.com now\n'},
+        ], text: pasted);
+        select(controller, 4, 4 + before.length);
+        await press(tester, LogicalKeyboardKey.keyV);
+        await tester.write(' and then');
+        expect(
+          controller.body.text,
+          'See $pasted and then\thttps://example.com now',
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+    }
 
     testWidgets('does nothing if there are no words', (tester) async {
       final controller = await pumpWith(tester, [
@@ -415,6 +440,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(copied(calls), 'https://example.com/hotel');
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+
+  testWidgets('replaces a web address when someone types over it', (
+    tester,
+  ) async {
+    const bold = {'bold': true};
+    final controller = await pumpEditor(
+      tester,
+      rich([
+        {'insert': 'See https://example.com/sea or '},
+        {'insert': 'the lake', 'attributes': bold},
+        {'insert': '\n'},
+      ]),
+    );
+    controller.replaceText(
+      4,
+      'https://example.com/sea'.length,
+      'w',
+      const TextSelection.collapsed(offset: 5),
+    );
+    expect(controller.body.text, 'See w or the lake');
+    expect(controller.selection.baseOffset, 5);
+    // Anything else still looks like what it replaces.
+    controller.replaceText(
+      9,
+      'the lake'.length,
+      'o',
+      const TextSelection.collapsed(offset: 10),
+    );
+    expect(partsOf(controller), [
+      {'insert': 'See w or '},
+      {'insert': 'o', 'attributes': bold},
+      {'insert': '\n'},
+    ]);
+    controller.undo();
+    expect(controller.body.text, 'See https://example.com/sea or the lake');
   });
 
   testWidgets('keeps the Ctrl keys that every text on a Mac has', (

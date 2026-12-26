@@ -31,6 +31,41 @@ class RichTextController extends QuillController {
     text: document.toPlainText().trimRight(),
   );
 
+  /// Near a web address, Quill puts the new text in front of the old one and
+  /// then deletes the wrong part. So there the old text goes first.
+  @override
+  void replaceText(
+    int index,
+    int len,
+    Object? data,
+    TextSelection? textSelection, {
+    bool ignoreFocus = false,
+    bool shouldNotifyListeners = true,
+  }) {
+    if (len > 0 && data is String && data.isNotEmpty) {
+      final text = document.toPlainText();
+      final before = text.substring(0, index).split(_space).last;
+      final after = text.substring(index).split(_space).first;
+      if ('$before$data$after'.contains('://')) {
+        document.delete(index, len);
+        len = 0;
+      }
+    }
+    super.replaceText(
+      index,
+      len,
+      data,
+      textSelection,
+      ignoreFocus: ignoreFocus,
+      // Part of what is overridden here, so it has to be passed on.
+      // ignore: experimental_member_use
+      shouldNotifyListeners: shouldNotifyListeners,
+    );
+  }
+
+  /// What ends a web address for Quill. A tab doesn't.
+  static final _space = RegExp('[ \n]');
+
   /// Pastes words, and nothing else. Only what was copied in an entry keeps its
   /// formatting.
   ///
@@ -48,6 +83,8 @@ class RichTextController extends QuillController {
       end - start,
       copied == pastePlainText ? pasteDelta : text,
       null,
+      // Only once the cursor is in the text again, which may be shorter now.
+      shouldNotifyListeners: false,
     );
     updateSelection(
       TextSelection.collapsed(offset: start + text.length),
