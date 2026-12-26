@@ -61,6 +61,31 @@ void main() {
     expect(test.vault.status, VaultStatus.unlocked);
   });
 
+  testWidgets('stays on the page until the password is changed', (
+    tester,
+  ) async {
+    await openSettings(tester);
+    await tester.scrollAndTap(find.text('Change password'));
+    await tester.see(field('Current password'));
+    await tester.type('Current password', testPassword);
+    await tester.type('New password', 'the next password');
+    await tester.type('Repeat new password', 'the next password');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.scrollAndTap(
+      find.widgetWithText(FilledButton, 'Change password'),
+    );
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(field('Current password'), findsOneWidget);
+
+    await tester.see(find.text('Your new password works from now on.'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(field('Current password'), findsNothing);
+    expect(find.text('Lock automatically'), findsOneWidget);
+  });
+
   testWidgets('makes a new recovery code', (tester) async {
     final test = await openSettings(tester);
     await tester.scrollAndTap(find.text('New recovery code'));

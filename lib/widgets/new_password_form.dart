@@ -56,31 +56,35 @@ class _NewPasswordFormState extends State<NewPasswordForm> with ActionState {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 16,
-    children: [
-      if (widget.change != null)
+  Widget build(BuildContext context) => PopScope(
+    // Going back wouldn't stop the change, only hide that it was made.
+    canPop: !busy,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        if (widget.change != null)
+          PasswordField(
+            controller: _current,
+            label: 'Current password',
+            autofocus: true,
+          ),
         PasswordField(
-          controller: _current,
-          label: 'Current password',
-          autofocus: true,
+          controller: _next,
+          label: 'New password',
+          helper:
+              'At least ${NewPasswordForm.minimumLength} characters. A few '
+              'random words work well.',
+          autofocus: widget.change == null,
         ),
-      PasswordField(
-        controller: _next,
-        label: 'New password',
-        helper:
-            'At least ${NewPasswordForm.minimumLength} characters. A few '
-            'random words work well.',
-        autofocus: widget.change == null,
-      ),
-      PasswordField(
-        controller: _repeated,
-        label: 'Repeat new password',
-        onDone: _submit,
-      ),
-      if (problem case final problem?) ProblemText(problem),
-      ActionButton(label: widget.button, busy: busy, onPressed: _submit),
-    ],
+        PasswordField(
+          controller: _repeated,
+          label: 'Repeat new password',
+          onDone: _submit,
+        ),
+        if (problem case final problem?) ProblemText(problem),
+        ActionButton(label: widget.button, busy: busy, onPressed: _submit),
+      ],
+    ),
   );
 }
