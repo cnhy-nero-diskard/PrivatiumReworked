@@ -1,5 +1,3 @@
-import 'dart:ui' show AppExitResponse;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/vault/vault.dart';
@@ -61,8 +59,7 @@ void main() {
         () => test.vault.newRecoveryCode(password: testPassword),
       );
       final changing = test.vault.useRecoveryCode(code);
-      final (answer, left) = await tester.quit(test);
-      expect(answer, AppExitResponse.exit);
+      final left = await tester.quit(test);
       await tester.runAsync(() => left.unlockWithRecoveryCode(code));
       expect(left.status, VaultStatus.unlocked);
       await tester.runAsync(left.lock);
@@ -77,8 +74,7 @@ void main() {
       );
       final changing = test.vault.useRecoveryCode(code);
       final locking = test.vault.lock();
-      final (answer, left) = await tester.quit(test);
-      expect(answer, AppExitResponse.exit);
+      final left = await tester.quit(test);
       await tester.runAsync(() => left.unlockWithRecoveryCode(code));
       expect(left.status, VaultStatus.unlocked);
       await tester.runAsync(left.lock);
@@ -89,13 +85,27 @@ void main() {
       final test = await TestVault.withJournal(tester);
       await tester.pumpApp(test);
       final setting = test.vault.setAutoLockAfter(const Duration(minutes: 15));
-      final (answer, left) = await tester.quit(test);
-      expect(answer, AppExitResponse.exit);
+      final left = await tester.quit(test);
       await tester.runAsync(() => left.unlockWithPassword(testPassword));
       expect(left.autoLockAfter, const Duration(minutes: 15));
       await tester.runAsync(left.lock);
       await tester.finish(() => setting);
     });
+  });
+
+  testWidgets('asks for no fingerprint on its way out', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.runAsync(
+      () => test.vault.turnOnBiometrics(password: testPassword),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpApp(test);
+    await tester.quit(test);
+    await tester.pumpAndSettle();
+    expect(find.text('Your journal is locked'), findsOneWidget);
+    // It would read this first.
+    await tester.finish(test.file('biometric.key').readAsBytes);
+    expect(test.biometrics.prompts, 0);
   });
 
   testWidgets('says that the key file is missing instead of offering setup', (

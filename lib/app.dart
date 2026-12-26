@@ -1,5 +1,7 @@
-import 'dart:ui' show AppExitResponse;
+import 'dart:async';
+import 'dart:ui' show AppExitResponse, AppExitType;
 
+import 'package:flutter/services.dart' show ServicesBinding;
 import 'package:flutter_quill/flutter_quill.dart'
     show FlutterQuillLocalizations;
 import 'package:material_ui/material_ui.dart';
@@ -16,9 +18,15 @@ const _seedColor = Color(0xFF3B6A62);
 /// The root of the app: its name, its themes, and the screen that goes with the
 /// state of the vault.
 class PrivatiumApp extends StatefulWidget {
-  const PrivatiumApp({super.key, required this.vault});
+  const PrivatiumApp({super.key, required this.vault, this.end = _end});
 
   final Vault vault;
+
+  /// Ends the app without asking anyone. A test does something else here.
+  final Future<void> Function() end;
+
+  static Future<void> _end() =>
+      ServicesBinding.instance.exitApplication(AppExitType.required);
 
   @override
   State<PrivatiumApp> createState() => _PrivatiumAppState();
@@ -33,7 +41,14 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onExitRequested: _quit);
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: () async {
+        // It ends by itself when it is ready. Until this has answered, Flutter
+        // would take another Cmd+Q for a yes, and end the app at once.
+        unawaited(_quit());
+        return AppExitResponse.cancel;
+      },
+    );
     widget.vault.addListener(_onVaultChange);
     _onVaultChange();
   }
@@ -54,15 +69,16 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
   /// Locks first, unless an open page says no. The journal closes after all that
   /// was started is written, such as a new password. This also waits for that if
   /// it was locking already.
-  Future<AppExitResponse> _quit() async {
-    if (!await QuitGuard.askAll()) return AppExitResponse.cancel;
+  Future<void> _quit() async {
+    if (!await QuitGuard.askAll()) return;
     try {
-      await widget.vault.lock();
+      // By hand, or the unlock screen would ask for a fingerprint on the way out.
+      await widget.vault.lock(byHand: true);
       await _closed;
     } catch (error, stack) {
       debugPrint('${error.runtimeType}\n$stack');
     }
-    return AppExitResponse.exit;
+    await widget.end();
   }
 
   @override

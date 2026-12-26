@@ -36,6 +36,22 @@ final class TestVault {
   JournalDatabase get database => vault.database;
   Journal get journal => Journal(database);
 
+  /// A copy of the files from the moment the app ended.
+  Directory? _left;
+  bool get ended => _left != null;
+
+  /// Stands in for the end of the app. What still happens after this wouldn't,
+  /// so the files are copied right away.
+  Future<void> _end() async {
+    if (ended) return;
+    final left = Directory.systemTemp.createTempSync('privatium_left_');
+    addTearDown(() => left.deleteSync(recursive: true));
+    for (final file in folder.listSync().whereType<File>()) {
+      file.copySync('${left.path}/${file.uri.pathSegments.last}');
+    }
+    _left = left;
+  }
+
   static Future<TestVault> empty(WidgetTester tester) async {
     // Each test leaves its journal open, in a folder of its own.
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -76,7 +92,7 @@ extension AppTester on WidgetTester {
     addTearDown(view.reset);
     // A list from the journal ends with a timer, right after the page is gone.
     addTearDown(() => pump(Duration.zero));
-    await pumpWidget(PrivatiumApp(vault: test.vault));
+    await pumpWidget(PrivatiumApp(vault: test.vault, end: test._end));
     await pump();
   }
 
@@ -116,27 +132,25 @@ extension AppTester on WidgetTester {
     return null;
   });
 
-  /// Has the app quit, and returns its answer. The vault is a locked one, with a
-  /// copy of the files as they are at that moment. The app would leave no more.
-  /// It isn't the app's own, so it can be used in [runAsync].
-  Future<(AppExitResponse, Vault)> quit(TestVault test) async {
-    final files = Directory.systemTemp.createTempSync('privatium_copy_');
-    addTearDown(() => files.deleteSync(recursive: true));
-    final answer = await finish(() async {
-      final answer = await binding.handleRequestAppExit();
-      for (final file in test.folder.listSync().whereType<File>()) {
-        file.copySync('${files.path}/${file.uri.pathSegments.last}');
-      }
-      return answer;
-    });
-    final left = await runAsync(
+  /// Asks the app to quit, as Cmd+Q does. It says no, even if it will: while it
+  /// waits for the answer, Flutter takes another Cmd+Q for a yes.
+  Future<void> askToQuit() async => expect(
+    await finish(binding.handleRequestAppExit),
+    AppExitResponse.cancel,
+  );
+
+  /// Quits the app, and returns a locked vault with what it left behind. It isn't
+  /// the app's own, so it can be used in [runAsync].
+  Future<Vault> quit(TestVault test) async {
+    await askToQuit();
+    await until(() => test.ended, reason: 'for the app to end');
+    return (await runAsync(
       () async => Vault.open(
-        folder: files,
+        folder: test._left!,
         crypto: await VaultCrypto.load(),
         biometrics: FakeBiometricSeal(),
       ),
-    );
-    return (answer, left!);
+    ))!;
   }
 
   /// Taps [finder], after scrolling to it if needed.
