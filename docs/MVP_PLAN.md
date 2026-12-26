@@ -225,6 +225,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [ ] Argon2id settings tuned on a real Android phone and stored in keyring.enc
 - [x] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
 - [ ] Unlock works by password, by recovery code and by biometrics on both platforms
+  - Built: biometric unlock is offered after setup and off until then, so the data key is stored on the device only for people who want that. It is not kept by flutter\_secure\_storage or in the Keychain, but in a file sealed by an Android Keystore key or, on macOS, a Secure Enclave key. That key needs a new fingerprint, face or Touch ID every time, and stops working when a fingerprint or face is added. This needs Android 9 and macOS 14. Still open: try it on a real phone and with Touch ID.
 - [ ] Auto-lock closes the database after the set time in the background
 - [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
 - [x] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
