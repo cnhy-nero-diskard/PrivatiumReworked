@@ -421,7 +421,7 @@ void main() {
   });
 
   group('folders', () {
-    test('have a name, a colour and a place in the list', () async {
+    test('have a name, a color and a place in the list', () async {
       final travel = await journal.createFolder(name: ' Travel ', color: _blue);
       final work = await journal.createFolder(name: 'Work', color: 0x00000f);
 
@@ -774,7 +774,7 @@ void main() {
           () => folder,
           () => journal.changeFolder(folder, name: 'Trips', color: _blue),
         ),
-        "a folder's colour": (
+        "a folder's color": (
           'folder',
           () => folder,
           () => journal.changeFolder(folder, name: 'Trips', color: _red),

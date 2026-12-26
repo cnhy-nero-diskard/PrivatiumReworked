@@ -5,21 +5,33 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/widgets/private_text_field.dart';
 
 void main() {
-  test('no other kind of text field is used', () {
-    final other = RegExp(
-      r'\b(TextField|TextFormField|EditableText|CupertinoTextField|SearchBar|'
-      r'SearchAnchor|Autocomplete)\b\s*[(.<]',
-    );
-    final offenders = [
+  /// The files in lib with one of [widgets].
+  List<String> users(String widgets) {
+    final used = RegExp(r'\b(' + widgets + r')\b\s*[(.<]');
+    return [
       for (final file in Directory('lib').listSync(recursive: true))
         if (file is File &&
             file.path.endsWith('.dart') &&
-            file.path != 'lib/widgets/private_text_field.dart' &&
-            other.hasMatch(file.readAsStringSync()))
+            used.hasMatch(file.readAsStringSync()))
           file.path,
     ];
+  }
 
-    expect(offenders, isEmpty);
+  test('no other kind of text field is used', () {
+    expect(
+      users(
+        'TextField|TextFormField|EditableText|CupertinoTextField|SearchBar|'
+        'SearchAnchor|Autocomplete|DropdownMenu',
+      ),
+      ['lib/widgets/private_text_field.dart'],
+    );
+    expect(
+      users(
+        'QuillEditor|QuillRawEditor|QuillController|QuillSimpleToolbar|'
+        r'QuillToolbar\w*',
+      ),
+      ['lib/widgets/rich_text.dart'],
+    );
   });
 
   testWidgets('tells the keyboard not to learn, suggest or autofill', (
@@ -52,5 +64,43 @@ void main() {
         await tester.pump();
       }
     }
+  });
+
+  testWidgets('for words, helps with writing but still does not learn', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var done = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PrivateTextField(
+            controller: controller,
+            label: 'Title',
+            words: true,
+            plain: true,
+            onDone: () => done++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.showKeyboard(find.byType(PrivateTextField));
+    final sent = tester.testTextInput.setClientArgs!;
+    expect(sent['enableIMEPersonalizedLearning'], isFalse);
+    expect(sent['enableSuggestions'], isTrue);
+    expect(sent['autocorrect'], isTrue);
+    expect(sent['textCapitalization'], 'TextCapitalization.sentences');
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).autofillHints,
+      isNull,
+    );
+
+    // It stays one line of text, also when it needs more on the screen.
+    tester.testTextInput.enterText('By the sea\r\n\nat last');
+    expect(controller.text, 'By the sea at last');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(done, 1);
   });
 }

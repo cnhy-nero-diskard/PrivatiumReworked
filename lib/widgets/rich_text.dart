@@ -1,0 +1,350 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/quill_delta.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/entry.dart';
+import '../data/journal_database.dart';
+
+/// The text of an entry while it is being edited.
+class RichTextController extends QuillController {
+  /// Throws a [JournalUnreadable] if [body] isn't rich text.
+  RichTextController(EntryBody body)
+    : super(
+        document: _documentOf(body),
+        selection: const TextSelection.collapsed(offset: 0),
+        config: QuillControllerConfig(
+          // The only way to see what is pasted before it is in the text.
+          // ignore: experimental_member_use
+          clipboardConfig: QuillClipboardConfig(
+            // ignore: experimental_member_use
+            onRichTextPaste: (pasted, _) async => textOnly(pasted),
+          ),
+        ),
+      );
+
+  static Document _documentOf(EntryBody body) {
+    try {
+      return Document.fromJson(jsonDecode(body.delta) as List<Object?>);
+    } catch (_) {
+      // Quill's errors quote the text.
+      throw const JournalUnreadable.value();
+    }
+  }
+
+  EntryBody get body => EntryBody(
+    delta: jsonEncode(document.toDelta().toJson()),
+    text: document.toPlainText().trimRight(),
+  );
+}
+
+/// The formatting that the toolbar and the keyboard shortcuts offer, by its
+/// name in a Delta.
+const _formats = {
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'code',
+  'link',
+  'header',
+  'list',
+  'indent',
+  'blockquote',
+  'code-block',
+};
+
+/// What an entry can hold of something that was copied elsewhere. That leaves
+/// out pictures, and colors that were chosen for another background.
+Delta textOnly(Delta pasted) {
+  final kept = Delta();
+  for (final part in pasted.toList()) {
+    if (part.data case final String text) {
+      final formats = {
+        for (final MapEntry(:key, :value)
+            in (part.attributes ?? const <String, Object?>{}).entries)
+          if (_formats.contains(key)) key: value,
+      };
+      kept.insert(text, formats.isEmpty ? null : formats);
+    }
+  }
+  return kept;
+}
+
+/// Where the text of an entry is written. It grows with the text, inside the
+/// page that [scrollController] scrolls.
+class RichTextEditor extends StatelessWidget {
+  const RichTextEditor({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.scrollController,
+  });
+
+  final RichTextController controller;
+  final FocusNode focusNode;
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context) => QuillEditor(
+    controller: controller,
+    focusNode: focusNode,
+    scrollController: scrollController,
+    config: QuillEditorConfig(
+      scrollable: false,
+      minHeight: 160,
+      placeholder: 'Write something',
+      customStyles: _styles(context),
+      customShortcuts: _withoutDialogs,
+      // Quill would open a link, on Android even inside the app. That only ever
+      // talks to Google Drive. The first is for a click with Cmd or Ctrl held
+      // down, the second for a long press.
+      onLaunchUrl: (link) => _showLink(context, link),
+      linkActionPickerDelegate: (context, link, _) =>
+          _askAboutLink(context, link, canRemove: true),
+      unknownEmbedBuilder: const _NotText(),
+    ),
+  );
+}
+
+/// Quill's shortcuts for a link, a picture and a search open windows of its own,
+/// with text fields that aren't a PrivateTextField, or do nothing useful here.
+final _withoutDialogs = {
+  for (final key in [
+    LogicalKeyboardKey.keyK,
+    LogicalKeyboardKey.keyG,
+    LogicalKeyboardKey.keyF,
+  ]) ...{
+    SingleActivator(key, meta: true): const DoNothingIntent(),
+    SingleActivator(key, control: true): const DoNothingIntent(),
+  },
+};
+
+/// Text that is made for reading, with headings a step up from it. Quill's own
+/// styles have huge headings, and colors that can't be read on a dark page.
+DefaultStyles _styles(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  final text = Theme.of(context).textTheme.bodyLarge!
+      .copyWith(color: colors.onSurface, letterSpacing: 0.2);
+  final faint = text.copyWith(color: colors.onSurfaceVariant);
+  final code = text.copyWith(
+    fontSize: 14,
+    // On Android and on macOS.
+    fontFamily: 'monospace',
+    fontFamilyFallback: const ['Menlo'],
+  );
+
+  DefaultTextBlockStyle block(
+    TextStyle style, {
+    double above = 0,
+    double below = 0,
+    BoxDecoration? box,
+  }) => DefaultTextBlockStyle(
+    style,
+    HorizontalSpacing.zero,
+    VerticalSpacing(above, below),
+    VerticalSpacing.zero,
+    box,
+  );
+  DefaultTextBlockStyle heading(double size) => block(
+    text.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w600),
+    above: 12,
+    below: 4,
+  );
+
+  return DefaultStyles(
+    paragraph: block(text),
+    h1: heading(24),
+    h2: heading(21),
+    h3: heading(18),
+    h4: heading(16),
+    h5: heading(16),
+    h6: heading(16),
+    lists: DefaultListBlockStyle(
+      text,
+      HorizontalSpacing.zero,
+      const VerticalSpacing(4, 4),
+      VerticalSpacing.zero,
+      null,
+      null,
+    ),
+    leading: block(text),
+    indent: block(text),
+    align: block(text),
+    quote: block(
+      faint,
+      above: 4,
+      below: 4,
+      box: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(width: 4, color: colors.outlineVariant),
+        ),
+      ),
+    ),
+    inlineCode: InlineCodeStyle(
+      style: code,
+      backgroundColor: colors.surfaceContainerHighest,
+      radius: const Radius.circular(4),
+    ),
+    code: block(
+      code,
+      above: 4,
+      below: 4,
+      box: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    ),
+    link: TextStyle(
+      color: colors.primary,
+      decoration: TextDecoration.underline,
+    ),
+    placeHolder: block(faint),
+  );
+}
+
+Future<void> _showLink(BuildContext context, String link) async {
+  final action = await _askAboutLink(context, link, canRemove: false);
+  if (action == LinkMenuAction.copy) {
+    await Clipboard.setData(ClipboardData(text: link));
+  }
+}
+
+Future<LinkMenuAction> _askAboutLink(
+  BuildContext context,
+  String link, {
+  required bool canRemove,
+}) async =>
+    await showModalBottomSheet<LinkMenuAction>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(link, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
+            for (final (icon, label, action) in [
+              (Icons.copy, 'Copy link', LinkMenuAction.copy),
+              if (canRemove)
+                (Icons.link_off, 'Remove link', LinkMenuAction.remove),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.of(context).pop(action),
+              ),
+          ],
+        ),
+      ),
+    ) ??
+    LinkMenuAction.none;
+
+/// Stands in for a picture or anything else that isn't text. Entries never get
+/// one here, but Quill throws an error if one is there and this isn't.
+class _NotText extends EmbedBuilder {
+  const _NotText();
+
+  @override
+  String get key => 'not-text';
+
+  @override
+  bool get expanded => false;
+
+  @override
+  Widget build(BuildContext context, EmbedContext embedContext) =>
+      const Icon(Icons.broken_image_outlined, semanticLabel: 'Not text');
+}
+
+/// The formatting of a [RichTextEditor].
+class RichTextToolbar extends StatelessWidget {
+  const RichTextToolbar({super.key, required this.controller});
+
+  final RichTextController controller;
+
+  static const _buttons = [
+    (Icons.format_bold, 'Bold', Attribute.bold),
+    (Icons.format_italic, 'Italic', Attribute.italic),
+    (Icons.format_underlined, 'Underline', Attribute.underline),
+    (Icons.format_strikethrough, 'Strikethrough', Attribute.strikeThrough),
+    (Icons.title, 'Heading', Attribute.h2),
+    (Icons.text_fields, 'Smaller heading', Attribute.h3),
+    (Icons.format_list_bulleted, 'Bulleted list', Attribute.ul),
+    (Icons.format_list_numbered, 'Numbered list', Attribute.ol),
+    (Icons.checklist, 'Checklist', Attribute.unchecked),
+    (Icons.format_quote, 'Quote', Attribute.blockQuote),
+  ];
+
+  @override
+  Widget build(BuildContext context) => TextFieldTapRegion(
+    // Counts as part of the editor, so that using it doesn't end the writing.
+    // Tab skips it, as every button has a keyboard shortcut.
+    child: FocusTraversalGroup(
+      descendantsAreTraversable: false,
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final style = controller.getSelectionStyle();
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Undo',
+                  icon: const Icon(Icons.undo),
+                  onPressed: controller.hasUndo ? controller.undo : null,
+                ),
+                IconButton(
+                  tooltip: 'Redo',
+                  icon: const Icon(Icons.redo),
+                  onPressed: controller.hasRedo ? controller.redo : null,
+                ),
+                for (final (icon, name, format) in _buttons)
+                  _toggle(icon, name, format, on: _isOn(format, style)),
+                IconButton(
+                  tooltip: 'Clear formatting',
+                  icon: const Icon(Icons.format_clear),
+                  onPressed: _clear,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _toggle(
+    IconData icon,
+    String name,
+    Attribute<Object?> format, {
+    required bool on,
+  }) => IconButton(
+    tooltip: name,
+    icon: Icon(icon),
+    isSelected: on,
+    onPressed: () =>
+        controller.formatSelection(on ? Attribute.clone(format, null) : format),
+  );
+
+  /// Takes everything off the selected text, also what came with pasted text and
+  /// has no button here.
+  void _clear() {
+    final formats = {
+      for (final style in controller.getAllSelectionStyles())
+        ...style.attributes.values,
+    };
+    for (final format in formats) {
+      controller.formatSelection(Attribute.clone(format, null));
+    }
+  }
+
+  bool _isOn(Attribute<Object?> format, Style style) {
+    final value = style.attributes[format.key]?.value;
+    return value == format.value ||
+        // A box that is ticked is still in a checklist.
+        format == Attribute.unchecked && value == Attribute.checked.value;
+  }
+}

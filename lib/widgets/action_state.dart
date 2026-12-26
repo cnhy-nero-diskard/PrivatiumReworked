@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/journal.dart';
 import '../data/journal_database.dart';
 import '../vault/biometric_seal.dart';
 import '../vault/keyring.dart';
@@ -21,7 +22,7 @@ mixin ActionState<T extends StatefulWidget> on State<T> {
     try {
       await action();
     } catch (error, stack) {
-      problem = _explain(error, stack);
+      problem = explain(error, stack);
     }
     if (mounted) setState(() => this.problem = problem);
   }
@@ -43,7 +44,7 @@ mixin ActionState<T extends StatefulWidget> on State<T> {
 }
 
 /// What to tell someone about [error], or null if they already know.
-String? _explain(Object error, StackTrace stack) {
+String? explain(Object error, StackTrace stack) {
   switch (error) {
     case WrongPassword():
       return "That isn't the password.";
@@ -52,7 +53,13 @@ String? _explain(Object error, StackTrace stack) {
     case RecoveryCodeException(:final message):
       return message;
     case JournalUnreadable():
-      return "The journal file on this device is damaged and can't be opened.";
+      return "The journal file on this device is damaged, so this can't be "
+          'read.';
+    case JournalTooNew():
+      return 'A newer version of Privatium has changed this journal. Update '
+          'the app on this device to open it.';
+    case NameTaken():
+      return 'There is already one by that name.';
     case JournalUnavailable():
       return "The journal file can't be used right now. This device's storage "
           'may be full, or another app may have the file open.';

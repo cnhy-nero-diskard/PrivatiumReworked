@@ -80,6 +80,21 @@ void main() {
     await tester.see(find.text(_home));
   });
 
+  testWidgets('says when a newer version has changed the journal', (
+    tester,
+  ) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.finish(() async {
+      await test.database.customStatement('PRAGMA user_version = 99');
+      await test.vault.lock();
+    });
+    await tester.pumpApp(test);
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.textContaining('A newer version of Privatium'));
+    expect(test.vault.status, VaultStatus.locked);
+  });
+
   testWidgets('asks for a fingerprint by itself', (tester) async {
     final test = await locked(tester, biometrics: true);
 

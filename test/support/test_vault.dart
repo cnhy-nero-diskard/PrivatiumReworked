@@ -4,6 +4,8 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/app.dart';
+import 'package:privatium/data/journal.dart';
+import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -28,6 +30,10 @@ final class TestVault {
   late final RecoveryCode recoveryCode;
 
   File file(String name) => File('${folder.path}/$name');
+
+  /// What the app has open, to look at and to change behind its back.
+  JournalDatabase get database => vault.database;
+  Journal get journal => Journal(database);
 
   static Future<TestVault> empty(WidgetTester tester) async {
     // Each test leaves its journal open, in a folder of its own.
@@ -67,6 +73,8 @@ extension AppTester on WidgetTester {
       ..physicalSize = const Size(400, 900)
       ..devicePixelRatio = 1;
     addTearDown(view.reset);
+    // A list from the journal ends with a timer, right after the page is gone.
+    addTearDown(() => pump(Duration.zero));
     await pumpWidget(PrivatiumApp(vault: test.vault));
     await pump();
   }
@@ -116,7 +124,10 @@ extension AppTester on WidgetTester {
   }
 
   /// Types into the field called [label].
-  Future<void> type(String label, String text) => enterText(field(label), text);
+  Future<void> type(String label, String text) async {
+    await enterText(field(label), text);
+    await pump();
+  }
 
   /// The 24 words on screen, in order.
   List<String> get shownWords {

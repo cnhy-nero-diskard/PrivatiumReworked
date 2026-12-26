@@ -103,7 +103,7 @@ class ClockTimeColumn extends TypeConverter<ClockTime, String> {
   String toSql(ClockTime value) => '$value';
 }
 
-/// A colour as `#rrggbb`, and as the same number in code.
+/// A color as `#rrggbb`, and as the same number in code.
 class ColorColumn extends TypeConverter<int, String> {
   const ColorColumn();
 
@@ -112,7 +112,7 @@ class ColorColumn extends TypeConverter<int, String> {
   @override
   int fromSql(String fromDb) {
     final match = _written.firstMatch(fromDb);
-    if (match == null) throw const FormatException('Not a colour');
+    if (match == null) throw const FormatException('Not a color');
     return int.parse(match[1]!, radix: 16);
   }
 

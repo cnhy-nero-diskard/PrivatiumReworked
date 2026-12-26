@@ -134,6 +134,9 @@ class JournalDatabase extends _$JournalDatabase {
 final class JournalUnreadable implements Exception {
   const JournalUnreadable(this.code);
 
+  /// For a value in it that no version of the app would write.
+  const JournalUnreadable.value() : this(SqlError.SQLITE_CORRUPT);
+
   /// SQLite's number for what went wrong. Its message is left out, as that can
   /// quote what was being written.
   final int code;
@@ -193,7 +196,7 @@ Object _meaning(Object error) => switch (error) {
     SqlError.SQLITE_CORRUPT => JournalUnreadable(resultCode),
     _ => JournalUnavailable(resultCode),
   },
-  // A column has something that no version of the app would write.
-  FormatException() => const JournalUnreadable(SqlError.SQLITE_CORRUPT),
+  // From the converters of the columns.
+  FormatException() => const JournalUnreadable.value(),
   _ => error,
 };
