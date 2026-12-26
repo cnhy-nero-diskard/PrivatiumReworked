@@ -77,6 +77,20 @@ class Vault extends ChangeNotifier {
   Keyring? _keyring;
   SecureKey? _dataKey;
 
+  NewJournal? _newJournal;
+
+  /// The journal that is being set up, once it has a password.
+  NewJournal? get newJournal => _newJournal;
+
+  bool _setupTimedOut = false;
+
+  /// Whether the last try at setup was dropped by [lock].
+  bool get setupTimedOut => _setupTimedOut;
+
+  /// Whether there is a key in memory, so that the app shouldn't be left alone
+  /// for long.
+  bool get holdsKey => _status == VaultStatus.unlocked || _newJournal != null;
+
   JournalDatabase? _database;
   JournalDatabase get database =>
       _database ?? (throw StateError('The journal is locked.'));
@@ -117,29 +131,41 @@ class Vault extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Makes the keys for a new journal, in memory only. Nothing is written until
+  /// Makes the keys for a [newJournal], in memory only. Nothing is written until
   /// [create], once the recovery code has been confirmed, so stopping halfway
   /// can't leave behind a journal whose code nobody has seen.
-  Future<NewJournal> prepare(String password) async {
+  Future<void> prepare(String password) async {
     final dataKey = _crypto.newKey();
     final recoveryCode = _newRecoveryCode();
+    final Keyring keyring;
     try {
-      final keyring = await Keyring.create(
+      keyring = await Keyring.create(
         _crypto,
         dataKey: dataKey,
         password: password,
         recoveryCode: recoveryCode,
         settings: _settings,
       );
-      return NewJournal._(dataKey, keyring, recoveryCode);
     } catch (_) {
       dataKey.dispose();
       rethrow;
     }
+    _dropNewJournal();
+    _newJournal = NewJournal._(dataKey, keyring, recoveryCode);
+    _setupTimedOut = false;
+    notifyListeners();
   }
 
-  /// Writes keyring.enc and opens the new, empty journal.
-  Future<void> create(NewJournal journal) => _inTurn(() async {
+  /// Forgets the [newJournal], to choose another password.
+  void startOver() {
+    _dropNewJournal();
+    notifyListeners();
+  }
+
+  /// Writes keyring.enc and opens the [newJournal].
+  Future<void> create() => _inTurn(() async {
+    final journal = _newJournal;
+    if (journal == null) throw StateError('There is no new journal.');
     if (_status != VaultStatus.empty ||
         _keyringFile.exists ||
         _journalFile.existsSync()) {
@@ -156,6 +182,7 @@ class Vault extends ChangeNotifier {
       if (_journalFile.existsSync()) await _journalFile.delete();
       rethrow;
     }
+    _dropNewJournal();
   });
 
   /// Throws [WrongPassword] if it isn't the password.
@@ -186,8 +213,16 @@ class Vault extends ChangeNotifier {
   }
 
   /// Takes the journal off the screen at once, drops the key and closes the
-  /// file.
+  /// file. During setup, it drops the [newJournal] with its recovery code.
   Future<void> lock({bool byHand = false}) async {
+    if (_newJournal != null) {
+      // If create is using it, this waits, and then locks what it made.
+      await _inTurn(() async {
+        if (_newJournal == null) return;
+        _setupTimedOut = true;
+        startOver();
+      });
+    }
     if (_status != VaultStatus.unlocked) return;
     final database = _database!;
     _dataKey!.dispose();
@@ -354,6 +389,11 @@ class Vault extends ChangeNotifier {
     );
   }
 
+  void _dropNewJournal() {
+    _newJournal?._dataKey.dispose();
+    _newJournal = null;
+  }
+
   Future<void> _setPassword(String password, SecureKey dataKey) =>
       _inTurn(() async {
         try {
@@ -415,7 +455,4 @@ final class NewJournal {
   final SecureKey _dataKey;
   final Keyring _keyring;
   final RecoveryCode recoveryCode;
-
-  /// Wipes the key. Call it when setup is over, whichever way it ended.
-  void dispose() => _dataKey.dispose();
 }

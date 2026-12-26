@@ -43,10 +43,10 @@ void main() {
   /// Goes through setup, and returns the vault with its recovery code.
   Future<(Vault, RecoveryCode)> setUpJournal() async {
     final vault = await start();
-    final journal = await vault.prepare(testPassword);
-    await vault.create(journal);
-    journal.dispose();
-    return (vault, journal.recoveryCode);
+    await vault.prepare(testPassword);
+    final code = vault.newJournal!.recoveryCode;
+    await vault.create();
+    return (vault, code);
   }
 
   group('first run', () {
@@ -59,13 +59,42 @@ void main() {
 
     test('writes nothing until the recovery code is confirmed', () async {
       final vault = await start();
-      final journal = await vault.prepare(testPassword);
+      await vault.prepare(testPassword);
 
       expect(folder.listSync(), isEmpty);
       expect(vault.status, VaultStatus.empty);
-
-      journal.dispose();
       expect((await start()).status, VaultStatus.empty);
+    });
+
+    test('drops the new keys when it is locked halfway', () async {
+      final vault = await start();
+      await vault.prepare(testPassword);
+      expect(vault.holdsKey, isTrue);
+
+      await vault.lock();
+      expect(vault.newJournal, isNull);
+      expect(vault.holdsKey, isFalse);
+      expect(vault.setupTimedOut, isTrue);
+      await expectLater(vault.create(), throwsStateError);
+      expect(folder.listSync(), isEmpty);
+
+      await vault.prepare(testPassword);
+      expect(vault.setupTimedOut, isFalse);
+      await vault.create();
+      expect(vault.status, VaultStatus.unlocked);
+    });
+
+    test('is finished before a lock that comes in the middle', () async {
+      final vault = await start();
+      await vault.prepare(testPassword);
+      final creating = vault.create();
+      await vault.lock();
+      await creating;
+
+      expect(vault.status, VaultStatus.locked);
+      expect(vault.setupTimedOut, isFalse);
+      await vault.unlockWithPassword(testPassword);
+      expect(vault.status, VaultStatus.unlocked);
     });
 
     test('writes keyring.enc and opens a new journal', () async {
@@ -108,20 +137,21 @@ void main() {
       final (vault, _) = await setUpJournal();
       final before = file('keyring.enc').readAsStringSync();
 
-      final journal = await vault.prepare('another password');
-      await expectLater(vault.create(journal), throwsStateError);
+      await vault.prepare('another password');
+      await expectLater(vault.create(), throwsStateError);
       await vault.lock();
-      await expectLater(vault.create(journal), throwsStateError);
+      await vault.prepare('another password');
+      await expectLater(vault.create(), throwsStateError);
 
       expect(file('keyring.enc').readAsStringSync(), before);
     });
 
     test('never replaces one that was put there during setup', () async {
       final vault = await start();
-      final journal = await vault.prepare(testPassword);
+      await vault.prepare(testPassword);
       for (final name in ['keyring.enc', 'journal.db']) {
         file(name).writeAsStringSync('from a backup');
-        await expectLater(vault.create(journal), throwsStateError);
+        await expectLater(vault.create(), throwsStateError);
         expect(file(name).readAsStringSync(), 'from a backup');
         file(name).deleteSync();
       }
@@ -129,15 +159,15 @@ void main() {
 
     test('can be tried again when it fails', () async {
       final vault = await start();
-      final journal = await vault.prepare(testPassword);
+      await vault.prepare(testPassword);
       final inTheWay = Directory(file('journal.db').path)..createSync();
 
-      await expectLater(vault.create(journal), throwsA(isA<Exception>()));
+      await expectLater(vault.create(), throwsA(isA<JournalUnavailable>()));
       expect(vault.status, VaultStatus.empty);
       expect(file('keyring.enc').existsSync(), isFalse);
 
       inTheWay.deleteSync();
-      await vault.create(journal);
+      await vault.create();
       expect(vault.status, VaultStatus.unlocked);
     });
   });
@@ -150,10 +180,8 @@ void main() {
 
       final next = await start();
       expect(next.status, VaultStatus.damaged);
-      await expectLater(
-        next.create(await next.prepare(testPassword)),
-        throwsStateError,
-      );
+      await next.prepare(testPassword);
+      await expectLater(next.create(), throwsStateError);
     });
 
     test('is damaged when keyring.enc is broken, until it is back', () async {

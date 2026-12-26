@@ -6,7 +6,8 @@ import 'lock_alarm.dart';
 import 'vault.dart';
 
 /// Locks the vault once the app has been in the background for
-/// [Vault.autoLockAfter].
+/// [Vault.autoLockAfter]. That goes for setup too, which shows the recovery
+/// code.
 ///
 /// "In the background" is any state but resumed. On macOS that includes a
 /// window that is still visible while another app is being used.
@@ -27,7 +28,7 @@ final class AutoLock with WidgetsBindingObserver {
 
   DateTime? _leftAt;
   Timer? _ticker;
-  bool _wasUnlocked = false;
+  bool _heldKey = false;
 
   void start() {
     WidgetsBinding.instance.addObserver(this);
@@ -57,19 +58,19 @@ final class AutoLock with WidgetsBindingObserver {
   }
 
   void _onVaultChange() {
-    final unlocked = _vault.status == VaultStatus.unlocked;
-    if (unlocked && !_wasUnlocked && _leftAt != null) {
+    final holdsKey = _vault.holdsKey;
+    if (holdsKey && !_heldKey && _leftAt != null) {
       // The system's fingerprint prompt puts the app in the background. However
       // long it was open, someone has just shown they are here.
       _leftAt = _clock();
     }
-    _wasUnlocked = unlocked;
+    _heldKey = holdsKey;
     _watch();
   }
 
   /// Starts or stops keeping an eye on the time.
   void _watch() {
-    final needed = _leftAt != null && _vault.status == VaultStatus.unlocked;
+    final needed = _leftAt != null && _vault.holdsKey;
     if (needed == (_ticker != null)) return;
     if (needed) {
       _ticker = Timer.periodic(_interval, (_) => _lockIfDue());

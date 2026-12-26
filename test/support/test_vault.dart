@@ -52,10 +52,9 @@ final class TestVault {
   static Future<TestVault> withJournal(WidgetTester tester) async {
     final test = await empty(tester);
     await tester.runAsync(() async {
-      final journal = await test.vault.prepare(testPassword);
-      test.recoveryCode = journal.recoveryCode;
-      await test.vault.create(journal);
-      journal.dispose();
+      await test.vault.prepare(testPassword);
+      test.recoveryCode = test.vault.newJournal!.recoveryCode;
+      await test.vault.create();
     });
     return test;
   }

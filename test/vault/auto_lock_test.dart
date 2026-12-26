@@ -28,10 +28,10 @@ void main() {
     );
   });
 
-  /// Sets up an open journal and starts watching it.
-  Future<void> prepare(WidgetTester tester) async {
+  /// Starts watching an open journal, or [test] if it is given.
+  Future<void> prepare(WidgetTester tester, {TestVault? test}) async {
     now = DateTime(2026, 1, 1, 12);
-    vault = (await TestVault.withJournal(tester)).vault;
+    vault = (test ?? await TestVault.withJournal(tester)).vault;
     alarm.clear();
     messenger.setMockMethodCallHandler(channel, (call) async {
       alarm.add(call.method == 'set' ? call.arguments : call.method);
@@ -128,6 +128,20 @@ void main() {
     expect(vault.status, VaultStatus.unlocked);
     comeBack(tester);
     expect(vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('drops the recovery code of a setup that was left alone', (
+    tester,
+  ) async {
+    final test = await TestVault.empty(tester);
+    await prepare(tester, test: test);
+    await tester.finish(() => vault.prepare(testPassword));
+    leave(tester);
+    expect(alarm, [5 * 60 * 1000]);
+
+    await wait(tester, const Duration(minutes: 5, seconds: 10));
+    await tester.until(() => vault.newJournal == null);
+    expect(alarm.last, 'cancel');
   });
 
   testWidgets('counts from the unlock, not from when the prompt opened', (

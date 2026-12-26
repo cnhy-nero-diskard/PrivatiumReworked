@@ -113,6 +113,25 @@ void main() {
     expect(tester.shownWords, isNot(words));
   });
 
+  testWidgets('starts over with new words after being left alone', (
+    tester,
+  ) async {
+    final test = await choosePassword(tester);
+    final words = tester.shownWords;
+
+    // This is what auto-lock does.
+    await tester.finish(test.vault.lock);
+    await tester.see(find.textContaining('you were away for a while'));
+    expect(tester.shownWords, isEmpty);
+    expect(test.folder.listSync(), isEmpty);
+
+    await tester.type('New password', testPassword);
+    await tester.type('Repeat new password', testPassword);
+    await tester.scrollAndTap(find.text('Continue'));
+    await tester.see(find.text('Write down your recovery code'));
+    expect(tester.shownWords, isNot(words));
+  });
+
   testWidgets('moves from field to field with the keyboard', (tester) async {
     await tester.pumpApp(await TestVault.empty(tester));
     await tester.showKeyboard(field('New password'));
