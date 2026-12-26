@@ -223,6 +223,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [x] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
   - Built: keyring.enc and the database are written after the three words are typed back, not before the code is shown as in Flows. Quitting setup halfway then leaves nothing behind. Passwords need at least 10 characters.
 - [ ] Argon2id settings tuned on a real Android phone and stored in keyring.enc
+  - Built: the settings are stored in keyring.enc, starting at 64 MiB, 3 iterations and parallelism 1. Still open: run `flutter run --release -t tool/argon2_timing.dart` on the phone and put the settings that fit in `Argon2Settings.standard`.
 - [x] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
 - [ ] Unlock works by password, by recovery code and by biometrics on both platforms
   - Built: biometric unlock is offered after setup and off until then, so the data key is stored on the device only for people who want that. It is not kept by flutter\_secure\_storage or in the Keychain, but in a file sealed by an Android Keystore key or, on macOS, a Secure Enclave key. That key needs a new fingerprint, face or Touch ID every time, and stops working when a fingerprint or face is added. This needs Android 9 and macOS 14. Still open: try it on a real phone and with Touch ID.
