@@ -9,7 +9,7 @@ The build plan, with the architecture, data model, sync format, key handling and
 
 ## Packages
 
-These are the fixed choices for the MVP. Adding or swapping one is a decision for the plan, not a side effect of another change.
+These are the fixed choices for the MVP. Adding or swapping one is a decision for the plan, not a side effect of another change. `test/dependencies_test.dart` fails if a package is missing from this table, or if a known telemetry, crash reporting, ads or AI package gets into the app, even through another package.
 
 | For | Package | Notes |
 | --- | --- | --- |
