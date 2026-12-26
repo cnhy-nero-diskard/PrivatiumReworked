@@ -321,9 +321,9 @@ class Vault extends ChangeNotifier {
       }
       try {
         await _readSettings(database);
-      } catch (error) {
+      } catch (_) {
         await database.close();
-        throw JournalUnreadable(error);
+        rethrow;
       }
     } catch (_) {
       dataKey.dispose();

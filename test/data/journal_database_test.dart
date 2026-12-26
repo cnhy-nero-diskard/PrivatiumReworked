@@ -104,6 +104,41 @@ void main() {
     expect(gzip.encode(bytes).length, greaterThan(bytes.length * 0.99));
   });
 
+  test('is not called damaged when it is only in use elsewhere', () async {
+    final other = sqlite3.open(file.path)
+      ..execute('PRAGMA key = "x\'${toHex(key)}\'"')
+      ..execute('BEGIN EXCLUSIVE');
+    addTearDown(other.close);
+    await expectLater(
+      JournalDatabase.open(file, key: key),
+      throwsA(isA<JournalUnavailable>()),
+    );
+
+    other.execute('ROLLBACK');
+    final database = await JournalDatabase.open(file, key: key);
+    expect(await database.readMeta('note'), _marker);
+    await database.close();
+  });
+
+  test('is not called damaged when there is no room left', () async {
+    final database = await JournalDatabase.open(file, key: key);
+    addTearDown(database.close);
+    // SQLite makes this the size that the file has now.
+    await database.customSelect('PRAGMA max_page_count = 1').get();
+
+    await expectLater(
+      database.writeMeta('note', 'long ' * 10000),
+      throwsA(
+        isA<JournalUnavailable>().having(
+          (error) => '$error',
+          'text',
+          allOf(contains('${SqlError.SQLITE_FULL}'), isNot(contains('long'))),
+        ),
+      ),
+    );
+    expect(await database.readMeta('note'), _marker);
+  });
+
   test('is refused when the file is damaged', () async {
     final bytes = file.readAsBytesSync();
     file.writeAsBytesSync(bytes..[100] ^= 1);

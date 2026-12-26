@@ -53,6 +53,9 @@ String? _explain(Object error, StackTrace stack) {
       return message;
     case JournalUnreadable():
       return "The journal file on this device is damaged and can't be opened.";
+    case JournalUnavailable():
+      return "The journal file can't be used right now. This device's storage "
+          'may be full, or another app may have the file open.';
     case BiometricException(:final problem):
       return switch (problem) {
         BiometricProblem.cancelled => null,

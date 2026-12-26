@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:drift/isolate.dart';
 import 'package:drift/native.dart';
+import 'package:sqlite3/common.dart' show SqlError;
 
 import 'sqlcipher.dart';
 
@@ -27,7 +29,8 @@ class JournalDatabase extends _$JournalDatabase {
 
   /// Opens [file] with a 256-bit [key], creating it if it isn't there.
   ///
-  /// Throws [JournalUnreadable] if the key is wrong or the file is damaged.
+  /// Throws [JournalUnreadable] if the key is wrong or the file is damaged, and
+  /// [JournalUnavailable] if the file can't be used right now.
   static Future<JournalDatabase> open(
     File file, {
     required Uint8List key,
@@ -37,10 +40,12 @@ class JournalDatabase extends _$JournalDatabase {
     );
     try {
       // The file is only opened, and the key only tried, by the first query.
-      await database.customSelect('SELECT count(*) FROM sqlite_master').get();
-    } catch (error) {
+      await _explained(
+        database.customSelect('SELECT count(*) FROM sqlite_master').get(),
+      );
+    } catch (_) {
       await database.close();
-      throw JournalUnreadable(error);
+      rethrow;
     }
     return database;
   }
@@ -49,22 +54,53 @@ class JournalDatabase extends _$JournalDatabase {
   int get schemaVersion => 1;
 
   Future<String?> readMeta(String key) async {
-    final row = await (select(
-      meta,
-    )..where((row) => row.key.equals(key))).getSingleOrNull();
+    final row = await _explained(
+      (select(meta)..where((row) => row.key.equals(key))).getSingleOrNull(),
+    );
     return row?.value;
   }
 
-  Future<void> writeMeta(String key, String value) =>
-      into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value));
+  Future<void> writeMeta(String key, String value) => _explained(
+    into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
+  );
 }
 
 /// The journal's file doesn't open with this key, or is damaged.
 final class JournalUnreadable implements Exception {
-  const JournalUnreadable(this.cause);
+  const JournalUnreadable(this.code);
 
-  final Object cause;
+  /// SQLite's number for what went wrong. Its message is left out, as that can
+  /// quote what was being written.
+  final int code;
 
   @override
-  String toString() => 'JournalUnreadable: $cause';
+  String toString() => 'JournalUnreadable: SQLite error $code';
+}
+
+/// The journal's file can't be used right now, such as when the disk is full or
+/// another program has it open. That says nothing bad about what is in it.
+final class JournalUnavailable implements Exception {
+  const JournalUnavailable(this.code);
+
+  /// See [JournalUnreadable.code].
+  final int code;
+
+  @override
+  String toString() => 'JournalUnavailable: SQLite error $code';
+}
+
+/// Waits for [work], and turns SQLite's errors into what they mean for the
+/// journal.
+Future<T> _explained<T>(Future<T> work) async {
+  try {
+    return await work;
+  } on DriftRemoteException catch (error) {
+    final cause = error.remoteCause;
+    if (cause is! SqliteException) rethrow;
+    throw switch (cause.resultCode) {
+      SqlError.SQLITE_NOTADB ||
+      SqlError.SQLITE_CORRUPT => JournalUnreadable(cause.resultCode),
+      final code => JournalUnavailable(code),
+    };
+  }
 }
