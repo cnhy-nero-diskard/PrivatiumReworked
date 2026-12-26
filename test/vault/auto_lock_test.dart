@@ -87,6 +87,17 @@ void main() {
     expect(vault.lockedByHand, isFalse);
   });
 
+  testWidgets('clears the page although the window is hidden', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    await prepare(tester, test: test);
+    await tester.pumpApp(test);
+    leave(tester);
+    expect(tester.binding.framesEnabled, isFalse);
+
+    await wait(tester, const Duration(minutes: 5, seconds: 10));
+    expect(find.text('Your journal is locked'), findsOneWidget);
+  });
+
   testWidgets('goes by the time that was chosen', (tester) async {
     await prepare(tester);
     await tester.finish(
@@ -124,9 +135,9 @@ void main() {
     leave(tester);
     now = now.add(const Duration(hours: 8));
 
+    // The app can be on screen before it is resumed.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    expect(vault.status, VaultStatus.unlocked);
-    comeBack(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     expect(vault.status, VaultStatus.locked);
   });
 
@@ -221,7 +232,19 @@ void main() {
     expect(vault.status, VaultStatus.locked);
   });
 
-  testWidgets('locks when the clock was set back', (tester) async {
+  testWidgets('locks when the clock was set back, even a little', (
+    tester,
+  ) async {
+    await prepare(tester);
+    leave(tester);
+    await wait(tester, const Duration(minutes: 4));
+    now = now.subtract(const Duration(minutes: 3));
+
+    await tester.pump(const Duration(seconds: 10));
+    expect(vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('locks when the clock was set back to before', (tester) async {
     await prepare(tester);
     leave(tester);
     now = now.subtract(const Duration(hours: 1));

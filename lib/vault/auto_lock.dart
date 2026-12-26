@@ -26,7 +26,12 @@ final class AutoLock with WidgetsBindingObserver {
 
   final DateTime Function() _clock;
 
+  /// When the app went to the background, or null while it is in front.
   DateTime? _leftAt;
+
+  /// When the clock was last looked at since then.
+  late DateTime _lookedAt;
+
   Timer? _ticker;
   bool _heldKey = false;
 
@@ -46,13 +51,13 @@ final class AutoLock with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Nothing may have run in the background, so check before anything is on
+    // screen again. That can be before the app is resumed.
+    _lockIfDue();
     if (state == AppLifecycleState.resumed) {
-      // Nothing may have run in the background, so check before the journal is
-      // on screen again.
-      _lockIfDue();
       _leftAt = null;
-    } else {
-      _leftAt ??= _clock();
+    } else if (_leftAt == null) {
+      _countFromNow();
     }
     _watch();
   }
@@ -62,11 +67,18 @@ final class AutoLock with WidgetsBindingObserver {
     if (holdsKey && !_heldKey && _leftAt != null) {
       // The system's fingerprint prompt puts the app in the background. However
       // long it was open, someone has just shown they are here.
-      _leftAt = _clock();
+      _countFromNow();
     }
     _heldKey = holdsKey;
     _watch();
+    if (_leftAt != null) {
+      // Flutter doesn't draw in a hidden window by itself, so the last page
+      // would still be there when the window shows again.
+      WidgetsBinding.instance.scheduleForcedFrame();
+    }
   }
+
+  void _countFromNow() => _leftAt = _lookedAt = _clock();
 
   /// Starts or stops keeping an eye on the time.
   void _watch() {
@@ -85,10 +97,11 @@ final class AutoLock with WidgetsBindingObserver {
   void _lockIfDue() {
     final leftAt = _leftAt;
     if (leftAt == null) return;
-    final away = _clock().difference(leftAt);
-    // Less than no time means the clock was set back, so there is no telling
-    // how long it has been.
-    if (away.isNegative || away >= _vault.autoLockAfter) {
+    final now = _clock();
+    // If the clock was set back, there is no telling how long it has been.
+    final setBack = now.isBefore(_lookedAt);
+    _lookedAt = now;
+    if (setBack || now.difference(leftAt) >= _vault.autoLockAfter) {
       unawaited(_vault.lock());
     }
   }
