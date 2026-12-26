@@ -226,7 +226,8 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [ ] Unlock works by password, by recovery code and by biometrics on both platforms
 - [ ] Auto-lock closes the database after the set time in the background
 - [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
-- [ ] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
+- [x] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
+  - Built: the tests also open a keyring made by other tools (argon2-cffi, PyCryptodome and Python’s hmac), and check each algorithm against its published vectors, so the format is held to this plan and not to the app’s own code.
 
 ### M2. Local journal
 
