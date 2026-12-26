@@ -124,3 +124,8 @@ app.*.symbols
 # Secrets and local data (never commit)
 .env*
 *.priv
+
+# IDE and OS files
+*.iml
+.idea/
+.DS_Store
