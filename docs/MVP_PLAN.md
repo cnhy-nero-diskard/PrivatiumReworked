@@ -1,0 +1,299 @@
+# Privatium MVP plan
+
+Dec 26, 2026
+
+## Summary and settled decisions
+
+Privatium is being rebuilt as a local-first Flutter app for Android and macOS. Every word stays encrypted on the device and in Google Drive. The new code lives in the repo PrivatiumReworked, and the app keeps the name Privatium. The old Next.js repo (cnhy-nero-diskard/privatium) stays untouched as a read-only reference.
+
+This plan is the brief for the agent that builds the MVP. It is a set of milestones with acceptance checks, not an OpenSpec change. Structured OpenSpec work starts after the MVP ships.
+
+| Area | Decision |
+| --- | --- |
+| Framework | Flutter, one codebase |
+| MVP targets | Android (lead) and macOS, from day one |
+| Later targets | Windows (no Windows PC right now), iOS (no iPhone) |
+| Local store | Encrypted SQLite (SQLCipher) with full-text search, works offline |
+| Cloud | Google Drive hidden app folder (appDataFolder, drive.appdata scope). Dropbox later behind a storage adapter |
+| Sync | Per-device append-only encrypted change files, hybrid logical clock, newest wins per record, tombstones |
+| Sync timing | On app open, on leaving the app, and a manual Sync button |
+| Encryption | XChaCha20-Poly1305 files, padded to size buckets. Text, titles, dates, moods, tags and folders are all encrypted |
+| Keys | Random 256-bit data key, wrapped by Argon2id(password) and by a one-time 24-word recovery code |
+| Unlock | Password or biometrics, key held in Android Keystore / macOS Keychain, auto-lock |
+| Content | Rich text (Quill Delta), text only, no attachments in v1 |
+| MVP features | Entries, tags, folders, mood, search, Diaro import, old-Privatium import |
+| Out of scope | AI of any kind, analytics, crash reporting, photos, sharing, web version |
+
+The recovery code and the sync timing are assumed yes. They were suggested and not yet confirmed (see Open questions).
+
+## Architecture overview
+
+The app core does all encryption on the device. The UI only ever sees plain rows from the local database, and Drive only ever sees sealed files.
+
+*Diagram: Text is sealed on the device; Drive only holds encrypted files (architecture · one device and its Drive folder)*
+
+Each device (Android phone, Mac)\
+Flutter UI · editor, lists, filters, search\
+App core · vault: keys, lock, unlock · sync: HLC, merge, outbox\
+Encrypted DB · SQLCipher · full-text search\
+Key store · Android Keystore · macOS Keychain\
+Google Drive, hidden app folder\
+keyring.enc · data key, wrapped twice\
+ops.\<device>.\<seq>.enc · append-only, one stream per device\
+snap.\<device>.\<hlc>.enc · full copy for a new device\
+Google sees file count, padded\
+sizes and upload times only\
+sealed files
+
+The core has three parts: the vault (keys, unlock, auto-lock), the repository (the schema and queries), and the sync engine (outbox, HLC, merge, and the storage adapter). The storage adapter is the only code that knows about Google Drive, so Dropbox can be added later as a second adapter.
+
+## Data model
+
+The local database holds plain rows inside an encrypted SQLCipher file, so filters, sorting and search are ordinary SQL. Every record has a UUIDv7 id made on the device, an HLC stamp for its last change, and a tombstone instead of a hard delete.
+
+| Table | Columns | Notes |
+| --- | --- | --- |
+| entries | id, kind (entry or quick\_note), entry\_date (YYYY-MM-DD), entry\_time (HH:MM, optional), title, body\_delta (Quill Delta JSON), body\_text (plain text for search), mood (1 to 5, nullable), folder\_id (nullable), tag\_ids (JSON list), created\_at, updated\_hlc, deleted\_hlc, source, source\_ref, extras (JSON) | One row is one sync record, tag set included |
+| folders | id, name, color, sort\_order, created\_at, updated\_hlc, deleted\_hlc | Entries point at folders by id, never by name |
+| tags | id, name, name\_key (lowercase, trimmed), created\_at, updated\_hlc, deleted\_hlc | Unique on name\_key among live tags |
+| entry\_tags | entry\_id, tag\_id | Rebuilt from entries.tag\_ids on every write, used for counts and filters |
+| entries\_fts | FTS5 over title, body\_text | Kept in step by triggers |
+| sync\_cursor | device\_id, last\_seq\_applied | One row per remote device seen |
+| outbox | seq, record\_type, record\_id, payload, written\_at | Local changes not yet uploaded |
+| meta | key, value | schema\_version, this device’s id, data key id |
+
+- **Entry date vs created\_at:** entry\_date is the day the entry is about and can be edited. created\_at is when the row was made and never changes.
+- **Quick notes:** kind says so. An empty body no longer means quick note, which was how the old app decided.
+- **Mood:** an integer from 1 (very sad) to 5 (very happy). Labels and icons live in code, so they can change without touching data.
+- **Tags on the entry:** the entry carries its own tag id list. Adding or removing a tag changes the entry’s updated\_hlc, so tag edits sync and resolve like any other edit.
+- **Merging duplicate tags:** when two devices create the same tag offline, the one with the lower id wins. The other is tombstoned with a merged\_into pointer, and entries are repointed on read.
+- **source and source\_ref:** record where an entry came from (app, diaro, privatium) and its id there, so an import can be run twice without duplicates.
+- **extras:** holds fields the MVP does not show, such as Diaro location or weather, so nothing from an import is thrown away.
+- **Migrations:** numbered, versioned schema migrations run at open (drift’s migration system). There are no ad-hoc scripts and no plaintext fallback: a value that fails to decrypt or parse is an error, never shown as data.
+
+## File and sync format
+
+Each device writes only its own numbered change files to Drive and reads everyone else’s. No file is ever rewritten by two devices, so two devices editing offline never overwrite each other’s files.
+
+### Drive layout
+
+Everything lives in the hidden appDataFolder. Names are flat, and the app lists files by name prefix.
+
+| File name | Written by | Holds |
+| --- | --- | --- |
+| keyring.enc | First device, updated on password change | The wrapped data key (see Key handling) |
+| device.\<deviceId>.enc | Each device, once | Device name and platform, encrypted |
+| ops.\<deviceId>.\<seq>.enc | Each device, append only | A batch of changed records. seq is 12 digits, zero padded, starts at 1, never reused |
+| snap.\<deviceId>.\<hlc>.enc | Any device, now and then | Every live record and tombstone, plus the per-device seq it covers |
+
+deviceId is a random UUID made at first launch. It says nothing about the device.
+
+### Encrypted file layout
+
+| Bytes | Field | Value |
+| --- | --- | --- |
+| 0 to 3 | magic | ASCII PRVT |
+| 4 | version | 1 |
+| 5 | type | 1 ops batch, 2 snapshot, 3 device record |
+| 6 to 21 | key\_id | 16 bytes naming the data key used |
+| 22 to 45 | nonce | 24 random bytes |
+| 46 to end | ciphertext + 16-byte tag | XChaCha20-Poly1305 |
+
+- **Associated data:** the 46 header bytes plus the file name. A file renamed or swapped with another fails to decrypt.
+- **Plaintext:** a 4-byte length, then UTF-8 JSON, then zero bytes up to the bucket size.
+- **Size buckets:** 4 KiB, 16 KiB, 64 KiB, 256 KiB, then whole multiples of 256 KiB. A short note and a long entry look the same from outside.
+- **No compression:** compressed sizes leak content, and padding already hides length.
+- **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs.
+- **Batch size:** one file per push. A push over 256 KiB is split into several files with consecutive seq numbers.
+
+### Hybrid logical clock (HLC)
+
+An HLC stamp is wall-clock milliseconds, a 16-bit counter, and the device id, compared in that order. It is stored as one sortable string, for example 001766710800000-0003-\<deviceId>.
+
+- **On a local change:** the stamp is the larger of now and the last stamp plus one tick.
+- **On reading a remote stamp:** the local clock moves up to at least that stamp, so later local edits always sort after what this device has seen.
+- **Clock guard:** if a remote stamp is more than 5 minutes ahead of this device’s clock, the app warns that a device clock is wrong. It still applies the record.
+
+### Merge rule
+
+For each record id, the version with the highest HLC wins. A delete is just a version with deleted set, kept as a tombstone. Applying the same file twice changes nothing.
+
+When an incoming version beats a local version that was never uploaded, the local one is saved as a separate entry titled “(conflict copy)”. Two devices editing the same entry offline then keep both texts.
+
+### Sync steps
+
+1. **Push:** if the outbox has rows, write the next ops file or files, upload, then clear those outbox rows. A failed upload leaves them for next time.
+2. **Pull:** list ops files for every device. For each device, download files with seq above its cursor, in order. Decrypt, check, merge, and move the cursor forward in one database transaction.
+3. **Gaps:** a missing seq stops that device’s pull at the gap and retries next sync. Nothing is skipped.
+4. **Snapshots:** after 500 ops files or 30 days, a device writes a snapshot. A new device starts from the newest snapshot, then pulls the ops after it. Deleting old ops files is left for after the MVP.
+5. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing.
+
+## Key handling and unlock
+
+One random 256-bit data key encrypts everything. The password and the recovery code only lock and unlock that key, so changing the password never re-encrypts the journal.
+
+### keyring.enc
+
+This is a small JSON file in Drive. It holds only wrapped (encrypted) copies of the data key, never the key itself.
+
+- **key\_id:** 16 random bytes, also written into every encrypted file’s header.
+- **Password wrap:** the data key encrypted with XChaCha20-Poly1305 under a key from Argon2id(password, salt). The Argon2id settings sit beside it: memory, iterations, parallelism and a 16-byte salt. Start at 64 MiB, 3 iterations and parallelism 1, then tune at M1 so unlocking takes about 0.5 to 1 second on a mid-range Android phone.
+- **Recovery wrap:** the same data key encrypted under a key from HKDF-SHA256 over the recovery code’s 256 bits.
+- **Associated data:** each wrap is bound to “privatium-keyring-v1”, the key\_id and which wrap it is.
+
+### Recovery code
+
+The recovery code is 24 words from the standard BIP39 English list: 256 random bits plus a checksum. It is free and made on the device. The app shows it once at setup, and the user types back 3 of the words to prove they saved it. It unlocks the journal when the password is forgotten. Losing both the password and the code means the journal cannot be read by anyone, and setup says so plainly.
+
+### On each device
+
+- **Local database key:** HKDF-SHA256(data key, “privatium-sqlcipher-v1”), given to SQLCipher as a raw key, so SQLCipher’s own slow key step is skipped.
+- **Stored key:** after the first unlock, the data key goes into the platform’s secure store: Android Keystore through flutter\_secure\_storage, and the macOS Keychain.
+- **Biometric unlock:** the stored key needs a fingerprint, face or Touch ID to read. On Android use a Keystore key that requires user authentication (for example the biometric\_storage package). On macOS use a Keychain item with Touch ID access control. Password unlock always works as the fallback.
+- **Auto-lock:** after 5 minutes in the background (adjustable: 1, 5 or 15 minutes), the app closes the database and drops the key from memory.
+
+### Flows
+
+1. **First setup:** make the data key, key\_id and recovery code. Ask for a password, write keyring.enc, show the recovery code, then upload keyring.enc.
+2. **New device:** sign in to Google, download keyring.enc, enter the password or recovery code, unwrap the data key, save it in the secure store, then pull a snapshot and ops.
+3. **Change password:** unwrap with the old password, wrap again with a new salt, upload keyring.enc. Data files are untouched.
+4. **New recovery code:** same as changing the password, for the recovery wrap.
+5. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP.
+
+## Privacy rules
+
+Nothing about the journal leaves the device unencrypted, and the app talks to Google Drive and nothing else.
+
+- **No AI:** no model calls, no summaries, no API keys for AI services.
+- **No telemetry:** no analytics, crash reporting, ads SDKs or remote config. Errors are logged on the device only, with no entry text in them.
+- **Network:** the only hosts are Google’s sign-in and Drive endpoints. Code review checks for any other host.
+- **Android screen:** FLAG\_SECURE on every screen, which blocks screenshots and blanks the preview in the recent-apps list.
+- **Android keyboard:** text fields ask for no personalized learning (imePersonalizedLearning off in Flutter) and turn off suggestions in the password field.
+- **macOS:** the window is hidden from screen sharing where the OS allows it, and the content is covered when the app is locked.
+- **Backups:** Android auto-backup is off (allowBackup false), so the local database never lands in Google’s device backup. Drive holds only the encrypted files above.
+- **Drive scope:** only drive.appdata. The app cannot see the user’s other Drive files, and the files are hidden from the Drive app.
+- **Metadata:** dates, moods, tags and folder names are inside the encrypted files. Google can see only the number of files, their padded sizes, upload times and the random device ids.
+- **Logs and clipboard:** no entry text in logs. Copying text out of an entry is allowed, since the user chose it.
+
+## Imports
+
+Both imports write straight into the new schema, and both can be run again safely: source and source\_ref stop the same entry from landing twice.
+
+### Diaro CSV
+
+Port the parser from the old repo (src/utils/importUtils.ts, parseCSV). Its columns are Date, Title, Text (or Content), Folder, Tag, Mood, Location and Weather, with dates like “8 JUNE 2025, 09:00 PM”.
+
+Fix these bugs from the old parser while porting:
+
+- **Day shift:** it turned dates into UTC strings, which moves a date one day earlier in the Philippines (UTC+8). Parse the day and time as local values and never convert them.
+- **Time dropped:** it threw away the time. Keep it in entry\_time.
+- **Mood squashed:** unknown moods became neutral, and anxious and calm mapped to moods the app did not have. Map known words to 1 to 5, and keep the original mood word in extras.
+- **Missing date:** it used today’s date. Report the row as an error instead.
+- **Dropped fields:** Location and Weather were ignored. Keep them in extras.
+
+Folders and tags are matched by lowercase name and created when missing. The import ends with a summary: added, skipped as duplicates, and rows with errors, each with its row number.
+
+### Old Privatium data
+
+Read the old Supabase project directly, because the old app’s export drops every tag and saves entries it cannot decrypt as “\[Encryption Error\]”. The user supplies the Supabase URL, the key and the old encryption key once, on the device. They are used for this import and then discarded.
+
+1. Read folders, tags, journals and journal\_tags.
+2. Decrypt each field with the old scheme: AES-GCM, with the key from PBKDF2-SHA256, 100,000 rounds, using each field’s own salt. Some old rows hold plain text, which is accepted only in this importer.
+3. Map mood words to 1 to 5. An entry with an empty body becomes kind quick\_note.
+4. Link each entry to its folder by matching the decrypted folder name, since the old folder\_id column was never filled.
+5. Keep the old integer id in source\_ref.
+6. Any row that fails to decrypt is listed in the summary with its id and is never written as placeholder text.
+
+The importer must not write to the old Supabase project.
+
+## Milestones
+
+Build in this order. Each milestone runs on both Android and macOS before the next one starts. The file format and key handling (M1 and the format in M5) are the parts that are costly to change later, so get them right even at speed.
+
+### M0. Repo and skeleton
+
+- [ ] Flutter app named Privatium in PrivatiumReworked, with Android and macOS targets building
+- [ ] Package choices fixed and written in the README: drift with SQLCipher, flutter\_quill, flutter\_secure\_storage, local\_auth or biometric\_storage, googleapis, and a native Argon2id and XChaCha20-Poly1305 library (libsodium bindings or the cryptography package with its native add-on)
+- [ ] CI runs flutter analyze and flutter test on every push
+- [ ] No packages that phone home: no Firebase, analytics or crash reporters
+
+### M1. Vault
+
+- [ ] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
+- [ ] Argon2id settings tuned on a real Android phone and stored in keyring.enc
+- [ ] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
+- [ ] Unlock works by password, by recovery code and by biometrics on both platforms
+- [ ] Auto-lock closes the database after the set time in the background
+- [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
+- [ ] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
+
+### M2. Local journal
+
+- [ ] Versioned schema and migrations as in Data model, with a test that migrates an older version’s database
+- [ ] Create, edit and delete entries with the rich text editor. Delete writes a tombstone
+- [ ] Entry date and time can be changed. created\_at never changes
+- [ ] Folders (name, color) and tags (create, autocomplete, assign, remove), with counts
+- [ ] Mood picker with five moods; quick notes as their own kind
+- [ ] Every change sets updated\_hlc and adds an outbox row
+
+### M3. Browse and search
+
+- [ ] Entries listed by month with incremental loading
+- [ ] Filters by folder, tag, mood, date range and quick-note mode, combinable
+- [ ] Full-text search over title and body, combinable with filters, under 100 ms on 5,000 entries
+- [ ] Touch layout on Android and pointer layout on macOS, both usable one-handed or by keyboard
+
+### M4. Imports
+
+- [ ] Diaro CSV import with the fixes in Imports, tested on the old repo’s sample file plus a real Diaro export
+- [ ] Old-Privatium import from Supabase, tags included, with a summary of every row it could not read
+- [ ] Running either import twice adds nothing new
+
+### M5. Drive sync
+
+- [ ] Google sign-in with only the drive.appdata scope on both platforms; the token is kept in the secure store
+- [ ] A storage adapter interface (list, read, write, delete by name) with a Drive version and an in-memory version for tests
+- [ ] File format, HLC, merge rule, conflict copies, snapshots and sync timing exactly as in File and sync format
+- [ ] A second device can join with the password or recovery code and end up with the same journal
+- [ ] The two-device test plan below passes
+
+### M6. Release for personal use
+
+- [ ] Signed Android release build installed from a local APK
+- [ ] macOS build that runs on the user’s Mac
+- [ ] Privacy rules checked one by one, including a network capture showing only Google hosts
+- [ ] A short README section on setup, the recovery code, and what happens if both password and code are lost
+
+## Two-device sync test plan
+
+Every case runs twice: automatically, with two app instances sharing the in-memory storage adapter, and by hand, on the Android phone and the Mac with a real Drive. A case passes when both devices show the same journal and no text is lost.
+
+| # | Case | Steps | Expected |
+| --- | --- | --- | --- |
+| 1 | Join | A has 200 entries. B signs in and unlocks with the password | B shows all 200, tags and folders included |
+| 2 | Join by recovery code | Same as 1, unlocking with the recovery code | Same as 1 |
+| 3 | Offline edits, different entries | Both offline. A edits entry 1, B edits entry 2, then both sync | Both edits on both devices |
+| 4 | Offline edits, same entry | Both offline, both edit entry 1, A edits later, then both sync | A’s text wins and B’s text survives as a conflict copy, on both |
+| 5 | Delete vs edit | A deletes entry 1, B edits it later, then both sync | The later change wins on both |
+| 6 | Same tag made twice | Both offline, both create tag “work”, then sync | One “work” tag on both, all entries pointing at it |
+| 7 | Wrong clock | B’s clock set 2 hours ahead, then both edit entry 1 | Clock warning on A; the result matches the HLC order on both |
+| 8 | Interrupted upload | Kill A during a push, then reopen | No lost or doubled changes; the outbox retries |
+| 9 | Missing file | Delete one ops file from Drive by test hook | B stops at the gap for A and says so; nothing is skipped |
+| 10 | Tampered or renamed file | Flip a byte, or swap two ops file names | The file is rejected with an error; nothing is applied |
+| 11 | Password change | A changes the password, B is still unlocked | B keeps working; B’s next fresh unlock needs the new password |
+| 12 | Snapshot start | 600 ops files exist. C joins | C starts from the snapshot and matches A and B |
+| 13 | Import then sync | A imports a Diaro CSV of 1,000 entries and syncs | B gets all 1,000, with tags, folders and dates unchanged |
+| 14 | Size privacy | Compare file sizes for a one-word entry and a 2,000-word entry | Both land in a size bucket; neither reveals its exact length |
+
+## Open questions
+
+- [ ] **Recovery code:** assumed yes (24 words, shown once). Confirm.
+- [ ] **Sync timing:** assumed on open, on leaving the app, and a Sync button. Confirm.
+- [ ] **Google sign-in setup:** the user creates a free Google Cloud project with an OAuth client for Android and one for macOS, with the consent screen set to In production so sign-in doesn’t expire after 7 days. Check whether drive.appdata needs Google’s app verification for a single-user app.
+- [ ] **Sign-in method:** the google\_sign\_in package on both platforms, or a system browser on Android and a loopback redirect on macOS. Pick in M5 by testing which keeps only the drive.appdata scope.
+- [ ] **Auto-lock default:** 5 minutes assumed.
+- [ ] **Conflict copies:** keeping the losing text as a “(conflict copy)” entry is assumed. Confirm that this is better than silently keeping the newest.
+- [ ] **macOS signing:** an unsigned or self-signed build runs on the user’s own Mac. Notarizing needs a paid Apple Developer account, so leave it out unless the app is shared.
+- [ ] **Old data size:** how many entries are in the old Supabase project? This decides whether the old-Privatium import needs to run in pages.
+- [ ] **Diaro format:** CSV is assumed. Check whether the user also has Diaro’s own backup files that should be read.
+- [ ] **Drive storage:** the app folder counts against the user’s normal Drive quota (15 GB free). A text-only journal is a few MB, so this should stay effectively free.
