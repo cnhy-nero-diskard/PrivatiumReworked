@@ -17,7 +17,7 @@ These are the fixed choices for the MVP. Adding or swapping one is a decision fo
 | Local database | `drift`, with `drift_dev` and `build_runner` to generate its code | Tables, migrations and queries |
 | Database encryption | `sqlite3`, built as SQLCipher 4 | Set by `source: sqlcipher4` under `hooks` in `pubspec.yaml`. This replaces `sqlcipher_flutter_libs`, which has reached end of life |
 | Rich text editor | `flutter_quill` | Stores entries as Quill Delta. It still uses the older `flutter/material.dart`, so the app must wrap it in `MaterialUiCompatibilityBridge` from `material_ui` |
-| Stored key | `flutter_secure_storage` | Android Keystore and macOS Keychain. It can require biometrics to read a key on both, so `biometric_storage` isn't needed |
+| Stored key | `flutter_secure_storage` | Android Keystore and macOS Keychain. On Android it can also require biometrics to read the key, so `biometric_storage` isn't needed. On macOS either package can only do that in a build signed with an Apple identity |
 | Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up |
 | Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package |
 | Google Drive | `googleapis` | The Drive client only. The sign-in package is picked in M5 |

@@ -214,7 +214,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 - [x] Flutter app named Privatium in PrivatiumReworked, with Android and macOS targets building
 - [x] Package choices fixed and written in the README: drift with SQLCipher, flutter\_quill, flutter\_secure\_storage, local\_auth or biometric\_storage, googleapis, and a native Argon2id and XChaCha20-Poly1305 library (libsodium bindings or the cryptography package with its native add-on)
-  - Picked: SQLCipher 4 through the build setting of the `sqlite3` package (`sqlcipher_flutter_libs` has reached end of life), `local_auth` with the biometric option in `flutter_secure_storage` instead of `biometric_storage`, and libsodium through `sodium`.
+  - Picked: SQLCipher 4 through the build setting of the `sqlite3` package (`sqlcipher_flutter_libs` has reached end of life), `local_auth` with the biometric option in `flutter_secure_storage` instead of `biometric_storage`, and libsodium through `sodium`. On macOS that biometric option fails without an Apple signing identity (error -34018), but a Secure Enclave key guarded by Touch ID works in an unsigned build, so M1 should use that there.
 - [x] CI runs flutter analyze and flutter test on every push
 - [x] No packages that phone home: no Firebase, analytics or crash reporters
 
