@@ -11,11 +11,12 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Wakes the app when it is time to lock the journal.
+ * Makes sure that the journal is locked in time while the app is off screen.
  *
- * Android freezes an app a minute or so after it leaves the screen, and its timers with it,
- * so the Dart side can't do this alone. The alarm is inexact, because exact ones need a
- * permission of their own: it can be late by up to three quarters of the time asked for.
+ * [LockService] keeps the app running, so that the Dart side can watch the time. The alarm is
+ * for when the whole phone sleeps, or when that service couldn't start. It is inexact, because
+ * exact ones need a permission of their own: it can be late by up to three quarters of the
+ * time asked for.
  *
  * The Dart side is LockAlarm in lib/vault/lock_alarm.dart.
  */
@@ -37,19 +38,29 @@ class LockAlarm(private val context: Context, messenger: BinaryMessenger) :
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "set" -> alarms.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + (call.arguments as Number).toLong(),
-                intent,
-            )
-            "cancel" -> alarms.cancel(intent)
+            "set" -> set((call.arguments as Number).toLong())
+            "cancel" -> cancel()
             else -> return result.notImplemented()
         }
         result.success(null)
     }
 
-    fun dispose() {
+    private fun set(delay: Long) {
+        LockService.start(context)
+        alarms.setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + delay,
+            intent,
+        )
+    }
+
+    private fun cancel() {
+        LockService.stop(context)
         alarms.cancel(intent)
+    }
+
+    fun dispose() {
+        cancel()
         if (current === this) current = null
     }
 

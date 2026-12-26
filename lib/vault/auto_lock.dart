@@ -21,7 +21,8 @@ final class AutoLock with WidgetsBindingObserver {
 
   final Vault _vault;
 
-  /// Does the same as the ticker where that stops in the background.
+  /// Keeps the app awake on Android, where the ticker would soon stop, and does
+  /// the ticker's work when the whole phone sleeps.
   final LockAlarm? _alarm;
 
   final DateTime Function() _clock;

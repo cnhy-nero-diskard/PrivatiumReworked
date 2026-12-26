@@ -1,9 +1,11 @@
 import 'package:flutter/services.dart';
 
-/// Wakes the app when it is time to lock, on Android.
+/// Keeps the app awake until it is time to lock, on Android, and wakes it then if
+/// the whole phone sleeps.
 ///
-/// Android freezes an app a minute or so after it leaves the screen, and its
-/// timers with it. The native half is LockAlarm.kt.
+/// Android freezes an app soon after it leaves the screen, and its timers with
+/// it: after a minute or so, or on some phones after a few seconds. The native
+/// half is LockAlarm.kt.
 final class LockAlarm {
   const LockAlarm();
 
@@ -14,7 +16,7 @@ final class LockAlarm {
   void listen(Future<void> Function() onDue) =>
       _channel.setMethodCallHandler((_) => onDue());
 
-  /// Sets the alarm, in place of the last one.
+  /// Keeps the app awake, and sets the alarm in place of the last one.
   Future<void> set(Duration delay) =>
       _channel.invokeMethod('set', delay.inMilliseconds);
 
