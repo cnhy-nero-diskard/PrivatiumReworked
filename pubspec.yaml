@@ -6,15 +6,33 @@ version: 0.1.0+1
 environment:
   sdk: ^3.14.0
 
+# The packages below are the fixed choices for the MVP. The README's Packages
+# section says what each one is for; keep the two in step.
 dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
 
+  drift: ^2.36.0
+  flutter_quill: ^11.6.0
+  flutter_secure_storage: ^11.2.0
+  googleapis: ^19.0.0
+  local_auth: ^3.0.4
+  sodium: ^4.1.5+4
+  sqlite3: ^3.9.4
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  build_runner: ^2.17.2
+  drift_dev: ^2.36.0
   flutter_lints: ^6.0.0
+
+hooks:
+  user_defines:
+    sqlite3:
+      # Bundles SQLCipher in place of plain SQLite.
+      source: sqlcipher4
 
 flutter:
   uses-material-design: true

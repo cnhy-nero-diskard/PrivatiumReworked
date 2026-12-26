@@ -7,9 +7,28 @@ The old Next.js app in `cnhy-nero-diskard/privatium` stays as a read-only refere
 
 The build plan, with the architecture, data model, sync format, key handling and milestones, is in [docs/MVP_PLAN.md](docs/MVP_PLAN.md).
 
+## Packages
+
+These are the fixed choices for the MVP. Adding or swapping one is a decision for the plan, not a side effect of another change.
+
+| For | Package | Notes |
+| --- | --- | --- |
+| Screens | `material_ui` | Flutter's Material widgets, now a separate package |
+| Local database | `drift`, with `drift_dev` and `build_runner` to generate its code | Tables, migrations and queries |
+| Database encryption | `sqlite3`, built as SQLCipher 4 | Set by `source: sqlcipher4` under `hooks` in `pubspec.yaml`. This replaces `sqlcipher_flutter_libs`, which has reached end of life |
+| Rich text editor | `flutter_quill` | Stores entries as Quill Delta. It still uses the older `flutter/material.dart`, so the app must wrap it in `MaterialUiCompatibilityBridge` from `material_ui` |
+| Stored key | `flutter_secure_storage` | Android Keystore and macOS Keychain. It can require biometrics to read a key on both, so `biometric_storage` isn't needed |
+| Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up |
+| Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package |
+| Google Drive | `googleapis` | The Drive client only. The sign-in package is picked in M5 |
+
+Two of these add native code while the app is being built, never while it runs: `sqlite3` downloads its SQLCipher library from the package's GitHub release and checks it against a SHA-256 hash, and `sodium` compiles libsodium once for each CPU type, so the first Android build takes a few minutes.
+
+Every plugin supports Swift Package Manager, so the macOS build doesn't need CocoaPods.
+
 ## Run the required checks
 
-Run these from the repository root before every commit, once the Flutter app exists (milestone M0 in the plan). The OpenSpec autoship skill runs this section's checks before each checkpoint.
+Run these from the repository root before every commit. The OpenSpec autoship skill runs this section's checks before each checkpoint.
 
 ```sh
 flutter pub get
