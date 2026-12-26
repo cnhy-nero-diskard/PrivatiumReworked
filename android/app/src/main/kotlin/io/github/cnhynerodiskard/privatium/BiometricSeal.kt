@@ -37,7 +37,7 @@ class BiometricSeal(private val activity: Activity) : MethodChannel.MethodCallHa
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val reply = SingleReply(result)
+        val reply = SingleReply(result, call.arguments as? ByteArray)
         try {
             when (call.method) {
                 "seal" -> seal(call.arguments as ByteArray, reply)
@@ -64,7 +64,7 @@ class BiometricSeal(private val activity: Activity) : MethodChannel.MethodCallHa
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, newKey())
         authenticate(cipher, "Turn on biometric unlock", "Cancel", reply) {
-            it.iv + it.doFinal(secret).also { secret.fill(0) }
+            it.iv + it.doFinal(secret)
         }
     }
 
@@ -150,13 +150,27 @@ class BiometricSeal(private val activity: Activity) : MethodChannel.MethodCallHa
             .generateKey()
     }
 
-    /** Passes on the first answer only. Flutter crashes the app on a second one. */
-    private class SingleReply(private var result: MethodChannel.Result?) {
-        fun success(value: Any?) = take()?.success(value)
+    /**
+     * Passes on the first answer only, since Flutter crashes the app on a second one. Then
+     * wipes the bytes that came in and went out, as either can be the secret.
+     */
+    private class SingleReply(
+        private var result: MethodChannel.Result?,
+        private val received: ByteArray?,
+    ) {
+        fun success(bytes: ByteArray?) = answer {
+            it.success(bytes)
+            bytes?.fill(0)
+        }
 
-        fun error(code: String) = take()?.error(code, null, null)
+        fun error(code: String) = answer { it.error(code, null, null) }
 
-        private fun take() = result.also { result = null }
+        private fun answer(send: (MethodChannel.Result) -> Unit) {
+            val waiting = result ?: return
+            result = null
+            send(waiting)
+            received?.fill(0)
+        }
     }
 
     private companion object {
