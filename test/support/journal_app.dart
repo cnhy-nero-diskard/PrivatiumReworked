@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
@@ -6,8 +8,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/vault/vault.dart';
+import 'package:privatium/vault/vault_crypto.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 
+import 'fake_biometric_seal.dart';
 import 'test_vault.dart';
 
 const emptyJournal = 'Your journal is open, and still empty.';
@@ -66,6 +71,30 @@ extension JournalRows on TestVault {
 }
 
 extension JournalTester on WidgetTester {
+  /// Has the app quit, and returns its answer and the text of the entry that is
+  /// then in the file.
+  Future<(AppExitResponse, String)> quit(TestVault test) async {
+    late final Directory files;
+    final answer = await finish(() async {
+      final answer = await binding.handleRequestAppExit();
+      files = test.copyFiles();
+      return answer;
+    });
+    final text = await runAsync(() async {
+      final vault = await Vault.open(
+        folder: files,
+        crypto: await VaultCrypto.load(),
+        biometrics: FakeBiometricSeal(),
+      );
+      await vault.unlockWithPassword(testPassword);
+      final entries = vault.database.select(vault.database.entries);
+      final entry = await entries.getSingle();
+      await vault.lock();
+      return entry.bodyText;
+    });
+    return (answer, text!);
+  }
+
   Future<void> pressIcon(String tooltip) async {
     await tap(find.byTooltip(tooltip));
     await pump();

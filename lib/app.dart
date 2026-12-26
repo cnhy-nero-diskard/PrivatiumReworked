@@ -4,6 +4,7 @@ import 'package:flutter_quill/flutter_quill.dart'
     show FlutterQuillLocalizations;
 import 'package:material_ui/material_ui.dart';
 
+import 'data/journal_database.dart';
 import 'screens/damaged_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
@@ -26,25 +27,34 @@ class PrivatiumApp extends StatefulWidget {
 class _PrivatiumAppState extends State<PrivatiumApp> {
   late final AppLifecycleListener _lifecycle;
 
+  /// The journal that was open last. While it closes, it may still be writing.
+  JournalDatabase? _journal;
+
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onExitRequested: _quit);
+    widget.vault.addListener(_onVaultChange);
+    _onVaultChange();
   }
 
   @override
   void dispose() {
+    widget.vault.removeListener(_onVaultChange);
     _lifecycle.dispose();
     super.dispose();
   }
 
-  /// Locks first, which saves what is being written.
-  Future<AppExitResponse> _quit() async {
-    try {
-      await widget.vault.lock();
-    } catch (error, stack) {
-      debugPrint('${error.runtimeType}\n$stack');
+  void _onVaultChange() {
+    if (widget.vault.status == VaultStatus.unlocked) {
+      _journal = widget.vault.database;
     }
+  }
+
+  /// Lets every change be written. A page where someone is writing has a say in
+  /// this too.
+  Future<AppExitResponse> _quit() async {
+    await _journal?.finishChanges();
     return AppExitResponse.exit;
   }
 

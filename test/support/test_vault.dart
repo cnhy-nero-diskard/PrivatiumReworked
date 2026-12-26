@@ -35,6 +35,17 @@ final class TestVault {
   JournalDatabase get database => vault.database;
   Journal get journal => Journal(database);
 
+  /// Copies the files as they are at this moment, which is what would be left if
+  /// the app ended now.
+  Directory copyFiles() {
+    final copy = Directory.systemTemp.createTempSync('privatium_copy_');
+    addTearDown(() => copy.deleteSync(recursive: true));
+    for (final file in folder.listSync().whereType<File>()) {
+      file.copySync('${copy.path}/${file.uri.pathSegments.last}');
+    }
+    return copy;
+  }
+
   static Future<TestVault> empty(WidgetTester tester) async {
     // Each test leaves its journal open, in a folder of its own.
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;

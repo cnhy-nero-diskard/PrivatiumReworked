@@ -99,7 +99,7 @@ class JournalDatabase extends _$JournalDatabase {
 
   final _changes = <Future<void>>{};
 
-  /// Does all of [work] or nothing, and lets [close] wait for it.
+  /// Does all of [work] or nothing, and lets [finishChanges] wait for it.
   Future<T> change<T>(Future<T> Function() work) {
     final change = explained(transaction(work));
     final done = change.then<void>((_) {}, onError: (_) {});
@@ -108,13 +108,18 @@ class JournalDatabase extends _$JournalDatabase {
     return change;
   }
 
-  /// Closes the file, once every [change] that has been started is written.
-  /// Drift would cut them off, and what someone typed last would be gone.
-  @override
-  Future<void> close() async {
+  /// Waits until every [change] that has been started is written, or has failed.
+  Future<void> finishChanges() async {
     while (_changes.isNotEmpty) {
       await Future.wait(_changes);
     }
+  }
+
+  /// Closes the file after [finishChanges]. Drift would cut them off, and what
+  /// someone typed last would be gone.
+  @override
+  Future<void> close() async {
+    await finishChanges();
     await super.close();
   }
 

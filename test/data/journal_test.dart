@@ -553,6 +553,34 @@ void main() {
       await expectLater(journal.tagNamed(' '), throwsArgumentError);
     });
 
+    test('can be made together with an entry that has them', () async {
+      final sea = await journal.tagNamed('Sea');
+      const names = {'a': ' Deep Water ', 'b': 'SEA', 'c': 'on no entry'};
+      final tea = _entry('Tea', tagIds: ['a', 'b', sea]);
+      final id = newRecordId();
+      await journal.saveEntry(id, tea, newTags: names);
+
+      // The name of b was taken, so the entry got the tag that has it.
+      expect((await journal.readEntry(id))!.tagIds, ['a', sea]);
+      expect(await tagCounts(), {'Deep Water': 1, 'Sea': 1});
+      final waiting = await outbox();
+      expect([for (final row in waiting) row['record_id']], [sea, 'a', id]);
+
+      await journal.saveEntry(id, tea, newTags: names);
+      expect(await outbox(), waiting, reason: 'nothing has changed');
+    });
+
+    test('are not made again after they were deleted', () async {
+      const names = {'a': 'sea'};
+      final id = await save(_entry('Tea'));
+      await journal.saveEntry(id, _entry('Tea', tagIds: ['a']), newTags: names);
+      await journal.deleteTag('a');
+      await journal.saveEntry(id, _entry('Rum', tagIds: ['a']), newTags: names);
+
+      expect(await titles(), ['Rum']);
+      expect(await tagCounts(), isEmpty);
+    });
+
     test('can not share a name, whatever writes them', () async {
       await journal.tagNamed('sea');
 
@@ -750,6 +778,15 @@ void main() {
           'entry',
           () => entry,
           () => save_(changed((it) => it.copyWith(tagIds: [tag]))),
+        ),
+        'adding a new tag': (
+          'entry',
+          () => entry,
+          () => journal.saveEntry(
+            entry,
+            changed((it) => it.copyWith(tagIds: [tag, 'new'])),
+            newTags: {'new': 'rain'},
+          ),
         ),
         'taking a tag off': (
           'entry',

@@ -56,42 +56,48 @@ class Journal {
   /// Writes [content] as the entry called [id], which is a new one if there is
   /// none yet. Does nothing if it says the same already.
   ///
+  /// Its tags can be new ones. Then [newTags] has their names, by the id that
+  /// each is to get, and they are made together with the entry.
+  ///
   /// This also brings back an entry that has been deleted, as the later change
   /// is the one that counts.
-  Future<void> saveEntry(String id, EntryContent content) =>
-      _database.change(() async {
-        final old = await _liveEntry(id);
-        if (old != null && _contentOf(old) == content) return;
-        final changed = EntriesCompanion(
-          kind: Value(content.kind),
-          entryDate: Value(content.day),
-          entryTime: Value(content.time),
-          title: Value(content.title),
-          bodyDelta: Value(content.body.delta),
-          bodyText: Value(content.body.text),
-          mood: Value(content.mood),
-          folderId: Value(content.folderId),
-          tagIds: Value(content.tagIds),
-          updatedHlc: Value(await _stamp()),
-          deletedHlc: const Value(null),
+  Future<void> saveEntry(
+    String id,
+    EntryContent content, {
+    Map<String, String> newTags = const {},
+  }) => _database.change(() async {
+    final old = await _liveEntry(id);
+    final tagIds = await _madeTags(content.tagIds, newTags);
+    if (old != null && _contentOf(old) == content.copyWith(tagIds: tagIds)) {
+      return;
+    }
+    final changed = EntriesCompanion(
+      kind: Value(content.kind),
+      entryDate: Value(content.day),
+      entryTime: Value(content.time),
+      title: Value(content.title),
+      bodyDelta: Value(content.body.delta),
+      bodyText: Value(content.body.text),
+      mood: Value(content.mood),
+      folderId: Value(content.folderId),
+      tagIds: Value(tagIds),
+      updatedHlc: Value(await _stamp()),
+      deletedHlc: const Value(null),
+    );
+    final row = await _database
+        .into(_database.entries)
+        .insertReturning(
+          // The rest is only written once, and never changes.
+          changed.copyWith(
+            id: Value(id),
+            createdAt: Value(_now()),
+            source: const Value(EntrySource.app),
+            extras: const Value('{}'),
+          ),
+          onConflict: DoUpdate((_) => changed, target: [_database.entries.id]),
         );
-        final row = await _database
-            .into(_database.entries)
-            .insertReturning(
-              // The rest is only written once, and never changes.
-              changed.copyWith(
-                id: Value(id),
-                createdAt: Value(_now()),
-                source: const Value(EntrySource.app),
-                extras: const Value('{}'),
-              ),
-              onConflict: DoUpdate(
-                (_) => changed,
-                target: [_database.entries.id],
-              ),
-            );
-        await _queueEntry(row);
-      });
+    await _queueEntry(row);
+  });
 
   /// Leaves a tombstone that says nothing about what the entry said. It does
   /// keep where the entry came from, so that importing it again won't bring it
@@ -238,14 +244,17 @@ class Journal {
 
   /// Returns the id of the tag called [name], which is a new one if there is
   /// none yet.
-  Future<String> tagNamed(String name) => _database.change(() async {
+  Future<String> tagNamed(String name) =>
+      _database.change(() => _tagNamed(name, newId: newRecordId(now: _now())));
+
+  Future<String> _tagNamed(String name, {required String newId}) async {
     if (await _tagWithKey(_nameKey(name)) case final tag?) return tag.id;
     _checkName(name, taken: const []);
     final row = await _database
         .into(_database.tags)
         .insertReturning(
           TagsCompanion.insert(
-            id: newRecordId(now: _now()),
+            id: newId,
             name: name.trim(),
             nameKey: _nameKey(name),
             createdAt: _now(),
@@ -254,7 +263,22 @@ class Journal {
         );
     await _queueTag(row);
     return row.id;
-  });
+  }
+
+  /// Makes those of the tags [ids] that have a name in [names], unless they are
+  /// there already or were deleted since. If there is another tag by that name,
+  /// it takes the new one's place.
+  Future<List<String>> _madeTags(
+    List<String> ids,
+    Map<String, String> names,
+  ) async {
+    final made = <String>{};
+    for (final id in ids) {
+      final isNew = names.containsKey(id) && await _tagRow(id) == null;
+      made.add(isNew ? await _tagNamed(names[id]!, newId: id) : id);
+    }
+    return [...made];
+  }
 
   /// Throws [NameTaken] if another tag has that name.
   Future<void> renameTag(String id, String name) => _database.change(() async {
@@ -292,6 +316,11 @@ class Journal {
       (_database.select(_database.tags)
             ..where((row) => row.id.equals(id) & row.deletedHlc.isNull()))
           .getSingleOrNull();
+
+  /// Also if it is a tombstone.
+  Future<TagRow?> _tagRow(String id) => (_database.select(
+    _database.tags,
+  )..where((row) => row.id.equals(id))).getSingleOrNull();
 
   Future<TagRow?> _tagWithKey(String key) =>
       (_database.select(_database.tags)

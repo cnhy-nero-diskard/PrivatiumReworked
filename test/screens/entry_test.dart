@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
-import 'package:privatium/vault/vault.dart';
 
 import '../support/journal_app.dart';
 import '../support/rich_text.dart';
@@ -231,6 +230,14 @@ void main() {
       return test;
     }
 
+    /// From now on every change to an entry fails, as on a full disk.
+    Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
+      () => test.database.customStatement(
+        'CREATE TRIGGER full BEFORE UPDATE ON entries '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      ),
+    );
+
     testWidgets('when the journal locks', (tester) async {
       final test = await writing(tester);
       await tester.finish(test.vault.lock);
@@ -269,25 +276,39 @@ void main() {
 
     testWidgets('when the app quits', (tester) async {
       final test = await writing(tester);
-      final answer = await tester.finish(
-        () async => await tester.binding.handleRequestAppExit(),
-      );
+      final (answer, text) = await tester.quit(test);
       expect(answer, AppExitResponse.exit);
-      expect(test.vault.status, VaultStatus.locked);
+      expect(text, 'We swam. It was cold.');
+    });
 
-      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
-      expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    testWidgets('when the app quits while it is still locking', (tester) async {
+      final test = await writing(tester);
+      final locking = test.vault.lock();
+      await tester.pump();
+      expect(find.byType(QuillEditor), findsNothing);
+      final (answer, text) = await tester.quit(test);
+      expect(answer, AppExitResponse.exit);
+      expect(text, 'We swam. It was cold.');
+      await tester.finish(() => locking);
+    });
+
+    testWidgets('with a new tag, however fast someone leaves', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.tap(field('Add a tag'));
+      await tester.pump();
+      tester.testTextInput.enterText('Lake');
+      await tester.pump();
+      // Without a frame in between.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.goBack();
+      await tester.see(find.text('#Lake'));
+      expect((await test.row(tester)).tagIds, hasLength(1));
     });
 
     testWidgets('on the page, when it cannot be saved', (tester) async {
       final test = await writing(tester);
-      // Any write now fails, as on a full disk.
-      await tester.finish(
-        () => test.database.customStatement(
-          'CREATE TRIGGER full BEFORE UPDATE ON entries '
-          "BEGIN SELECT RAISE(ABORT, 'full'); END",
-        ),
-      );
+      await fillDisk(tester, test);
       await tester.see(find.text('Not saved'));
       expect(find.textContaining("can't be used right now"), findsOneWidget);
       expect(find.text('Saving…'), findsNothing);
@@ -309,12 +330,7 @@ void main() {
 
     testWidgets('unless someone leaves it behind', (tester) async {
       final test = await writing(tester);
-      await tester.finish(
-        () => test.database.customStatement(
-          'CREATE TRIGGER full BEFORE UPDATE ON entries '
-          "BEGIN SELECT RAISE(ABORT, 'full'); END",
-        ),
-      );
+      await fillDisk(tester, test);
       // Pressed twice, which still asks once.
       await tester.tap(find.byTooltip('Back'));
       await tester.tap(find.byTooltip('Back'));
@@ -327,14 +343,25 @@ void main() {
       expect((await test.row(tester)).bodyText, 'We swam.');
     });
 
+    testWidgets('or someone quits all the same', (tester) async {
+      final test = await writing(tester);
+      await fillDisk(tester, test);
+      for (final (button, answer) in [
+        ('Stay', AppExitResponse.cancel),
+        ('Leave', AppExitResponse.exit),
+      ]) {
+        final quitting = tester.binding.handleRequestAppExit();
+        await tester.see(find.text('Leave without saving?'));
+        await tester.pumpAndSettle();
+        await tester.choose(find.text(button));
+        expect(await quitting, answer);
+        expect(find.byType(QuillEditor), findsOneWidget);
+      }
+    });
+
     testWidgets('and an entry that cannot be deleted stays', (tester) async {
       final test = await writing(tester);
-      await tester.finish(
-        () => test.database.customStatement(
-          'CREATE TRIGGER full BEFORE UPDATE ON entries '
-          "BEGIN SELECT RAISE(ABORT, 'full'); END",
-        ),
-      );
+      await fillDisk(tester, test);
       await tester.pressIcon('Delete');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete'));

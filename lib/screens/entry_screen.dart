@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -187,6 +188,10 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
 
   /// What is on the page, except for the title and the text.
   late EntryContent _rest = widget.content;
+
+  /// The names of the tags that were made here, by their id. The journal gets
+  /// them together with the entry, so that leaving can't come in between.
+  final _newTags = <String, String>{};
   late final _title = TextEditingController(text: widget.content.title);
   late String _lastTitle = _title.text;
   final _bodyFocus = FocusNode();
@@ -229,7 +234,11 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
       _changed();
     });
     _bodyChanges = widget.body.changes.listen((_) => _changed());
-    _lifecycle = AppLifecycleListener(onInactive: _save);
+    _lifecycle = AppLifecycleListener(
+      onInactive: _save,
+      onExitRequested: () async =>
+          await _finish() ? AppExitResponse.exit : AppExitResponse.cancel,
+    );
     widget.vault.addListener(_onVaultChange);
   }
 
@@ -278,31 +287,34 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
     try {
       await (content == null
           ? widget.journal.deleteEntry(widget.id)
-          : widget.journal.saveEntry(widget.id, content));
+          : widget.journal.saveEntry(widget.id, content, newTags: _newTags));
       _stored = content;
     } finally {
       _writes--;
     }
   }
 
-  Future<void> _leave() async {
+  /// Saves everything. If that fails, asks whether to give up on it. Returns
+  /// whether the page can go.
+  Future<bool> _finish() async {
     // Again if more was typed while it was being saved.
     do {
       await _save();
     } while (mounted && _unsaved && problem == null);
-    // Not if this was asked for twice, and the other one got here first.
-    if (!mounted || !isOnTop(context)) return;
-    if (_unsaved) {
-      final sure = await confirm(
-        context,
-        title: 'Leave without saving?',
-        text: '$problem\n\nIf you leave now, your last changes are lost.',
-        yes: 'Leave',
-        no: 'Stay',
-      );
-      if (!sure) return;
-    }
-    _close();
+    if (!mounted || !_unsaved) return true;
+    // Not if it is being asked already.
+    return isOnTop(context) &&
+        await confirm(
+          context,
+          title: 'Leave without saving?',
+          text: '$problem\n\nIf you leave now, your last changes are lost.',
+          yes: 'Leave',
+          no: 'Stay',
+        );
+  }
+
+  Future<void> _leave() async {
+    if (await _finish()) _close();
   }
 
   void _close() {
@@ -361,11 +373,22 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
     _change(_rest.copyWith(folderId: () => id));
   }
 
-  Future<void> _addTag(String name) => attempt(() async {
-    final id = await widget.journal.tagNamed(name);
-    if (!mounted || _rest.tagIds.contains(id)) return;
+  /// The name of every tag, by its id.
+  Map<String, String> get _tagNames => {
+    ..._newTags,
+    for (final tag in widget.tags) tag.id: tag.name,
+  };
+
+  void _addTag(String name) {
+    final known = _tagNames.entries.where((tag) => tag.value == name);
+    final id = known.firstOrNull?.key ?? newRecordId();
+    if (known.isEmpty) _newTags[id] = name;
     _change(_rest.copyWith(tagIds: [..._rest.tagIds, id]));
-  });
+  }
+
+  void _removeTag(String id) => _change(
+    _rest.copyWith(tagIds: [..._rest.tagIds.where((each) => each != id)]),
+  );
 
   /// Puts the cursor at the end of the text, for a tap below it.
   void _writeOn(TapUpDetails tap) {
@@ -466,22 +489,7 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
                   onChanged: (mood) =>
                       _change(_rest.copyWith(mood: () => mood)),
                 ),
-                TagField(
-                  names: [for (final tag in _shownTags) tag.name],
-                  known: [for (final tag in widget.tags) tag.name],
-                  onAdd: _addTag,
-                  onRemove: (place) {
-                    final removed = _shownTags[place].id;
-                    _change(
-                      _rest.copyWith(
-                        tagIds: [
-                          for (final id in _rest.tagIds)
-                            if (id != removed) id,
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                _tags(),
                 if (showBody)
                   RichTextEditor(
                     key: _bodyKey,
@@ -497,11 +505,16 @@ class _EntryEditorState extends State<_EntryEditor> with ActionState {
     ),
   );
 
-  List<TagRow> get _shownTags => [
-    for (final id in _rest.tagIds)
-      for (final tag in widget.tags)
-        if (tag.id == id) tag,
-  ];
+  Widget _tags() {
+    final names = _tagNames;
+    final shown = [..._rest.tagIds.where(names.containsKey)];
+    return TagField(
+      names: [for (final id in shown) names[id]!],
+      known: [...names.values],
+      onAdd: _addTag,
+      onRemove: (place) => _removeTag(shown[place]),
+    );
+  }
 
   /// The day, the time and the folder.
   Widget _details(BuildContext context) {
