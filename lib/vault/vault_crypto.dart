@@ -8,9 +8,10 @@ export 'package:sodium/sodium_sumo.dart' show SecureKey;
 final class Argon2Settings {
   const Argon2Settings({required this.memoryKib, required this.iterations});
 
-  /// The plan's starting point. Unlocking should take 0.5 to 1 second on a
-  /// mid-range Android phone; `tool/argon2_timing.dart` measures it.
-  static const standard = Argon2Settings(memoryKib: 64 * 1024, iterations: 3);
+  /// Chosen so that unlocking takes 0.5 to 1 second on a mid-range Android
+  /// phone: about 0.8 seconds on a Xiaomi 14T. `tool/argon2_timing.dart`
+  /// measures it on others.
+  static const standard = Argon2Settings(memoryKib: 128 * 1024, iterations: 4);
 
   /// The only parallelism libsodium supports.
   static const parallelism = 1;

@@ -12,6 +12,7 @@ import 'package:privatium/vault/vault_crypto.dart';
 
 const _candidates = [
   Argon2Settings.standard,
+  Argon2Settings(memoryKib: 64 * 1024, iterations: 3),
   Argon2Settings(memoryKib: 64 * 1024, iterations: 6),
   Argon2Settings(memoryKib: 128 * 1024, iterations: 3),
   Argon2Settings(memoryKib: 128 * 1024, iterations: 5),
