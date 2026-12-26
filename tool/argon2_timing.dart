@@ -42,20 +42,26 @@ class _TimingState extends State<_Timing> {
     _measure();
   }
 
+  Future<int> _time(Argon2Settings settings) async {
+    final watch = Stopwatch()..start();
+    final key = await widget.crypto.passwordKey(
+      'a made-up password',
+      salt: widget.crypto.randomBytes(VaultCrypto.saltBytes),
+      settings: settings,
+    );
+    key.dispose();
+    return watch.elapsedMilliseconds;
+  }
+
   Future<void> _measure() async {
+    // The app is still starting, and a phone needs a moment to speed up. These
+    // runs would come out too slow, so they don't count.
+    for (var run = 0; run < 5; run++) {
+      await _time(_candidates.first);
+    }
     for (final settings in _candidates) {
-      final times = <int>[];
-      for (var run = 0; run < 3; run++) {
-        final watch = Stopwatch()..start();
-        final key = await widget.crypto.passwordKey(
-          'a made-up password',
-          salt: widget.crypto.randomBytes(VaultCrypto.saltBytes),
-          settings: settings,
-        );
-        times.add(watch.elapsedMilliseconds);
-        key.dispose();
-      }
-      times.sort();
+      final times = [for (var run = 0; run < 3; run++) await _time(settings)]
+        ..sort();
       final result =
           '${settings.memoryKib ~/ 1024} MiB, ${settings.iterations} '
           'iterations: ${times[1]} ms';
