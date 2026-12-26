@@ -42,3 +42,9 @@ flutter build apk --debug
 ```
 
 On a Mac, also run `flutter build macos --debug`.
+
+## Change the database
+
+The tables and queries are in `lib/data/journal.drift`. After changing it, run `dart run build_runner build`.
+
+A change to the tables also needs a new `schemaVersion` and a migration step in `lib/data/journal_database.dart`. Then run `dart run drift_dev make-migrations`, which saves a snapshot of the new tables in `drift_schemas`, and writes what the migration tests need. Never change the snapshot or the migration step of a version that someone has used.

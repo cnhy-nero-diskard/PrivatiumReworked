@@ -236,7 +236,8 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M2. Local journal
 
-- [ ] Versioned schema and migrations as in Data model, with a test that migrates an older version’s database
+- [x] Versioned schema and migrations as in Data model, with a test that migrates an older version’s database
+  - Built: the test upgrades an encrypted journal with exactly the tables that M1 wrote. An upgrade happens as a whole or not at all, and a journal from a newer version of the app is refused and left alone. As since M1, schema\_version is the number that drift keeps in the file. Beyond the table in Data model, `entries` has a whole-number key of its own, because the search index needs one that never changes, and `tags` has the merged\_into pointer. When the last page of a long entry is damaged, SQLCipher reads it as zeros without an error, so the app checks a column behind the text to notice that.
 - [ ] Create, edit and delete entries with the rich text editor. Delete writes a tombstone
 - [ ] Entry date and time can be changed. created\_at never changes
 - [ ] Folders (name, color) and tags (create, autocomplete, assign, remove), with counts

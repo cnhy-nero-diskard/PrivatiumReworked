@@ -1,0 +1,366 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../sync/hlc.dart';
+import 'columns.dart';
+import 'entry.dart';
+import 'ids.dart';
+import 'journal_database.dart';
+import 'records.dart';
+
+/// The entries, folders and tags of an open journal.
+///
+/// Every change goes through here. Each gets a stamp that is newer than all
+/// before it, and a row in the outbox for sync, and is written with both or not
+/// at all. Deleting leaves a tombstone, which is how other devices find out.
+class Journal {
+  Journal(this._database, {this._now = DateTime.now});
+
+  /// The row of meta with the newest stamp so far.
+  static const _lastStampRow = 'last_hlc';
+
+  final JournalDatabase _database;
+  final DateTime Function() _now;
+
+  // Entries
+
+  /// Every entry and quick note, the newest first.
+  Stream<List<EntryListItem>> watchEntries() =>
+      explainedStream(_database.entryList().watch());
+
+  /// What there is to edit in an entry, or null if it isn't there any more. A
+  /// folder or tag that has been deleted since is left out.
+  Future<EntryContent?> readEntry(String id) => explained(
+    _database.transaction(() async {
+      final row = await _liveEntry(id);
+      if (row == null) return null;
+      final content = _contentOf(row);
+      final folder = switch (content.folderId) {
+        final id? => await _liveFolder(id),
+        null => null,
+      };
+      final tags =
+          await (_database.select(_database.tags)..where(
+                (tag) => tag.deletedHlc.isNull() & tag.id.isIn(row.tagIds),
+              ))
+              .get();
+      final liveTags = {for (final tag in tags) tag.id};
+      return content.copyWith(
+        folderId: () => folder?.id,
+        tagIds: [...content.tagIds.where(liveTags.contains)],
+      );
+    }),
+  );
+
+  /// Writes [content] as the entry called [id], which is a new one if there is
+  /// none yet. Does nothing if it says the same already.
+  ///
+  /// This also brings back an entry that has been deleted, as the later change
+  /// is the one that counts.
+  Future<void> saveEntry(String id, EntryContent content) =>
+      _database.change(() async {
+        final old = await _liveEntry(id);
+        if (old != null && _contentOf(old) == content) return;
+        final changed = EntriesCompanion(
+          kind: Value(content.kind),
+          entryDate: Value(content.day),
+          entryTime: Value(content.time),
+          title: Value(content.title),
+          bodyDelta: Value(content.body.delta),
+          bodyText: Value(content.body.text),
+          mood: Value(content.mood),
+          folderId: Value(content.folderId),
+          tagIds: Value(content.tagIds),
+          updatedHlc: Value(await _stamp()),
+          deletedHlc: const Value(null),
+        );
+        final row = await _database
+            .into(_database.entries)
+            .insertReturning(
+              // The rest is only written once, and never changes.
+              changed.copyWith(
+                id: Value(id),
+                createdAt: Value(_now()),
+                source: const Value(EntrySource.app),
+                extras: const Value('{}'),
+              ),
+              onConflict: DoUpdate(
+                (_) => changed,
+                target: [_database.entries.id],
+              ),
+            );
+        await _queueEntry(row);
+      });
+
+  /// Leaves a tombstone that says nothing about what the entry said. It does
+  /// keep where the entry came from, so that importing it again won't bring it
+  /// back.
+  Future<void> deleteEntry(String id) => _database.change(() async {
+    if (await _liveEntry(id) == null) return;
+    final stamp = await _stamp();
+    final rows =
+        await (_database.update(
+          _database.entries,
+        )..where((entry) => entry.id.equals(id))).writeReturning(
+          EntriesCompanion(
+            entryTime: const Value(null),
+            title: const Value(''),
+            bodyDelta: Value(EntryBody.empty.delta),
+            bodyText: const Value(''),
+            mood: const Value(null),
+            folderId: const Value(null),
+            tagIds: const Value([]),
+            updatedHlc: Value(stamp),
+            deletedHlc: Value(stamp),
+            extras: const Value('{}'),
+          ),
+        );
+    await _queueEntry(rows.single);
+  });
+
+  Future<EntryRow?> _liveEntry(String id) =>
+      (_database.select(_database.entries)
+            ..where((row) => row.id.equals(id) & row.deletedHlc.isNull()))
+          .getSingleOrNull();
+
+  EntryContent _contentOf(EntryRow row) => EntryContent(
+    kind: row.kind,
+    day: row.entryDate,
+    time: row.entryTime,
+    title: row.title,
+    body: EntryBody(delta: row.bodyDelta, text: row.bodyText),
+    mood: row.mood,
+    folderId: row.folderId,
+    tagIds: row.tagIds,
+  );
+
+  Future<void> _queueEntry(EntryRow row) =>
+      _queue(RecordType.entry, row.id, entryRecord(row));
+
+  // Folders
+
+  /// Every folder with how many entries it has, in the order they were made.
+  Stream<List<FolderWithCount>> watchFolders() =>
+      explainedStream(_database.folderList().watch());
+
+  /// Returns the new folder's id. Throws [NameTaken] if there is one by that
+  /// name.
+  Future<String> createFolder({required String name, required int color}) =>
+      _database.change(() async {
+        final folders = await _liveFolders();
+        _checkName(name, taken: folders.map((folder) => folder.name));
+        final row = await _database
+            .into(_database.folders)
+            .insertReturning(
+              FoldersCompanion.insert(
+                id: newRecordId(now: _now()),
+                name: name.trim(),
+                color: color,
+                sortOrder: folders.fold(0, (last, folder) {
+                  return folder.sortOrder >= last ? folder.sortOrder + 1 : last;
+                }),
+                createdAt: _now(),
+                updatedHlc: await _stamp(),
+              ),
+            );
+        await _queueFolder(row);
+        return row.id;
+      });
+
+  /// Throws [NameTaken] if another folder has that name.
+  Future<void> changeFolder(
+    String id, {
+    required String name,
+    required int color,
+  }) => _database.change(() async {
+    final folders = await _liveFolders();
+    final old = folders.where((folder) => folder.id == id).firstOrNull;
+    if (old == null) return;
+    if (old.name == name.trim() && old.color == color) return;
+    _checkName(
+      name,
+      taken: [
+        for (final folder in folders)
+          if (folder.id != id) folder.name,
+      ],
+    );
+    await _writeFolder(
+      id,
+      FoldersCompanion(
+        name: Value(name.trim()),
+        color: Value(color),
+        updatedHlc: Value(await _stamp()),
+      ),
+    );
+  });
+
+  /// Leaves a tombstone. The entries in the folder stay as they are, and read
+  /// as being in none. Changing them too would let this win over what another
+  /// device has written in them in the meantime.
+  Future<void> deleteFolder(String id) => _database.change(() async {
+    if (await _liveFolder(id) == null) return;
+    final stamp = await _stamp();
+    await _writeFolder(
+      id,
+      FoldersCompanion(
+        name: const Value(''),
+        updatedHlc: Value(stamp),
+        deletedHlc: Value(stamp),
+      ),
+    );
+  });
+
+  Future<List<FolderRow>> _liveFolders() => (_database.select(
+    _database.folders,
+  )..where((folder) => folder.deletedHlc.isNull())).get();
+
+  Future<FolderRow?> _liveFolder(String id) =>
+      (_database.select(_database.folders)
+            ..where((row) => row.id.equals(id) & row.deletedHlc.isNull()))
+          .getSingleOrNull();
+
+  Future<void> _writeFolder(String id, FoldersCompanion changed) async {
+    final rows = await (_database.update(
+      _database.folders,
+    )..where((folder) => folder.id.equals(id))).writeReturning(changed);
+    await _queueFolder(rows.single);
+  }
+
+  Future<void> _queueFolder(FolderRow row) =>
+      _queue(RecordType.folder, row.id, folderRecord(row));
+
+  // Tags
+
+  /// Every tag with how many entries have it, by name.
+  Stream<List<TagWithCount>> watchTags() =>
+      explainedStream(_database.tagList().watch());
+
+  /// Returns the id of the tag called [name], which is a new one if there is
+  /// none yet.
+  Future<String> tagNamed(String name) => _database.change(() async {
+    if (await _tagWithKey(_nameKey(name)) case final tag?) return tag.id;
+    _checkName(name, taken: const []);
+    final row = await _database
+        .into(_database.tags)
+        .insertReturning(
+          TagsCompanion.insert(
+            id: newRecordId(now: _now()),
+            name: name.trim(),
+            nameKey: _nameKey(name),
+            createdAt: _now(),
+            updatedHlc: await _stamp(),
+          ),
+        );
+    await _queueTag(row);
+    return row.id;
+  });
+
+  /// Throws [NameTaken] if another tag has that name.
+  Future<void> renameTag(String id, String name) => _database.change(() async {
+    final old = await _liveTag(id);
+    if (old == null || old.name == name.trim()) return;
+    final other = await _tagWithKey(_nameKey(name));
+    _checkName(name, taken: [if (other != null && other.id != id) other.name]);
+    await _writeTag(
+      id,
+      TagsCompanion(
+        name: Value(name.trim()),
+        nameKey: Value(_nameKey(name)),
+        updatedHlc: Value(await _stamp()),
+      ),
+    );
+  });
+
+  /// Leaves a tombstone. The entries that had the tag stay as they are, as in
+  /// [deleteFolder], and read as not having it.
+  Future<void> deleteTag(String id) => _database.change(() async {
+    if (await _liveTag(id) == null) return;
+    final stamp = await _stamp();
+    await _writeTag(
+      id,
+      TagsCompanion(
+        name: const Value(''),
+        nameKey: const Value(''),
+        updatedHlc: Value(stamp),
+        deletedHlc: Value(stamp),
+      ),
+    );
+  });
+
+  Future<TagRow?> _liveTag(String id) =>
+      (_database.select(_database.tags)
+            ..where((row) => row.id.equals(id) & row.deletedHlc.isNull()))
+          .getSingleOrNull();
+
+  Future<TagRow?> _tagWithKey(String key) =>
+      (_database.select(_database.tags)
+            ..where((tag) => tag.nameKey.equals(key) & tag.deletedHlc.isNull()))
+          .getSingleOrNull();
+
+  Future<void> _writeTag(String id, TagsCompanion changed) async {
+    final rows = await (_database.update(
+      _database.tags,
+    )..where((tag) => tag.id.equals(id))).writeReturning(changed);
+    await _queueTag(rows.single);
+  }
+
+  Future<void> _queueTag(TagRow row) =>
+      _queue(RecordType.tag, row.id, tagRecord(row));
+
+  // For every kind of record
+
+  void _checkName(String name, {required Iterable<String> taken}) {
+    if (name.trim().isEmpty) throw ArgumentError('A name is needed.');
+    if (taken.map(_nameKey).contains(_nameKey(name))) throw const NameTaken();
+  }
+
+  /// The stamp for a change that is made now.
+  Future<String> _stamp() async {
+    final last = await _database.readMeta(_lastStampRow);
+    final stamp = Hlc.next(
+      last: last == null ? null : Hlc.parse(last),
+      now: _now(),
+      deviceId: (await _database.readMeta(JournalDatabase.deviceIdRow))!,
+    );
+    await _database.writeMeta(_lastStampRow, '$stamp');
+    return '$stamp';
+  }
+
+  /// Puts a changed record in the outbox.
+  ///
+  /// It takes the place of an older version that is still waiting there. Each
+  /// is the whole record, so only the last one matters, and someone who is
+  /// writing would otherwise leave one behind for every time it was saved.
+  Future<void> _queue(
+    String type,
+    String id,
+    Map<String, Object?> record,
+  ) async {
+    await (_database.delete(_database.outbox)..where(
+          (row) => row.recordType.equals(type) & row.recordId.equals(id),
+        ))
+        .go();
+    await _database
+        .into(_database.outbox)
+        .insert(
+          OutboxCompanion.insert(
+            recordType: type,
+            recordId: id,
+            payload: jsonEncode(record),
+            writtenAt: _now(),
+          ),
+        );
+  }
+}
+
+/// What makes two names the same, however they are typed.
+String _nameKey(String name) => name.trim().toLowerCase();
+
+/// There is already a folder or tag by that name.
+final class NameTaken implements Exception {
+  const NameTaken();
+
+  @override
+  String toString() => 'NameTaken';
+}

@@ -1,0 +1,17 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          # `dart run drift_dev make-migrations` keeps one snapshot per schema
+          # version in schema_dir, and writes the helpers the tests in test_dir
+          # migrate from. A snapshot of a released version never changes.
+          databases:
+            journal: lib/data/journal_database.dart
+          schema_dir: drift_schemas
+          test_dir: test/drift
+          sql:
+            dialect: sqlite
+            options:
+              modules:
+                - fts5

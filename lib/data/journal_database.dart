@@ -5,6 +5,10 @@ import 'package:drift/isolate.dart';
 import 'package:drift/native.dart';
 import 'package:sqlite3/common.dart' show SqlError;
 
+import 'columns.dart';
+import 'day.dart';
+import 'ids.dart';
+import 'journal_database.steps.dart';
 import 'sqlcipher.dart';
 
 part 'journal_database.g.dart';
@@ -21,16 +25,18 @@ class Meta extends Table {
 
 /// The journal on this device: one SQLCipher file, encrypted as a whole.
 ///
-/// Drift keeps the schema version in the file itself. Entries, folders and
-/// tags arrive with M2.
-@DriftDatabase(tables: [Meta])
+/// Its tables are in journal.drift. Drift keeps the schema version in the file
+/// itself, and the steps from one version to the next are in [migration].
+@DriftDatabase(tables: [Meta], include: {'journal.drift'})
 class JournalDatabase extends _$JournalDatabase {
   JournalDatabase(super.executor);
 
-  /// Opens [file] with a 256-bit [key], creating it if it isn't there.
+  /// Opens [file] with a 256-bit [key], creating it if it isn't there. A file
+  /// from an older version of the app gets today's tables.
   ///
-  /// Throws [JournalUnreadable] if the key is wrong or the file is damaged, and
-  /// [JournalUnavailable] if the file can't be used right now.
+  /// Throws [JournalUnreadable] if the key is wrong or the file is damaged,
+  /// [JournalUnavailable] if the file can't be used right now, and
+  /// [JournalTooNew] if a newer version of the app has changed its tables.
   static Future<JournalDatabase> open(
     File file, {
     required Uint8List key,
@@ -40,7 +46,7 @@ class JournalDatabase extends _$JournalDatabase {
     );
     try {
       // The file is only opened, and the key only tried, by the first query.
-      await _explained(
+      await explained(
         database.customSelect('SELECT count(*) FROM sqlite_master').get(),
       );
     } catch (_) {
@@ -50,17 +56,76 @@ class JournalDatabase extends _$JournalDatabase {
     return database;
   }
 
+  /// The row of [meta] with this copy's id, which other devices know it by.
+  static const deviceIdRow = 'device_id';
+
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (migrator) => _migrated(() async {
+      await migrator.createAll();
+      await _addDeviceId();
+    }),
+    onUpgrade: (migrator, from, to) async {
+      if (from > to) throw JournalTooNew(from);
+      await _migrated(() => _steps(migrator, from, to));
+    },
+  );
+
+  /// From each version to the next. A step that has been released never
+  /// changes, as there are journals that have already taken it.
+  late final OnUpgrade _steps = stepByStep(
+    from1To2: (migrator, schema) async {
+      // All that version 2 has. M1's journals only had meta, which stays.
+      await migrator.createAll();
+      await _addDeviceId();
+    },
+  );
+
+  /// Does all of [work] or nothing, the version number included. Drift writes
+  /// that number only afterwards, so if the app were stopped just before, the
+  /// next start would do the same work again and fail.
+  Future<void> _migrated(Future<void> Function() work) => transaction(() async {
+    await work();
+    await customStatement('PRAGMA user_version = $schemaVersion');
+  });
+
+  Future<void> _addDeviceId() => customStatement(
+    'INSERT INTO meta (key, value) VALUES (?, ?)',
+    [deviceIdRow, newDeviceId()],
+  );
+
+  final _changes = <Future<void>>{};
+
+  /// Does all of [work] or nothing, and lets [close] wait for it.
+  Future<T> change<T>(Future<T> Function() work) {
+    final change = explained(transaction(work));
+    final done = change.then<void>((_) {}, onError: (_) {});
+    _changes.add(done);
+    done.whenComplete(() => _changes.remove(done));
+    return change;
+  }
+
+  /// Closes the file, once every [change] that has been started is written.
+  /// Drift would cut them off, and what someone typed last would be gone.
+  @override
+  Future<void> close() async {
+    while (_changes.isNotEmpty) {
+      await Future.wait(_changes);
+    }
+    await super.close();
+  }
 
   Future<String?> readMeta(String key) async {
-    final row = await _explained(
+    final row = await explained(
       (select(meta)..where((row) => row.key.equals(key))).getSingleOrNull(),
     );
     return row?.value;
   }
 
-  Future<void> writeMeta(String key, String value) => _explained(
+  Future<void> writeMeta(String key, String value) => explained(
     into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
   );
 }
@@ -89,18 +154,46 @@ final class JournalUnavailable implements Exception {
   String toString() => 'JournalUnavailable: SQLite error $code';
 }
 
-/// Waits for [work], and turns SQLite's errors into what they mean for the
-/// journal.
-Future<T> _explained<T>(Future<T> work) async {
+/// A newer version of the app has changed the journal's tables, in a way that
+/// this one doesn't know.
+final class JournalTooNew implements Exception {
+  const JournalTooNew(this.version);
+
+  /// The version of the tables.
+  final int version;
+
+  @override
+  String toString() => 'JournalTooNew: version $version';
+}
+
+/// Waits for [work] on the journal, and turns SQLite's errors into what they
+/// mean for it: a [JournalUnreadable] or a [JournalUnavailable].
+Future<T> explained<T>(Future<T> work) async {
   try {
     return await work;
-  } on DriftRemoteException catch (error) {
-    final cause = error.remoteCause;
-    if (cause is! SqliteException) rethrow;
-    throw switch (cause.resultCode) {
-      SqlError.SQLITE_NOTADB ||
-      SqlError.SQLITE_CORRUPT => JournalUnreadable(cause.resultCode),
-      final code => JournalUnavailable(code),
-    };
+  } catch (error, stack) {
+    Error.throwWithStackTrace(_meaning(error), stack);
   }
 }
+
+/// Like [explained], for a query that keeps answering.
+Stream<T> explainedStream<T>(Stream<T> answers) => answers.handleError(
+  (Object error, StackTrace stack) =>
+      Error.throwWithStackTrace(_meaning(error), stack),
+);
+
+Object _meaning(Object error) => switch (error) {
+  // From the isolate that has the file open.
+  DriftRemoteException(:final remoteCause) => _meaning(remoteCause),
+  // Drift couldn't undo a change, because SQLite already had. It does that by
+  // itself when the disk is full.
+  CouldNotRollBackException(:final cause) => _meaning(cause),
+  SqliteException(:final resultCode) => switch (resultCode) {
+    SqlError.SQLITE_NOTADB ||
+    SqlError.SQLITE_CORRUPT => JournalUnreadable(resultCode),
+    _ => JournalUnavailable(resultCode),
+  },
+  // A column has something that no version of the app would write.
+  FormatException() => const JournalUnreadable(SqlError.SQLITE_CORRUPT),
+  _ => error,
+};

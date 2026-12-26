@@ -2,6 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/ids.dart';
+import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/vault/biometric_seal.dart';
 import 'package:privatium/vault/keyring.dart';
@@ -202,23 +207,66 @@ void main() {
 
     test('says so when the journal itself is damaged, on any page', () async {
       final (vault, _) = await setUpJournal();
+      // The last page of the shorter one has all of its plain text.
+      final entries = {
+        for (final text in ['Green ' * 5000, 'Black ' * 400])
+          newRecordId(): EntryContent(
+            kind: EntryKind.entry,
+            day: const Day(2026, 12, 26),
+            title: 'Tea',
+            body: EntryBody(delta: '["$text"]', text: text),
+          ),
+      };
+      for (final MapEntry(key: id, value: content) in entries.entries) {
+        await Journal(vault.database).saveEntry(id, content);
+      }
       await vault.lock();
       final good = file('journal.db').readAsBytesSync();
 
+      var found = 0;
       for (var at = 50; at < good.length; at += 4096) {
         file('journal.db').writeAsBytesSync([...good]..[at] ^= 1);
         final next = await start();
-        await expectLater(
-          next.unlockWithPassword(testPassword),
-          throwsA(isA<JournalUnreadable>()),
-          reason: 'byte $at',
-        );
-        expect(next.status, VaultStatus.locked);
+        // What can still be read has to be exactly what was written.
+        Future<void> read(Future<void> Function() look) async {
+          try {
+            await look();
+          } on JournalUnreadable {
+            found++;
+          }
+        }
+
+        await read(() => next.unlockWithPassword(testPassword));
+        if (next.status == VaultStatus.unlocked) {
+          final journal = Journal(next.database);
+          for (final MapEntry(key: id, value: content) in entries.entries) {
+            await read(
+              () async => expect(await journal.readEntry(id), content),
+            );
+          }
+          await read(
+            () async => expect(
+              [
+                for (final entry in await journal.watchEntries().first)
+                  entry.excerpt,
+              ],
+              unorderedEquals([
+                for (final content in entries.values)
+                  content.body.text.substring(0, 200),
+              ]),
+            ),
+          );
+        }
+        await next.lock();
       }
+      // At least each page that the long text is on, which is there twice.
+      expect(found, greaterThan(2 * 5000 * 'Green '.length ~/ 4096));
 
       file('journal.db').writeAsBytesSync(good);
       await vault.unlockWithPassword(testPassword);
-      expect(vault.status, VaultStatus.unlocked);
+      for (final MapEntry(key: id, value: content) in entries.entries) {
+        expect(await Journal(vault.database).readEntry(id), content);
+      }
     });
   });
 

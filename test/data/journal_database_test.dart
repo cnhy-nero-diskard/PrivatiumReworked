@@ -11,6 +11,10 @@ import '../support/hex.dart';
 
 const _marker = 'a line nobody else should read';
 
+Object? _note(Database database) => database
+    .select("SELECT value FROM meta WHERE key = 'note'")
+    .single['value'];
+
 void main() {
   late Directory folder;
   late File file;
@@ -63,7 +67,7 @@ void main() {
       ..execute('PRAGMA key = "x\'${toHex(key)}\'"');
     addTearDown(database.close);
 
-    expect(database.select('SELECT value FROM meta').single['value'], _marker);
+    expect(_note(database), _marker);
   });
 
   test('wipes the key after using it, and refuses a wiped one', () {
@@ -72,7 +76,7 @@ void main() {
     final first = sqlite3.open(file.path);
     addTearDown(first.close);
     setup(first);
-    expect(first.select('SELECT value FROM meta').single['value'], _marker);
+    expect(_note(first), _marker);
     expect(once, everyElement(0));
 
     final second = sqlite3.open('${folder.path}/second.db');

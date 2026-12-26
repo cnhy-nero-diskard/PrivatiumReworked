@@ -1,0 +1,190 @@
+-- The journal, as in the plan's Data model. Rows are plain here, because the
+-- file they are in is encrypted as a whole.
+--
+-- Records refer to each other by id, without foreign keys: another device's
+-- changes may bring an entry before the folder it is in.
+--
+-- A change to these tables needs a new schema version and a migration step in
+-- journal_database.dart, and then `dart run drift_dev make-migrations`.
+
+import 'columns.dart';
+
+-- One row is one sync record, its tags included.
+CREATE TABLE entries (
+  -- What entries_fts knows the row by. Without a number of its own, SQLite may
+  -- give a row another one. It is never synced.
+  local_id INTEGER NOT NULL PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL MAPPED BY `const EntryKindColumn()`,
+  -- The day it is about, which can be changed.
+  entry_date TEXT NOT NULL MAPPED BY `const DayColumn()`,
+  entry_time TEXT MAPPED BY `const ClockTimeColumn()`,
+  -- When the last page of a long row is damaged, SQLCipher reads it as zeros and
+  -- says nothing. So whoever reads these texts also reads source, which is
+  -- behind them and then is no source any more.
+  title TEXT NOT NULL,
+  body_delta TEXT NOT NULL,
+  body_text TEXT NOT NULL,
+  mood INTEGER MAPPED BY `const MoodColumn()`,
+  folder_id TEXT,
+  tag_ids TEXT NOT NULL MAPPED BY `const TextListColumn()`,
+  -- When the row was made, which never changes.
+  created_at INTEGER NOT NULL MAPPED BY `const MomentColumn()`,
+  updated_hlc TEXT NOT NULL,
+  deleted_hlc TEXT,
+  source TEXT NOT NULL MAPPED BY `const EntrySourceColumn()`,
+  source_ref TEXT,
+  extras TEXT NOT NULL
+) AS EntryRow;
+
+CREATE TABLE folders (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL MAPPED BY `const ColorColumn()`,
+  sort_order INTEGER NOT NULL,
+  created_at INTEGER NOT NULL MAPPED BY `const MomentColumn()`,
+  updated_hlc TEXT NOT NULL,
+  deleted_hlc TEXT
+) AS FolderRow;
+
+CREATE TABLE tags (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  -- The name in lowercase and trimmed. Two tags with the same one are the same.
+  name_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL MAPPED BY `const MomentColumn()`,
+  updated_hlc TEXT NOT NULL,
+  deleted_hlc TEXT,
+  -- The tag that took this one's place, when two devices had made the same.
+  merged_into TEXT
+) AS TagRow;
+
+CREATE UNIQUE INDEX tags_by_name ON tags (name_key) WHERE deleted_hlc IS NULL;
+
+-- Which live entry has which tag, for counts and filters. It follows
+-- entries.tag_ids, and is never written by hand.
+CREATE TABLE entry_tags (
+  entry_id TEXT NOT NULL,
+  tag_id TEXT NOT NULL,
+  PRIMARY KEY (entry_id, tag_id)
+) WITHOUT ROWID AS EntryTagRow;
+
+CREATE INDEX entry_tags_by_tag ON entry_tags (tag_id);
+
+CREATE INDEX entries_by_folder ON entries (folder_id) WHERE deleted_hlc IS NULL;
+
+-- DISTINCT and not INSERT OR IGNORE, whose OR IGNORE is lost when the entry is
+-- written with ON CONFLICT DO UPDATE.
+CREATE TRIGGER entry_tags_insert AFTER INSERT ON entries BEGIN
+  INSERT INTO entry_tags (entry_id, tag_id)
+    SELECT DISTINCT new.id, value FROM json_each(new.tag_ids)
+    WHERE new.deleted_hlc IS NULL;
+END;
+
+CREATE TRIGGER entry_tags_update AFTER UPDATE OF tag_ids, deleted_hlc ON entries
+BEGIN
+  DELETE FROM entry_tags WHERE entry_id = old.id;
+  INSERT INTO entry_tags (entry_id, tag_id)
+    SELECT DISTINCT new.id, value FROM json_each(new.tag_ids)
+    WHERE new.deleted_hlc IS NULL;
+END;
+
+CREATE TRIGGER entry_tags_delete AFTER DELETE ON entries BEGIN
+  DELETE FROM entry_tags WHERE entry_id = old.id;
+END;
+
+-- The search index. It reads the texts from entries and keeps no copy of them,
+-- so to take words out again it has to be told the old text.
+CREATE VIRTUAL TABLE entries_fts USING fts5 (
+  title,
+  body_text,
+  content = 'entries',
+  content_rowid = 'local_id',
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER entries_fts_insert AFTER INSERT ON entries BEGIN
+  INSERT INTO entries_fts (rowid, title, body_text)
+    VALUES (new.local_id, new.title, new.body_text);
+END;
+
+CREATE TRIGGER entries_fts_update AFTER UPDATE OF title, body_text ON entries
+BEGIN
+  INSERT INTO entries_fts (entries_fts, rowid, title, body_text)
+    VALUES ('delete', old.local_id, old.title, old.body_text);
+  INSERT INTO entries_fts (rowid, title, body_text)
+    VALUES (new.local_id, new.title, new.body_text);
+END;
+
+CREATE TRIGGER entries_fts_delete AFTER DELETE ON entries BEGIN
+  INSERT INTO entries_fts (entries_fts, rowid, title, body_text)
+    VALUES ('delete', old.local_id, old.title, old.body_text);
+END;
+
+-- Up to where each other device's changes have been read. Used from M5 on.
+CREATE TABLE sync_cursor (
+  device_id TEXT NOT NULL PRIMARY KEY,
+  last_seq_applied INTEGER NOT NULL
+) AS SyncCursorRow;
+
+-- Changes on this device that haven't been uploaded. A number is never used
+-- twice, so clearing what was uploaded can't take a newer change with it.
+CREATE TABLE outbox (
+  seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  record_type TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  -- The whole record as JSON.
+  payload TEXT NOT NULL,
+  written_at INTEGER NOT NULL MAPPED BY `const MomentColumn()`
+) AS OutboxRow;
+
+CREATE INDEX outbox_by_record ON outbox (record_type, record_id);
+
+-- Newest first. Within a day, entries without a time come after the others.
+entryList AS EntryListItem:
+SELECT
+  entry.id,
+  entry.kind,
+  entry.entry_date,
+  entry.entry_time,
+  entry.title,
+  substr(entry.body_text, 1, 200) AS excerpt,
+  entry.mood,
+  folder.name AS folder_name,
+  folder.color AS folder_color,
+  (
+    SELECT json_group_array(name) FROM (
+      SELECT tag.name AS name
+      FROM entry_tags AS link
+      JOIN tags AS tag ON tag.id = link.tag_id AND tag.deleted_hlc IS NULL
+      WHERE link.entry_id = entry.id
+      ORDER BY tag.name_key
+    )
+  ) MAPPED BY `const TextListColumn()` AS tag_names,
+  entry.source
+FROM entries AS entry
+LEFT JOIN folders AS folder
+  ON folder.id = entry.folder_id AND folder.deleted_hlc IS NULL
+WHERE entry.deleted_hlc IS NULL
+ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC,
+  entry.id DESC;
+
+folderList AS FolderWithCount:
+SELECT
+  folder.**,
+  (
+    SELECT count(*) FROM entries AS entry
+    WHERE entry.folder_id = folder.id AND entry.deleted_hlc IS NULL
+  ) AS entry_count
+FROM folders AS folder
+WHERE folder.deleted_hlc IS NULL
+ORDER BY folder.sort_order, folder.name, folder.id;
+
+tagList AS TagWithCount:
+SELECT
+  tag.**,
+  (SELECT count(*) FROM entry_tags AS link WHERE link.tag_id = tag.id)
+    AS entry_count
+FROM tags AS tag
+WHERE tag.deleted_hlc IS NULL
+ORDER BY tag.name_key;
