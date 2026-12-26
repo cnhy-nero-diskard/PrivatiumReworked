@@ -229,6 +229,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [x] Auto-lock closes the database after the set time in the background
   - Built: in the background means whenever another app is in use, so on macOS also while the window is still visible. Android freezes an app about a minute after it leaves the screen, so there an alarm wakes it to lock. Android may deliver it late, up to about 9 minutes for the 5-minute setting. Coming back after the set time always finds it locked.
 - [ ] FLAG\_SECURE, allowBackup false and the no-learning keyboard flag are on
+  - Built: all three are on and checked on an emulator. Autofill is off too, so no password manager is offered the password, and so is copying the app’s data to a new phone. Still open: look at it on a real phone.
 - [x] Unit tests cover wrap and unwrap, a wrong password, a wrong recovery code and a damaged keyring
   - Built: the tests also open a keyring made by other tools (argon2-cffi, PyCryptodome and Python’s hmac), and check each algorithm against its published vectors, so the format is held to this plan and not to the app’s own code.
 

@@ -50,8 +50,8 @@ class _SetupScreenState extends State<SetupScreen> {
     return NarrowPage(
       title: 'Set up your journal',
       text:
-          'Everything you write is encrypted on this device, and only your '
-          "password opens it. Choose one you'll remember and don't use "
+          'Everything you write is encrypted on this device. You need this '
+          "password to open it, so choose one you'll remember and don't use "
           'anywhere else.',
       children: [NewPasswordForm(button: 'Continue', choose: _prepare)],
     );
