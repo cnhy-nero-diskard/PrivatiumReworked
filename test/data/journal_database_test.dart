@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/data/sqlcipher.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../support/hex.dart';
@@ -63,6 +64,20 @@ void main() {
     addTearDown(database.close);
 
     expect(database.select('SELECT value FROM meta').single['value'], _marker);
+  });
+
+  test('wipes the key after using it, and refuses a wiped one', () {
+    final once = Uint8List.fromList(key);
+    final setup = useKey(once);
+    final first = sqlite3.open(file.path);
+    addTearDown(first.close);
+    setup(first);
+    expect(first.select('SELECT value FROM meta').single['value'], _marker);
+    expect(once, everyElement(0));
+
+    final second = sqlite3.open('${folder.path}/second.db');
+    addTearDown(second.close);
+    expect(() => setup(second), throwsStateError);
   });
 
   test('looks like random bytes on disk, also while it is open', () async {

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 
+import 'sqlcipher.dart';
+
 part 'journal_database.g.dart';
 
 /// Facts about this copy of the journal, one per row.
@@ -31,7 +33,7 @@ class JournalDatabase extends _$JournalDatabase {
     required Uint8List key,
   }) async {
     final database = JournalDatabase(
-      NativeDatabase.createInBackground(file, setup: _unlock(key)),
+      NativeDatabase.createInBackground(file, setup: useKey(key)),
     );
     try {
       // The file is only opened, and the key only tried, by the first query.
@@ -66,25 +68,3 @@ final class JournalUnreadable implements Exception {
   @override
   String toString() => 'JournalUnreadable: $cause';
 }
-
-/// Runs on the database's own isolate, before anything else uses the file.
-///
-/// The key becomes a string only there. A string can't be wiped, but that
-/// isolate and its memory are gone once the database is closed.
-DatabaseSetup _unlock(Uint8List key) => (database) {
-  // Plain SQLite would ignore the key and write the journal unencrypted.
-  if (database.select('PRAGMA cipher_version').isEmpty) {
-    throw StateError('This build has no SQLCipher.');
-  }
-  // The x'...' form is a raw key: SQLCipher uses it as it is, without its own
-  // slow step for turning a password into one.
-  try {
-    database.execute('PRAGMA key = "x\'${_hex(key)}\'"');
-  } on SqliteException catch (error) {
-    // Its message quotes the statement, and with it the key.
-    throw StateError('SQLCipher refused the key (${error.resultCode}).');
-  }
-};
-
-String _hex(Uint8List bytes) =>
-    [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();
