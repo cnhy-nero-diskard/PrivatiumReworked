@@ -19,11 +19,19 @@ class ImportDiaroScreen extends StatefulWidget {
 
 class _ImportDiaroScreenState extends State<ImportDiaroScreen>
     with ActionState {
+  @override
+  void dispose() {
+    // The journal can lock while someone is choosing.
+    ImportFile.cancel();
+    super.dispose();
+  }
+
   void _choose() => run(() async {
     final file = await ImportFile.choose();
     if (file == null) return;
     try {
       final imported = await readDiaroFile(file);
+      if (!mounted) return;
       final entries = await widget.journal.newIn(imported);
       if (mounted) {
         ImportPreviewScreen.open(context, widget.journal, imported, entries);
@@ -38,7 +46,7 @@ class _ImportDiaroScreenState extends State<ImportDiaroScreen>
     appBar: AppBar(title: const Text('Import from Diaro')),
     text:
         'In Diaro, go to Settings, Data, Backup & restore. Press + and choose '
-        '“Create backup file”, which is the one that isn’t encrypted. Then '
+        "“Create backup file”, which is the one that isn't encrypted. Then "
         'choose that file here.\n\n'
         'A CSV file from Diaro works too.',
     children: [

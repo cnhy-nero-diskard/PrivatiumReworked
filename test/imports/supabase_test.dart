@@ -17,7 +17,7 @@ Matcher _refusal(String words, {String without = 'made-up'}) => throwsA(
 void main() {
   Future<FakeSupabase> start({int rowsAtOnce = 1000}) => FakeSupabase.start({
     'things': [
-      for (var id = 25; id > 0; id--) {'id': id, 'name': 'Thing $id', 'x': 0},
+      for (var id = 25; id > 0; id--) {'id': id, 'name': 'Thing $id'},
     ],
   }, rowsAtOnce: rowsAtOnce);
 
@@ -29,11 +29,7 @@ void main() {
   }) {
     final reader = SupabaseReader(address, key);
     addTearDown(reader.close);
-    return reader.rows(
-      table,
-      columns: const ['id', 'name'],
-      isOptional: isOptional,
-    );
+    return reader.rows(table, isOptional: isOptional);
   }
 
   test('all rows are read, however few come at once', () async {
@@ -155,7 +151,7 @@ void main() {
       Uri.parse('http://127.0.0.1:${server.port}'),
       'key',
     );
-    final rows = reader.rows('things', columns: const ['id']);
+    final rows = reader.rows('things');
     final ends = expectLater(rows, throwsA(isA<ImportException>()));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     reader.close();

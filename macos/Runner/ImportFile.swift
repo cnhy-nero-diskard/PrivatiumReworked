@@ -13,6 +13,9 @@ enum ImportFile {
   private static let queue = DispatchQueue(label: "privatium.import_file")
   private static var file: FileHandle?
 
+  /// Waits for someone to choose.
+  private static var panel: NSOpenPanel?
+
   static func register(with messenger: FlutterBinaryMessenger, window: NSWindow) {
     let channel = FlutterMethodChannel(
       name: "privatium/import_file", binaryMessenger: messenger)
@@ -24,6 +27,9 @@ enum ImportFile {
           guard let url else { return result(nil) }
           answer(result) { try open(url) }
         }
+      case "cancel":
+        panel?.cancel(nil)
+        result(nil)
       case "read":
         let arguments = call.arguments as? [String: Int] ?? [:]
         answer(result) {
@@ -42,11 +48,11 @@ enum ImportFile {
   }
 
   private static func choose(over window: NSWindow, then: @escaping (URL?) -> Void) {
-    // From before the journal was locked, when nobody was looking.
-    if let old = window.attachedSheet { window.endSheet(old, returnCode: .cancel) }
-    let panel = NSOpenPanel()
-    panel.beginSheetModal(for: window) { response in
-      then(response == .OK ? panel.url : nil)
+    let opened = NSOpenPanel()
+    panel = opened
+    opened.beginSheetModal(for: window) { response in
+      panel = nil
+      then(response == .OK ? opened.url : nil)
     }
   }
 

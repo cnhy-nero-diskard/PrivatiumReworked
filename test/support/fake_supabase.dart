@@ -24,8 +24,8 @@ final class FakeSupabase {
 
   /// The one made with the old Privatium's own code, whose password is
   /// [oldPassword].
-  static Future<FakeSupabase> startWithOldJournal() async =>
-      start(oldJournal());
+  static Future<FakeSupabase> startWithOldJournal({Set<int>? only}) =>
+      start(oldJournal(only: only));
 
   final HttpServer _server;
   final Map<String, Rows> tables;
@@ -84,16 +84,12 @@ final class FakeSupabase {
           return 0;
         });
       final limit = int.parse(query['limit']!);
+      expect(query['select'], '*');
       response.write(
         jsonEncode([
-          for (final row
-              in sorted
-                  .skip(int.parse(query['offset']!))
-                  .take(limit < rowsAtOnce ? limit : rowsAtOnce))
-            {
-              for (final column in query['select']!.split(','))
-                column: row[column],
-            },
+          ...sorted
+              .skip(int.parse(query['offset']!))
+              .take(limit < rowsAtOnce ? limit : rowsAtOnce),
         ]),
       );
     }
@@ -101,12 +97,20 @@ final class FakeSupabase {
   }
 }
 
-/// Ten made-up entries, as the old Privatium's own code encrypted them.
-Map<String, Rows> oldJournal() => {
-  for (final MapEntry(key: name, value: rows) in (jsonDecode(
-    File('test/imports/old_privatium.json').readAsStringSync(),
-  ) as Map<String, Object?>).entries)
-    name: (rows! as List<Object?>).cast(),
-};
+/// Ten made-up entries, as the old Privatium's own code encrypted them. Opening
+/// all of it keeps a computer busy for a while, so it can also have [only] some
+/// of the entries.
+Map<String, Rows> oldJournal({Set<int>? only}) {
+  final json = File('test/imports/old_privatium.json').readAsStringSync();
+  final tables = {
+    for (final MapEntry(key: name, value: rows)
+        in (jsonDecode(json) as Map<String, Object?>).entries)
+      name: [...(rows! as List<Object?>).cast<Map<String, Object?>>()],
+  };
+  if (only != null) {
+    tables['journals']!.removeWhere((row) => !only.contains(row['id']));
+  }
+  return tables;
+}
 
 const oldPassword = 'a made-up pässword';

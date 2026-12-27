@@ -50,19 +50,18 @@ final class SupabaseReader {
   final String _key;
   final _client = HttpClient()..connectionTimeout = _patience;
 
-  /// All rows of [table] in the [order] of some of its columns, without which
-  /// they could come in another one each time. If there may be no such table,
-  /// then it [isOptional], and has no rows.
+  /// All rows of [table], with whichever columns it has. They come in the
+  /// [order] of some of those, without which it could be another one each time.
+  /// If there may be no such table, then it [isOptional], and has no rows.
   Future<List<Map<String, Object?>>> rows(
     String table, {
-    required List<String> columns,
     List<String> order = const ['id'],
     bool isOptional = false,
   }) async {
     final rows = <Map<String, Object?>>[];
     while (true) {
       final page = await _get('/rest/v1/$table', {
-        'select': columns.join(','),
+        'select': '*',
         'order': order.map((column) => '$column.asc').join(','),
         'limit': '$_rowsAtOnce',
         'offset': '${rows.length}',

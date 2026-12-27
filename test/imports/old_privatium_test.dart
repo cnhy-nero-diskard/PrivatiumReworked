@@ -33,10 +33,18 @@ void main() {
     ),
   );
 
-  test('a journal that its own code has encrypted', () async {
-    final project = await FakeSupabase.startWithOldJournal();
-    final imported = await read(project);
+  late FakeSupabase project;
+  late ImportedJournal imported;
+  final progress = <(int, int)>[];
+  setUpAll(() async {
+    project = await FakeSupabase.startWithOldJournal();
+    imported = await read(
+      project,
+      onProgress: (done, all) => progress.add((done, all)),
+    );
+  });
 
+  test('a journal that its own code has encrypted', () {
     expect(imported.source, EntrySource.privatium);
     expect(imported.fileCount, 0);
     expect(imported.folderColors, {
@@ -118,9 +126,27 @@ void main() {
     );
   });
 
-  test('every row it can’t read is listed, without what is in it', () async {
-    final project = await FakeSupabase.startWithOldJournal();
-    expect(toldUnread(await read(project)), [
+  test('a project with fewer columns', () async {
+    final tables = oldJournal(only: {1});
+    for (final row in tables.values.expand((rows) => rows)) {
+      for (final column in ['mood', 'color', 'created_at', 'updated_at']) {
+        row.remove(column);
+      }
+    }
+    final imported = await read(await FakeSupabase.start(tables));
+    expect(told(imported.entries.single), {
+      'when': '2025-06-10',
+      'title': 'A long day',
+      'text': 'We walked by the river 🌊.\n\nThen home.',
+      'folder': 'Personal',
+      'tags': ['river', 'cold'],
+    });
+    expect(imported.entries.single.createdAt, isNull);
+    expect(imported.folderColors, isEmpty);
+  });
+
+  test('every row it can’t read is listed, without what is in it', () {
+    expect(toldUnread(imported), [
       "Folder 4: Its name doesn't open with this encryption key.",
       "Tag 4: Its name doesn't open with this encryption key.",
       "Entry 5: Its title doesn't open with this encryption key.",
@@ -131,9 +157,7 @@ void main() {
     ]);
   });
 
-  test('it only reads', () async {
-    final project = await FakeSupabase.startWithOldJournal();
-    await read(project);
+  test('it only reads', () {
     expect({for (final asked in project.asked) asked.method}, {'GET'});
     expect(
       {for (final asked in project.asked) asked.uri.path},
@@ -153,7 +177,7 @@ void main() {
   });
 
   test('a wrong encryption key is noticed', () async {
-    final project = await FakeSupabase.startWithOldJournal();
+    final project = await FakeSupabase.startWithOldJournal(only: {1});
     await expectLater(
       read(project, password: 'a wrong one'),
       refusal("That encryption key doesn't open"),
@@ -161,11 +185,11 @@ void main() {
   });
 
   test('the key from before opens what it had encrypted', () async {
-    final project = await FakeSupabase.startWithOldJournal();
+    final project = await FakeSupabase.startWithOldJournal(only: {1, 3, 4, 5});
     final imported = await read(project, password: 'another password');
     expect([for (final entry in imported.entries) entry.ref], ['3', '4', '5']);
-    // Folders 1 and 2, and the color of 4. Tags 1 and 2. All other entries.
-    expect(imported.unread, hasLength(3 + 2 + 7));
+    // Folders 1 and 2, and the color of 4. Tags 1 and 2. The first entry.
+    expect(imported.unread, hasLength(3 + 2 + 1));
   });
 
   test('a journal without anything encrypted, or without tags', () async {
@@ -188,17 +212,13 @@ void main() {
     await expectLater(read(project), refusal('no entries'));
   });
 
-  test('says how far it is', () async {
-    final project = await FakeSupabase.startWithOldJournal();
-    final progress = <(int, int)>[];
-    await read(project, onProgress: (done, all) => progress.add((done, all)));
+  test('says how far it is', () {
     final all = progress.first.$2;
     expect(progress.first, (0, all));
     expect(progress.last, (all, all));
   });
 
   test('can be stopped', () async {
-    final project = await FakeSupabase.startWithOldJournal();
     final reader = SupabaseReader(project.address, FakeSupabase.key);
     final old = OldPrivatium(reader, password: oldPassword);
     final reading = old.read(onProgress: (_, _) => old.stop());
@@ -210,10 +230,8 @@ void main() {
     final database = JournalDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final journal = Journal(database);
-    final project = await FakeSupabase.startWithOldJournal();
 
-    final first = await read(project);
-    expect(await journal.addImported(first, colors: [1]), 6);
+    expect(await journal.addImported(imported, colors: [1]), 6);
     final before = '${await database.select(database.entries).get()}';
     final again = await read(project);
     expect(await journal.newIn(again), isEmpty);

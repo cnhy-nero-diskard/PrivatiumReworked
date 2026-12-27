@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -17,18 +18,27 @@ final class FakeFilePicker {
 
   FakeFile? chosen;
 
-  /// Fails with this code, if it is set.
+  /// Choosing fails with this code, if it is set.
   String? problem;
+
+  /// Set to let someone take their time with choosing.
+  Completer<void>? choosing;
   FakeFile? _open;
 
   /// Whether a file was chosen that hasn't been closed again.
   bool get isOpen => _open != null;
 
   Future<Object?> _answer(MethodCall call) async {
-    if (problem case final problem?) throw PlatformException(code: problem);
     switch (call.method) {
       case 'choose':
+        if (problem case final problem?) throw PlatformException(code: problem);
+        await choosing?.future;
         return (_open = chosen)?.length;
+      case 'cancel':
+        if (choosing case Completer(isCompleted: false)) {
+          chosen = null;
+          choosing!.complete();
+        }
       case 'read':
         final {'start': int start, 'count': int count} = call.arguments as Map;
         // The real ones never give a part of another one's memory.

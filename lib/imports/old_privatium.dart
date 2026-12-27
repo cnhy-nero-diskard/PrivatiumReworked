@@ -32,36 +32,16 @@ final class OldPrivatium {
   Future<ImportedJournal> read({
     void Function(int done, int all)? onProgress,
   }) async {
-    final journals = await _tables.rows(
-      'journals',
-      columns: const [
-        'id',
-        'date',
-        'title',
-        'content',
-        'folder',
-        'mood',
-        'created_at',
-        'updated_at',
-      ],
-    );
+    final journals = await _tables.rows('journals');
     if (journals.isEmpty) {
       throw const ImportException(
         "This project has no entries, or the key isn't allowed to see them.",
       );
     }
-    final folders = await _tables.rows(
-      'folders',
-      columns: const ['id', 'name', 'color'],
-    );
-    final tags = await _tables.rows(
-      'tags',
-      columns: const ['id', 'name'],
-      isOptional: true,
-    );
+    final folders = await _tables.rows('folders');
+    final tags = await _tables.rows('tags', isOptional: true);
     final links = await _tables.rows(
       'journal_tags',
-      columns: const ['journal_id', 'tag_id'],
       order: const ['journal_id', 'tag_id'],
       isOptional: true,
     );
@@ -222,6 +202,7 @@ final class OldPrivatium {
       return opened;
     }
 
+    onProgress?.call(0, texts.length);
     // All of them can take minutes, so a few come first to find out whether the
     // password is right. The last are the newest, as it may have been another
     // one before.
@@ -232,7 +213,6 @@ final class OldPrivatium {
         ...texts.skip(last),
       ]);
     }
-    onProgress?.call(0, texts.length);
     final opened = await open(
       texts,
       (done) => onProgress?.call(done, texts.length),

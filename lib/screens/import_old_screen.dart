@@ -52,6 +52,8 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
       password: _password.text,
     );
     _old = old;
+    // The keyboard of a phone would cover how far it is.
+    FocusManager.instance.primaryFocus?.unfocus();
     await keepScreenOn(true);
     try {
       final imported = await old.read(
@@ -59,6 +61,7 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
           if (mounted) setState(() => _progress = (done: done, all: all));
         },
       );
+      if (!mounted) return;
       final entries = await widget.journal.newIn(imported);
       if (mounted) {
         ImportPreviewScreen.open(context, widget.journal, imported, entries);
@@ -102,7 +105,7 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
           'Privatium open until then.',
         ),
       ],
-      ActionButton(label: 'Look what is there', busy: busy, onPressed: _read),
+      ActionButton(label: "See what's there", busy: busy, onPressed: _read),
     ],
   );
 }

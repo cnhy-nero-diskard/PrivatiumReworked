@@ -44,11 +44,7 @@ final class KnownEntries {
 
   /// Whether an entry says the same, on the same day and at the same time.
   bool _isSaid(ImportedEntry entry) {
-    // Without any words, two entries of a day can still be about different
-    // things, such as a mood and a place.
-    if (entry.title.isEmpty && entry.text.isEmpty) return false;
     _Words on(Day day) => (day, entry.title, entry.text);
-    if (_moments.contains((on(entry.day), entry.time))) return true;
 
     // What the old Privatium had from Diaro is without its time, and on that day
     // or the one before.
@@ -56,9 +52,13 @@ final class KnownEntries {
       return _days.contains(on(entry.day)) ||
           _days.contains(on(entry.day.next));
     }
-    return _source == EntrySource.diaro &&
-        (_fromOldApp.contains(on(entry.day)) ||
-            _fromOldApp.contains(on(entry.day.previous)));
+    // Without any words, two entries of a day can still be about different
+    // things, such as a mood and a place.
+    if (entry.title.isEmpty && entry.text.isEmpty) return false;
+    return _moments.contains((on(entry.day), entry.time)) ||
+        _source == EntrySource.diaro &&
+            (_fromOldApp.contains(on(entry.day)) ||
+                _fromOldApp.contains(on(entry.day.previous)));
   }
 }
 

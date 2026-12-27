@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -168,6 +169,20 @@ void main() {
       expect(tester.problem, contains("can't be read"));
     });
 
+    testWidgets('locking the journal takes the choice away', (tester) async {
+      final picker = FakeFilePicker(tester)
+        ..chosen = FakeFile.text(_sample)
+        ..choosing = Completer();
+      final test = await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.tap(find.text('Choose a file'));
+      await tester.pump();
+      await tester.finish(() => test.vault.lock(byHand: true));
+      await tester.see(find.text('Unlock'));
+      expect(picker.choosing!.isCompleted, isTrue);
+      expect(picker.isOpen, isFalse);
+    });
+
     testWidgets('what goes wrong while adding is said', (tester) async {
       FakeFilePicker(tester).chosen = FakeFile.text(_sample);
       final test = await openJournal(tester);
@@ -197,9 +212,9 @@ void main() {
   group('from the old Privatium', () {
     final address = Uri.parse('https://abcd.supabase.co');
 
-    Future<FakeSupabase> start(WidgetTester tester) async {
+    Future<FakeSupabase> start(WidgetTester tester, {Set<int>? only}) async {
       final project = (await tester.runAsync(
-        FakeSupabase.startWithOldJournal,
+        () => FakeSupabase.startWithOldJournal(only: only),
       ))!;
       redirect(address, to: project.address);
       return project;
@@ -215,7 +230,7 @@ void main() {
       await tester.type('Encryption key', password);
     }
 
-    final look = find.text('Look what is there');
+    final look = find.text("See what's there");
 
     testWidgets('its entries are shown first, and then added', (tester) async {
       final screen = watchScreen(tester);
@@ -251,14 +266,14 @@ void main() {
 
     testWidgets('nothing that was typed is kept', (tester) async {
       watchScreen(tester);
-      await start(tester);
+      await start(tester, only: {1});
       final test = await openJournal(tester);
       await tester.openImport('From the old Privatium');
       await fill(tester);
       await tester.scrollAndTap(look);
       await tester.see(find.text('Add these entries?'));
       await tester.pumpAndSettle();
-      await tester.add('Add 6 entries');
+      await tester.add('Add 1 entry');
 
       final meta = await tester.finish(
         () => test.database.select(test.database.meta).get(),
@@ -286,7 +301,7 @@ void main() {
 
     testWidgets('what is typed wrong is said', (tester) async {
       final screen = watchScreen(tester);
-      final project = await start(tester);
+      final project = await start(tester, only: {1});
       await openJournal(tester);
       await tester.openImport('From the old Privatium');
 

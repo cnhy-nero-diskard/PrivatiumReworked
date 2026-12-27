@@ -271,8 +271,11 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 ### M4. Imports
 
 - [ ] Diaro import, from a CSV file and from Diaro’s own backup, with the fixes in Imports, tested on the old repo’s sample file plus a real Diaro export
-- [ ] Old-Privatium import from Supabase, tags included, with a summary of every row it could not read
-- [ ] Running either import twice adds nothing new
+  - Built: the file is read where it is, a part at a time, so the app never makes an unencrypted copy of a journal. Location, weather and the original mood word are kept in extras. Photos and other files stay in the backup, and the app says how many there are. A backup that Diaro has encrypted can’t be read, so the app says which kind to make instead. Tried with the old sample file, with backups that others have published, and with a made-up one of 1,200 entries on both platforms. What is left is the user’s own file.
+- [x] Old-Privatium import from Supabase, tags included, with a summary of every row it could not read
+  - Built: an entry is only added if all of its texts open with the encryption key. One whose words the old app had lost already is listed as unread too. Every text has a key of its own, which takes a while to make: 500 entries took about 13 seconds on the Mac, and up to a minute in an Android emulator. What the old app had from Diaro is skipped if it is in the journal already, so Diaro comes first. The old app saved the day in UTC, so what was written before 8 in the morning in the Philippines is on the day before, and stays there. Tried with made-up journals that the old app’s own code had encrypted, also out of the old repo’s tables behind PostgREST, the server that Supabase uses.
+- [x] Running either import twice adds nothing new
+  - Built: that is also so for an entry that was changed or deleted in between. An entry that is in a CSV file and in a backup is known by its words, day and time.
 
 ### M5. Drive sync
 
@@ -286,7 +289,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 - [ ] Signed Android release build installed from a local APK
 - [ ] macOS build that runs on the user’s Mac
-- [ ] Privacy rules checked one by one, including a network capture showing only Google hosts
+- [ ] Privacy rules checked one by one, including a network capture showing only Google hosts, and the old Supabase project during an import from it
 - [ ] A short README section on setup, the recovery code, and what happens if both password and code are lost
 
 ## Two-device sync test plan

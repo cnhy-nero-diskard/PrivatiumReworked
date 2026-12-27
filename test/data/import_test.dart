@@ -51,15 +51,19 @@ ImportedEntry _entry(
 
 /// One that the old Privatium had from Diaro: without a time, and from UTC+8 on
 /// the day before.
-ImportedEntry _oldEntry(String ref, {Day day = const Day(2025, 6, 7)}) =>
-    ImportedEntry(
-      ref: ref,
-      day: day,
-      title: 'A walk',
-      text: 'By the river.',
-      createdAt: DateTime.utc(day.year, day.month, day.day),
-      wasFromDiaro: true,
-    );
+ImportedEntry _oldEntry(
+  String ref, {
+  Day day = const Day(2025, 6, 7),
+  String title = 'A walk',
+  String text = 'By the river.',
+}) => ImportedEntry(
+  ref: ref,
+  day: day,
+  title: title,
+  text: text,
+  createdAt: DateTime.utc(day.year, day.month, day.day),
+  wasFromDiaro: true,
+);
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -423,6 +427,13 @@ void main() {
         );
       },
     );
+
+    test('is known without any words, such as when it had a photo', () async {
+      final photo = _oldEntry('1', title: '', text: '');
+      expect(await journal.newIn(_from([photo], source: old)), hasLength(1));
+      await add(_from([_entry('a', title: '', text: '', mood: Mood.sad)]));
+      expect(await add(_from([photo], source: old)), 0);
+    });
 
     test('is known by a Diaro import that comes later', () async {
       await add(_from([_oldEntry('1')], source: old));

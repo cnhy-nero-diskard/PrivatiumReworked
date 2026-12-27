@@ -40,6 +40,10 @@ class ImportFile(private val activity: Activity) : MethodChannel.MethodCallHandl
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "choose" -> choose(result)
+            "cancel" -> {
+                activity.finishActivity(REQUEST)
+                result.success(null)
+            }
             "read" -> {
                 val start = call.argument<Number>("start")!!.toLong()
                 val count = call.argument<Number>("count")!!.toInt()
@@ -51,7 +55,7 @@ class ImportFile(private val activity: Activity) : MethodChannel.MethodCallHandl
     }
 
     private fun choose(result: MethodChannel.Result) {
-        // Nobody waits for the last one any more, such as after the journal was locked.
+        // Nobody waits for the last one any more.
         choosing?.success(null)
         choosing = result
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)

@@ -25,6 +25,9 @@ final class ImportFile implements FileBytes {
     return length == null ? null : ImportFile._(length);
   }
 
+  /// Takes away what [choose] shows, for when nobody waits for it any more.
+  static Future<void> cancel() => _ask('cancel');
+
   @override
   final int length;
 
