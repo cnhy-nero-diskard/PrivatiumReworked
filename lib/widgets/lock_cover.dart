@@ -5,15 +5,16 @@ import 'page_keys.dart';
 /// What the journal has to be saved and hidden for.
 enum Goal { lock, quit }
 
-/// Someone wants to lock or quit. There is a new one each time they press the
-/// keys for it.
+/// Someone pressed the keys to lock or quit, and what is open has to be saved
+/// first.
 class Leaving {
   Leaving(this.goal, {this.problem});
 
-  final Goal goal;
+  /// What they pressed last.
+  Goal goal;
 
   /// Why something couldn't be saved. If this is set, it is up to them.
-  final String? problem;
+  String? problem;
 }
 
 /// Goes around every page, and takes their place from the moment that someone
@@ -39,25 +40,37 @@ class LockCover extends StatefulWidget {
 }
 
 class _LockCoverState extends State<LockCover> {
-  final _focus = FocusScopeNode();
+  final _pages = FocusScopeNode();
+  final _cover = FocusScopeNode();
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_keepFocus);
+  }
 
   @override
   void didUpdateWidget(LockCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.leaving != null) return;
-    // Once it is there. When it is gone, the pages get the focus back.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _takeFocus());
+    if (widget.leaving == null) return;
+    // Once the cover is there. When it is gone, the pages get the focus back.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _cover.requestFocus();
+    });
   }
 
   @override
   void dispose() {
-    _focus.dispose();
+    FocusManager.instance.removeListener(_keepFocus);
+    _pages.dispose();
+    _cover.dispose();
     super.dispose();
   }
 
-  /// While the pages are hidden, or what is typed would still go there.
-  void _takeFocus() {
-    if (mounted && widget.leaving != null) _focus.requestFocus();
+  /// Something may still open or close on the pages, and get the focus. Then what
+  /// is typed would go where nobody can see it.
+  void _keepFocus() {
+    if (widget.leaving != null && _pages.hasFocus) _cover.requestFocus();
   }
 
   Widget? _question(Leaving leaving) {
@@ -88,19 +101,13 @@ class _LockCoverState extends State<LockCover> {
       children: [
         Offstage(
           offstage: leaving != null,
-          child: FocusScope(
-            // Something may still open there, and want it.
-            onFocusChange: (hasFocus) {
-              if (hasFocus) _takeFocus();
-            },
-            child: widget.child,
-          ),
+          child: FocusScope(node: _pages, child: widget.child),
         ),
         if (leaving != null)
           PageKeys(
             keys: const {},
             onEscape: leaving.problem == null ? () {} : widget.onStay,
-            focus: _focus,
+            focus: _cover,
             child: Material(child: _question(leaving)),
           ),
       ],

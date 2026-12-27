@@ -384,10 +384,7 @@ void main() {
       await tester.askToQuit();
       await tester.askToQuit();
       await tester.see(find.text('Quit without saving?'));
-      // This tries to save it again first.
       await tester.askToQuit();
-      await tester.pump();
-      await tester.see(find.text('Quit without saving?'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(find.byType(DatePickerDialog), findsNothing);

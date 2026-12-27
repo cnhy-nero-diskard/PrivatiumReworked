@@ -93,13 +93,17 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   /// Hides everything at once, saves what is open, and then locks or quits. If
   /// something can't be saved, it is up to who pressed the keys.
   Future<void> _leave(Goal goal) async {
+    if (_leaving case final leaving?) {
+      // Still saving, or asking. That doesn't start all over.
+      return setState(() => leaving.goal = goal);
+    }
     final leaving = Leaving(goal);
     setState(() => _leaving = leaving);
     final problem = await QuitGuard.saveAll();
-    // It may have locked by itself, or the keys were pressed again.
+    // It may have locked by itself in the meantime.
     if (!mounted || _leaving != leaving) return;
-    if (problem == null) return _finish(goal);
-    setState(() => _leaving = Leaving(goal, problem: problem));
+    if (problem == null) return _finish(leaving.goal);
+    setState(() => leaving.problem = problem);
   }
 
   void _stay() => setState(() => _leaving = null);
@@ -109,7 +113,7 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   Future<void> _finish(Goal goal) async {
     // By hand, or the unlock screen would ask for a fingerprint right away.
     if (goal == Goal.lock) return widget.vault.lock(byHand: true);
-    setState(() => _leaving = Leaving(goal));
+    setState(() => _leaving?.problem = null);
     try {
       await widget.vault.lock(byHand: true).timeout(patience);
       await _closed?.timeout(patience);

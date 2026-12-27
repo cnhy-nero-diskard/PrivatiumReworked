@@ -504,7 +504,14 @@ void main() {
         expect(tester.testTextInput.hasAnyClients, isFalse);
       }
 
-      // A dialog opens there, and wants the focus.
+      // A dialog opens there, and wants the focus. This one comes along with
+      // what hides it, and the next one after it.
+      await tester.tap(find.text('Add a time'));
+      await lock();
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(find.text('Lock without saving?'), findsNothing);
+      expect(find.byType(TimePickerDialog), findsOneWidget);
+      await tester.choose(find.text('Cancel'));
       await tester.choose(find.byTooltip('Change the folder'));
       await tester.tap(find.text('New folder…'));
       await lock();
@@ -539,6 +546,35 @@ void main() {
         expect(find.byType(AlertDialog), findsNothing);
       }
       await tester.until(() => test.ended, reason: 'for the app to end');
+    }, variant: _computers);
+
+    testWidgets('and ask in time, however often they are pressed', (
+      tester,
+    ) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      final closed = test.database.closed;
+      final (:holding, :release) = test.holdStorage();
+      var presses = 0;
+      while (find.byType(AlertDialog).evaluate().isEmpty) {
+        expect(presses++, lessThan(8), reason: 'it should have asked by now');
+        await tester.command(LogicalKeyboardKey.keyL);
+        await tester.askToQuit();
+        await tester.pump(const Duration(seconds: 3));
+      }
+      expect(presses, greaterThan(1));
+      expect(find.text('Quit without saving?'), findsOneWidget);
+      // It only changes what is asked, and doesn't start all over.
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.pumpAndSettle();
+      expect(find.text('Lock without saving?'), findsOneWidget);
+      release();
+      await tester.finish(() => holding);
+      await tester.choose(find.text('Lock'));
+      await tester.see(find.byType(UnlockScreen));
+      expect(test.ended, isFalse);
+      await tester.finish(() => closed);
     }, variant: _computers);
 
     testWidgets('and let someone quit while it is saved', (tester) async {
