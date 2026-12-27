@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
-import '../data/entry_filter.dart';
+import '../data/entry_browser.dart';
 import '../data/journal.dart';
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
-import '../widgets/entry_tile.dart';
-import '../widgets/watched.dart';
+import '../widgets/entry_list.dart';
 import 'change_password_screen.dart';
 import 'entry_screen.dart';
 import 'folders_screen.dart';
@@ -26,10 +25,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final _journal = Journal(widget.vault.database);
-  late final _entries = _journal.watchEntries(
-    const EntryFilter(),
-    limit: 1000000,
-  );
+  late final _browser = EntryBrowser(_journal);
+  final _listFocus = FocusNode();
+
+  @override
+  void dispose() {
+    _browser.dispose();
+    _listFocus.dispose();
+    super.dispose();
+  }
 
   Vault get _vault => widget.vault;
 
@@ -85,42 +89,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ],
     ),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Watched(
-          _entries,
-          builder: (context, entries) => ListView.builder(
-            // The last one can be scrolled out from under the buttons.
-            padding: const EdgeInsets.fromLTRB(0, 16, 0, 144),
-            itemCount: entries.isEmpty ? 2 : entries.length + 1,
-            itemBuilder: (context, place) {
-              if (place == 0) return _notices(context);
-              if (entries.isEmpty) return _empty;
-              final entry = entries[place - 1];
-              return EntryTile(
-                entry,
-                key: ValueKey(entry.id),
-                onTap: () => _open(
-                  EntryScreen.open(
-                    vault: _vault,
-                    journal: _journal,
-                    id: entry.id,
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
+    body: EntryList(
+      browser: _browser,
+      focus: _listFocus,
+      onOpen: (entry) => _open(
+        EntryScreen.open(vault: _vault, journal: _journal, id: entry.id),
       ),
-    ),
-  );
-
-  static const _empty = Padding(
-    padding: EdgeInsets.symmetric(vertical: 48, horizontal: 16),
-    child: Text(
-      'Your journal is open, and still empty.',
-      textAlign: TextAlign.center,
+      above: [SliverToBoxAdapter(child: InList(child: _notices(context)))],
+      // The last one can be scrolled out from under the buttons.
+      below: 144,
     ),
   );
 
@@ -128,6 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _notices(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_vault.unlockedWith == UnlockedWith.recoveryCode)
           Card.outlined(

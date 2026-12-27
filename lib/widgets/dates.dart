@@ -9,6 +9,21 @@ String dayText(BuildContext context, Day day) {
   return '${words.formatMediumDate(date)}, ${words.formatYear(date)}';
 }
 
+/// The month that [day] is in, such as "December 2026".
+String monthText(BuildContext context, Day day) =>
+    MaterialLocalizations.of(context).formatMonthYear(day.toDateTime());
+
+/// The weekday of [day], such as "Sat".
+String weekdayText(Day day) => const [
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+  'Sun',
+][day.toDateTime().weekday - 1];
+
 /// [time] on a clock of 12 or 24 hours, as the device is set.
 String timeText(BuildContext context, ClockTime time) =>
     MaterialLocalizations.of(context).formatTimeOfDay(

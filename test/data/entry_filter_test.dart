@@ -21,9 +21,16 @@ void main() {
     expect(full.count, 7);
   });
 
+  test('is empty when everything gets through', () {
+    expect(everything.isEmpty, isTrue);
+    expect(const EntryFilter(words: ' "').isEmpty, isTrue);
+    expect(const EntryFilter(words: 'tea').isEmpty, isFalse);
+    expect(const EntryFilter(moods: {Mood.sad}).isEmpty, isFalse);
+  });
+
   test('is the same as another that lets the same through', () {
     const other = EntryFilter(
-      words: 'tea',
+      words: ' tea ',
       kind: EntryKind.entry,
       folderId: 'a folder',
       // In another order.

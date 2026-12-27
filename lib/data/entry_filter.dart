@@ -37,6 +37,9 @@ final class EntryFilter {
   int get count =>
       [?kind, ?folderId, ...tagIds, ...moods, ?firstDay, ?lastDay].length;
 
+  /// Whether everything gets through.
+  bool get isEmpty => count == 0 && query == null;
+
   /// The [words] as a question to the search index: every one of them has to be
   /// there, or a longer word that starts with it. Null if there is nothing to
   /// ask, as the index only knows letters and numbers.
@@ -72,10 +75,11 @@ final class EntryFilter {
     lastDay: lastDay == null ? this.lastDay : lastDay(),
   );
 
+  /// The same if the same entries get through, whatever is between the [words].
   @override
   bool operator ==(Object other) =>
       other is EntryFilter &&
-      other.words == words &&
+      other.query == query &&
       other.kind == kind &&
       other.folderId == folderId &&
       setEquals(other.tagIds, tagIds) &&
@@ -85,7 +89,7 @@ final class EntryFilter {
 
   @override
   int get hashCode => Object.hash(
-    words,
+    query,
     kind,
     folderId,
     Object.hashAllUnordered(tagIds),

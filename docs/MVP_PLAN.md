@@ -251,7 +251,8 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M3. Browse and search
 
-- [ ] Entries listed by month with incremental loading
+- [x] Entries listed by month with incremental loading
+  - Built: the newest first. The name of the month stays in view while its entries scroll past, with how many there are in all. The list starts with 100 entries, and reads twice as many each time someone nears its end.
 - [ ] Filters by folder, tag, mood, date range and quick-note mode, combinable
 - [ ] Full-text search over title and body, combinable with filters, under 100 ms on 5,000 entries
 - [ ] Touch layout on Android and pointer layout on macOS, both usable one-handed or by keyboard
