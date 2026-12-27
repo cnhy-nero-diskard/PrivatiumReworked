@@ -49,7 +49,7 @@ The core has three parts: the vault (keys, unlock, auto-lock), the repository (t
 
 ## Data model
 
-The local database holds plain rows inside an encrypted SQLCipher file, so filters, sorting and search are ordinary SQL. Every record has a UUIDv7 id made on the device, an HLC stamp for its last change, and a tombstone instead of a hard delete.
+The local database holds plain rows inside an encrypted SQLCipher file, so filters, sorting and search are ordinary SQL. Every record has a UUIDv7 id made on the device (an imported entry has another kind, see Imports), an HLC stamp for its last change, and a tombstone instead of a hard delete.
 
 | Table | Columns | Notes |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ An HLC stamp is wall-clock milliseconds, a 16-bit counter, and the device id, co
 
 For each record id, the version with the highest HLC wins. A delete is just a version with deleted set, kept as a tombstone. Applying the same file twice changes nothing.
 
-When an incoming version beats a local version that was never uploaded, the local one is saved as a separate entry titled “(conflict copy)”. Two devices editing the same entry offline then keep both texts.
+When an incoming version beats a local version that was never uploaded, the local one is saved as a separate entry titled “(conflict copy)”. Two devices editing the same entry offline then keep both texts. There is no copy if both say the same, as they do after the same import on two devices.
 
 ### Sync steps
 
@@ -162,11 +162,11 @@ The recovery code is 24 words from the standard BIP39 English list: 256 random b
 
 ## Privacy rules
 
-Nothing about the journal leaves the device unencrypted, and the app talks to Google Drive and nothing else.
+Nothing about the journal leaves the device unencrypted, and the app talks to Google Drive and nothing else. The only exception is under Network.
 
 - **No AI:** no model calls, no summaries, no API keys for AI services.
 - **No telemetry:** no analytics, crash reporting, ads SDKs or remote config. Errors are logged on the device only, with no entry text in them.
-- **Network:** the only hosts are Google’s sign-in and Drive endpoints. Code review checks for any other host.
+- **Network:** the only hosts are Google’s sign-in and Drive endpoints. Code review checks for any other host. There is one exception, decided on Dec 27, 2026: the import of old Privatium data reads from the one Supabase address that the user types in. It does so only while that import runs, only over HTTPS, and never writes there. The address and the keys are not saved.
 - **Android screen:** FLAG\_SECURE on every screen, which blocks screenshots and blanks the preview in the recent-apps list.
 - **Android keyboard:** text fields ask for no personalized learning (imePersonalizedLearning off in Flutter) and turn off suggestions in the password field.
 - **macOS:** the window is hidden from screen sharing where the OS allows it, and the content is covered when the app is locked.
@@ -178,6 +178,10 @@ Nothing about the journal leaves the device unencrypted, and the app talks to Go
 ## Imports
 
 Both imports write straight into the new schema, and both can be run again safely: source and source\_ref stop the same entry from landing twice.
+
+Reading comes first, and changes nothing. The app then shows what it found, and adds it only when the user says so, because an import can’t be taken back.
+
+An imported entry’s id is made out of its source and source\_ref, so it is the same on every device. Importing the same journal on two devices then gives one entry for each, and not two, once they sync.
 
 ### Diaro CSV
 
@@ -192,6 +196,10 @@ Fix these bugs from the old parser while porting:
 - **Dropped fields:** Location and Weather were ignored. Keep them in extras.
 
 Folders and tags are matched by lowercase name and created when missing. The import ends with a summary: added, skipped as duplicates, and rows with errors, each with its row number.
+
+### Diaro backup
+
+The user’s own Diaro file is a backup, so the app reads those too (decided on Dec 27, 2026). It is a ZIP file with DiaroBackup.xml in it, next to the photos. Every entry has an id of its own there, which goes into source\_ref. A CSV file has none, so its rows are known by what they say.
 
 ### Old Privatium data
 
@@ -262,7 +270,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M4. Imports
 
-- [ ] Diaro CSV import with the fixes in Imports, tested on the old repo’s sample file plus a real Diaro export
+- [ ] Diaro import, from a CSV file and from Diaro’s own backup, with the fixes in Imports, tested on the old repo’s sample file plus a real Diaro export
 - [ ] Old-Privatium import from Supabase, tags included, with a summary of every row it could not read
 - [ ] Running either import twice adds nothing new
 
@@ -311,6 +319,6 @@ Every case runs twice: automatically, with two app instances sharing the in-memo
 - [ ] **Auto-lock default:** 5 minutes assumed.
 - [ ] **Conflict copies:** keeping the losing text as a “(conflict copy)” entry is assumed. Confirm that this is better than silently keeping the newest.
 - [ ] **macOS signing:** an unsigned or self-signed build runs on the user’s own Mac. Notarizing needs a paid Apple Developer account, so leave it out unless the app is shared.
-- [ ] **Old data size:** how many entries are in the old Supabase project? This decides whether the old-Privatium import needs to run in pages.
-- [ ] **Diaro format:** CSV is assumed. Check whether the user also has Diaro’s own backup files that should be read.
+- [x] **Old data size:** how many entries are in the old Supabase project? This decides whether the old-Privatium import needs to run in pages. It always does: Supabase answers with 1,000 rows at most.
+- [x] **Diaro format:** CSV is assumed. Check whether the user also has Diaro’s own backup files that should be read. They do, so the app reads both.
 - [ ] **Drive storage:** the app folder counts against the user’s normal Drive quota (15 GB free). A text-only journal is a few MB, so this should stay effectively free.
