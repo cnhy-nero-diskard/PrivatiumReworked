@@ -46,7 +46,7 @@ ImportedEntry _only(
   Map<String, List<Map<String, String>>> tables = const {},
 }) {
   final imported = _import([_row(columns)], tables: tables);
-  expect(toldUnread(imported), isEmpty);
+  expect(toldLeftOut(imported), isEmpty);
   return imported.entries.single;
 }
 
@@ -97,7 +97,7 @@ void main() {
     );
 
     expect(imported.source, EntrySource.diaro);
-    expect(imported.unread, isEmpty);
+    expect(imported.leftOut, isEmpty);
     expect(imported.fileCount, 2);
     expect(imported.folderColors, {'Trips': 0x673ab7});
     final entry = imported.entries.single;
@@ -243,14 +243,15 @@ void main() {
       diaroXml({
         'diaro_entries': [
           {'uid': 'a', 'date': _evening, 'tz_offset': '+08:00'},
-          _row({'uid': 'b', 'title': '', 'text': '', 'archived': '1'}),
+          _row({'uid': 'b', 'title': '', 'text': '', 'archived': '0'}),
         ],
       }),
     );
-    expect(imported.unread, isEmpty);
-    expect(imported.entries.first.title, '');
-    expect(imported.entries.first.text, '');
-    expect(imported.entries.last.extras['archived'], isTrue);
+    expect(imported.leftOut, isEmpty);
+    expect(imported.entries, hasLength(2));
+    for (final entry in imported.entries) {
+      expect((entry.title, entry.text), ('', ''));
+    }
   });
 
   test('what looks like nothing stays, if someone wrote it', () {
@@ -276,14 +277,16 @@ void main() {
       _row({'uid': 'c', 'date': 'secret'}),
       _row({'uid': 'd', 'date': ''}),
       _row({'uid': 'e', 'date': '99999999999999999'}),
-      _row({'uid': 'f'}),
+      _row({'uid': 'f', 'archived': '1'}),
+      _row({'uid': 'g'}),
     ]);
-    expect([for (final entry in imported.entries) entry.ref], ['a', 'f']);
-    expect(toldUnread(imported), [
+    expect([for (final entry in imported.entries) entry.ref], ['a', 'g']);
+    expect(toldLeftOut(imported), [
       'Entry 2 in the file: It has no id.',
       "Entry 3 in the file: Its date can't be read.",
       "Entry 4 in the file: Its date can't be read.",
       "Entry 5 in the file: Its date can't be read.",
+      'Entry 6 in the file: It was archived or deleted in Diaro.',
     ]);
   });
 

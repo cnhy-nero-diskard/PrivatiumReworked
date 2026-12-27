@@ -34,14 +34,18 @@ ImportedJournal readDiaroBackup(String xml) {
   }
 
   final entries = <ImportedEntry>[];
-  final unread = <UnreadRow>[];
+  final leftOut = <LeftOutRow>[];
   for (final (at, row) in rows.indexed) {
-    void leaveOut(String problem) =>
-        unread.add(UnreadRow('Entry ${at + 1} in the file', problem));
+    void leaveOut(String reason) =>
+        leftOut.add(LeftOutRow('Entry ${at + 1} in the file', reason));
 
     final id = row.value('uid');
     if (id.isEmpty) {
       leaveOut('It has no id.');
+      continue;
+    }
+    if (row.value('archived') == '1') {
+      leaveOut('It was archived or deleted in Diaro.');
       continue;
     }
     final zone = row.value('tz_offset');
@@ -83,7 +87,6 @@ ImportedJournal readDiaroBackup(String xml) {
           'weather': ?_weatherOf(row),
           if (zone.isNotEmpty) 'time_zone': zone,
           'files': ?files[id],
-          if (row.value('archived') == '1') 'archived': true,
         },
       ),
     );
@@ -95,7 +98,7 @@ ImportedJournal readDiaroBackup(String xml) {
       for (final folder in folders.values)
         folder.name: ?colorIn(folder.value('color')),
     },
-    unread: unread,
+    leftOut: leftOut,
     fileCount: files.values.fold(0, (count, names) => count + names.length),
   );
 }

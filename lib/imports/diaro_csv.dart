@@ -31,12 +31,12 @@ ImportedJournal readDiaroCsv(String text) {
   }
 
   final entries = <ImportedEntry>[];
-  final unread = <UnreadRow>[];
+  final leftOut = <LeftOutRow>[];
   for (final (at, cells) in rows.indexed.skip(top + 1)) {
     if (!_hasWords(cells)) continue;
     // Counted like a spreadsheet does.
-    void leaveOut(String problem) =>
-        unread.add(UnreadRow('Row ${at + 1}', problem));
+    void leaveOut(String reason) =>
+        leftOut.add(LeftOutRow('Row ${at + 1}', reason));
 
     if (_hasWords(cells.skip(names.length))) {
       leaveOut('It has more cells than the first row has names.');
@@ -93,7 +93,7 @@ ImportedJournal readDiaroCsv(String text) {
   return ImportedJournal(
     source: EntrySource.diaro,
     entries: entries,
-    unread: unread,
+    leftOut: leftOut,
   );
 }
 

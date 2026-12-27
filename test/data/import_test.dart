@@ -428,6 +428,16 @@ void main() {
       },
     );
 
+    test('is known however many spaces and line breaks it has', () async {
+      final spaced = _entry('a', title: 'A  walk', text: ' By\n\nthe river. ');
+      await add(_from([spaced]));
+      expect(await add(_from([_oldEntry('1')], source: old)), 0);
+      expect(
+        await add(_from([_oldEntry('2', text: 'By the rivers.')], source: old)),
+        1,
+      );
+    });
+
     test('is known without any words, such as when it had a photo', () async {
       final photo = _oldEntry('1', title: '', text: '');
       expect(await journal.newIn(_from([photo], source: old)), hasLength(1));

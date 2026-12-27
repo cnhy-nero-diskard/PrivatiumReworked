@@ -48,7 +48,7 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
 
   @override
   Widget build(BuildContext context) {
-    final unread = widget.imported.unread;
+    final leftOut = widget.imported.leftOut;
     final isDone = _added != null || widget.entries.isEmpty;
     return PopScope(
       canPop: !busy,
@@ -61,13 +61,13 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
               children: [
                 Expanded(
                   child: ListView.builder(
-                    // There can be a great many that couldn't be read.
-                    itemCount: 1 + unread.length,
+                    // A great many can be left out.
+                    itemCount: 1 + leftOut.length,
                     itemBuilder: (context, at) => at == 0
                         ? _summary(context)
                         : ListTile(
-                            title: Text(unread[at - 1].place),
-                            subtitle: Text(unread[at - 1].problem),
+                            title: Text(leftOut[at - 1].place),
+                            subtitle: Text(leftOut[at - 1].reason),
                           ),
                   ),
                 ),
@@ -144,9 +144,11 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
           text: 'In your journal already, or imported before',
         ),
         _Count(
-          imported.unread.length,
-          title: "Couldn't be read",
-          text: imported.unread.isEmpty ? null : 'They are listed below',
+          imported.leftOut.length,
+          title: 'Left out',
+          text: imported.leftOut.isEmpty
+              ? null
+              : 'Listed below, with the reason',
         ),
         if (imported.fileCount > 0)
           _Count(
@@ -154,7 +156,7 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
             title: 'Photos and other files',
             text: 'Not imported, so keep the backup for them',
           ),
-        if (imported.unread.isNotEmpty) const Divider(),
+        if (imported.leftOut.isNotEmpty) const Divider(),
       ],
     );
   }

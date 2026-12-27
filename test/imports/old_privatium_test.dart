@@ -146,7 +146,7 @@ void main() {
   });
 
   test('every row it can’t read is listed, without what is in it', () {
-    expect(toldUnread(imported), [
+    expect(toldLeftOut(imported), [
       "Folder 4: Its name doesn't open with this encryption key.",
       "Tag 4: Its name doesn't open with this encryption key.",
       "Entry 5: Its title doesn't open with this encryption key.",
@@ -189,7 +189,7 @@ void main() {
     final imported = await read(project, password: 'another password');
     expect([for (final entry in imported.entries) entry.ref], ['3', '4', '5']);
     // Folders 1 and 2, and the color of 4. Tags 1 and 2. The first entry.
-    expect(imported.unread, hasLength(3 + 2 + 1));
+    expect(imported.leftOut, hasLength(3 + 2 + 1));
   });
 
   test('a journal without anything encrypted, or without tags', () async {
@@ -204,7 +204,7 @@ void main() {
     final imported = await read(project, password: '');
     expect(imported.entries, hasLength(2));
     expect(imported.entries.first.tags, isEmpty);
-    expect(imported.unread, isEmpty);
+    expect(imported.leftOut, isEmpty);
   });
 
   test('one that is empty, or that the key may not see', () async {

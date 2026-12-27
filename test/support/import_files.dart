@@ -104,6 +104,6 @@ Map<String, Object?> told(ImportedEntry entry) => {
   if (entry.extras.isNotEmpty) 'extras': entry.extras,
 };
 
-List<String> toldUnread(ImportedJournal imported) => [
-  for (final row in imported.unread) '${row.place}: ${row.problem}',
+List<String> toldLeftOut(ImportedJournal imported) => [
+  for (final row in imported.leftOut) '${row.place}: ${row.reason}',
 ];

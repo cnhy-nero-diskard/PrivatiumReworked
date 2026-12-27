@@ -11,7 +11,7 @@ const _header = 'Date,Title,Text,Folder,Tag,Mood,Location,Weather';
 
 ImportedEntry _only(String row, {String header = _header}) {
   final imported = readDiaroCsv('$header\n$row');
-  expect(toldUnread(imported), isEmpty);
+  expect(toldLeftOut(imported), isEmpty);
   return imported.entries.single;
 }
 
@@ -21,7 +21,7 @@ void main() {
       File('test/imports/old_sample.csv').readAsStringSync(),
     );
     expect(imported.source, EntrySource.diaro);
-    expect(imported.unread, isEmpty);
+    expect(imported.leftOut, isEmpty);
     expect(
       [
         for (final entry in imported.entries)
@@ -101,7 +101,7 @@ void main() {
       });
     }
 
-    const unread = [
+    const leftOut = [
       '',
       'yesterday',
       '08/06/2025',
@@ -118,7 +118,7 @@ void main() {
       '2025-13-01',
       '2025-06-08 25:00',
     ];
-    for (final text in unread) {
+    for (final text in leftOut) {
       test('"$text" is none', () => expect(momentIn(text), isNull));
     }
   });
@@ -186,7 +186,7 @@ void main() {
       [for (final entry in imported.entries) entry.title],
       ['one', 'fine'],
     );
-    expect(toldUnread(imported), [
+    expect(toldLeftOut(imported), [
       'Row 4: It has no date.',
       "Row 5: Its date can't be read.",
       'Row 6: It has more cells than the first row has names.',

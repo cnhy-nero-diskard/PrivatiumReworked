@@ -30,7 +30,7 @@ final class KnownEntries {
     required String text,
     required DateTime createdAt,
   }) {
-    final words = (day, title, text);
+    final words = (day, _visible(title), _visible(text));
     _moments.add((words, time));
     _days.add(words);
     if (source == EntrySource.privatium && isFromDiaro(day, createdAt)) {
@@ -44,7 +44,9 @@ final class KnownEntries {
 
   /// Whether an entry says the same, on the same day and at the same time.
   bool _isSaid(ImportedEntry entry) {
-    _Words on(Day day) => (day, entry.title, entry.text);
+    final title = _visible(entry.title);
+    final text = _visible(entry.text);
+    _Words on(Day day) => (day, title, text);
 
     // What the old Privatium had from Diaro is without its time, and on that day
     // or the one before.
@@ -54,7 +56,7 @@ final class KnownEntries {
     }
     // Without any words, two entries of a day can still be about different
     // things, such as a mood and a place.
-    if (entry.title.isEmpty && entry.text.isEmpty) return false;
+    if (title.isEmpty && text.isEmpty) return false;
     return _moments.contains((on(entry.day), entry.time)) ||
         _source == EntrySource.diaro &&
             (_fromOldApp.contains(on(entry.day)) ||
@@ -63,6 +65,11 @@ final class KnownEntries {
 }
 
 typedef _Words = (Day day, String title, String text);
+
+/// [text] without its spaces and line breaks. The same entry can have others
+/// there, as the old Privatium took away those around a text.
+String _visible(String text) =>
+    String.fromCharCodes(text.trim().codeUnits.where((unit) => unit > 0x20));
 
 /// Whether the old Privatium had an entry of [day] from a file of Diaro's. Those
 /// are the ones it said were written down as the day began, in UTC.

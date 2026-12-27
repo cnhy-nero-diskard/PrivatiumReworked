@@ -48,8 +48,8 @@ extension on WidgetTester {
         (tile.title! as Text).data!: number,
   };
 
-  /// What is listed as unread.
-  List<String> get unread => [
+  /// What is listed as leftOut.
+  List<String> get leftOut => [
     for (final tile in widgetList<ListTile>(find.byType(ListTile)))
       if (tile.trailing == null)
         '${(tile.title! as Text).data}: ${(tile.subtitle! as Text).data}',
@@ -68,19 +68,15 @@ void main() {
       await tester.chooseFile();
 
       expect(find.text('Add these entries?'), findsOneWidget);
-      expect(tester.counts, {
-        'To add': '5',
-        'Skipped': '0',
-        "Couldn't be read": '1',
-      });
+      expect(tester.counts, {'To add': '5', 'Skipped': '0', 'Left out': '1'});
       expect(find.text('From Nov 5, 2024 to Jun 8, 2025'), findsOneWidget);
-      expect(tester.unread, ['Row 8: It has no date.']);
+      expect(tester.leftOut, ['Row 8: It has no date.']);
       expect(picker.isOpen, isFalse);
       expect(await test.rows(tester), isEmpty);
 
       await tester.add('Add 5 entries');
       expect(tester.counts['Added'], '5');
-      expect(tester.unread, hasLength(1));
+      expect(tester.leftOut, hasLength(1));
       expect(await test.rows(tester), hasLength(5));
 
       // And there they are.
@@ -103,7 +99,7 @@ void main() {
           expect(tester.counts, {
             'To add': '0',
             'Skipped': '5',
-            "Couldn't be read": '0',
+            'Left out': '0',
           });
         }
         await tester.choose(find.text('Done'));
@@ -134,7 +130,7 @@ void main() {
       expect(tester.counts, {
         'To add': '1',
         'Skipped': '0',
-        "Couldn't be read": '0',
+        'Left out': '0',
         'Photos and other files': '2',
       });
       await tester.add('Add 1 entry');
@@ -250,10 +246,10 @@ void main() {
         'To add': '6',
         'Without a time': '1',
         'Skipped': '0',
-        "Couldn't be read": '6',
+        'Left out': '6',
       });
       await tester.scrollUntilVisible(find.text('Entry 10'), 100);
-      expect(tester.unread, contains("Entry 10: Its date can't be read."));
+      expect(tester.leftOut, contains("Entry 10: Its date can't be read."));
 
       await tester.add('Add 6 entries');
       expect(await test.rows(tester), hasLength(6));

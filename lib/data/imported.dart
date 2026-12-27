@@ -7,7 +7,7 @@ final class ImportedJournal {
     required this.source,
     required this.entries,
     this.folderColors = const {},
-    this.unread = const [],
+    this.leftOut = const [],
     this.fileCount = 0,
   });
 
@@ -17,8 +17,8 @@ final class ImportedJournal {
   /// The colors that folders have there, by name.
   final Map<String, int> folderColors;
 
-  /// What couldn't be read, and so is not in [entries].
-  final List<UnreadRow> unread;
+  /// What is not in [entries], mostly because it couldn't be read.
+  final List<LeftOutRow> leftOut;
 
   /// How many photos and other files there are. They stay behind.
   final int fileCount;
@@ -65,22 +65,22 @@ final class ImportedEntry {
   final bool wasFromDiaro;
 }
 
-/// Something that an import couldn't read.
-final class UnreadRow {
-  const UnreadRow(this.place, this.problem);
+/// Something that an import doesn't add.
+final class LeftOutRow {
+  const LeftOutRow(this.place, this.reason);
 
   /// Where to look for it, such as "Row 12".
   final String place;
 
-  /// What is wrong with it. This never says what is in it.
-  final String problem;
+  /// Why it is left out. This never says what is in it.
+  final String reason;
 }
 
 /// Why nothing could be imported at all.
 final class ImportException implements Exception {
   const ImportException(this.message);
 
-  /// For whoever is importing. Like [UnreadRow.problem], it quotes nothing.
+  /// For whoever is importing. Like [LeftOutRow.reason], it quotes nothing.
   final String message;
 
   @override

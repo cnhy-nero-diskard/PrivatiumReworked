@@ -28,7 +28,7 @@ final class OldPrivatium {
   /// opened, and how many there are.
   ///
   /// A row with anything in it that the password doesn't open is left out, and
-  /// listed as unread. Throws an [ImportException] if that is every row.
+  /// listed as leftOut. Throws an [ImportException] if that is every row.
   Future<ImportedJournal> read({
     void Function(int done, int all)? onProgress,
   }) async {
@@ -52,7 +52,7 @@ final class OldPrivatium {
           if (row[column] case final String text) text,
     }, onProgress);
 
-    final unread = <UnreadRow>[];
+    final leftOut = <LeftOutRow>[];
     // What the row has in [columns], or null if any of that can't be opened.
     Map<String, String>? texts(
       String kind,
@@ -64,8 +64,8 @@ final class OldPrivatium {
         final stored = '${row[column] ?? ''}';
         final text = opened.containsKey(stored) ? opened[stored] : stored;
         if (text == null) {
-          unread.add(
-            UnreadRow(
+          leftOut.add(
+            LeftOutRow(
               '$kind ${row['id']}',
               "Its $name doesn't open with this encryption key.",
             ),
@@ -106,8 +106,8 @@ final class OldPrivatium {
         'mood': 'mood',
       });
       if (entry == null) continue;
-      void leaveOut(String problem) =>
-          unread.add(UnreadRow('Entry ${row['id']}', problem));
+      void leaveOut(String reason) =>
+          leftOut.add(LeftOutRow('Entry ${row['id']}', reason));
 
       final day = _dayIn(row['date']);
       if (day == null) {
@@ -153,7 +153,7 @@ final class OldPrivatium {
       source: EntrySource.privatium,
       entries: entries,
       folderColors: folderColors,
-      unread: unread,
+      leftOut: leftOut,
     );
   }
 

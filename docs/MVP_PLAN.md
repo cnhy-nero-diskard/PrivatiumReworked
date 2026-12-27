@@ -199,7 +199,7 @@ Folders and tags are matched by lowercase name and created when missing. The imp
 
 ### Diaro backup
 
-The user’s own Diaro file is a backup, so the app reads those too (decided on Dec 27, 2026). It is a ZIP file with DiaroBackup.xml in it, next to the photos. Every entry has an id of its own there, which goes into source\_ref. A CSV file has none, so its rows are known by what they say.
+The user’s own Diaro file is a backup, so the app reads those too (decided on Dec 27, 2026). It is a ZIP file with DiaroBackup.xml in it, next to the photos. Every entry has an id of its own there, which goes into source\_ref. A CSV file has none, so its rows are known by what they say. An entry that Diaro has marked as archived may have been deleted there, so it is left out and listed.
 
 ### Old Privatium data
 
