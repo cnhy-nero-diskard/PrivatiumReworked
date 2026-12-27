@@ -117,8 +117,9 @@ class _DayOfMonth extends StatelessWidget {
     label: dayText(context, day),
     excludeSemantics: true,
     child: SizedBox(
-      // As wide as the widest, so that all titles start at the same place.
-      width: MediaQuery.textScalerOf(context).scale(32),
+      // As wide as the widest, so that all titles start at the same place. That
+      // is a weekday: Android enlarges small text more than large text.
+      width: MediaQuery.textScalerOf(context).scale(11) * 3,
       child: Column(
         children: [
           Text('${day.day}', style: Theme.of(context).textTheme.titleLarge),
