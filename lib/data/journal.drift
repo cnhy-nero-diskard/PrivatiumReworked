@@ -73,6 +73,18 @@ CREATE INDEX entry_tags_by_tag ON entry_tags (tag_id);
 
 CREATE INDEX entries_by_folder ON entries (folder_id) WHERE deleted_hlc IS NULL;
 
+-- In the order of the list, with all that it is filtered by. Finding out what to
+-- show then takes none of the entries themselves, most of which is text.
+CREATE INDEX entries_by_day ON entries (
+  entry_date,
+  entry_time,
+  created_at,
+  id,
+  kind,
+  mood,
+  folder_id
+) WHERE deleted_hlc IS NULL;
+
 -- DISTINCT and not INSERT OR IGNORE, whose OR IGNORE is lost when the entry is
 -- written with ON CONFLICT DO UPDATE.
 CREATE TRIGGER entry_tags_insert AFTER INSERT ON entries BEGIN
@@ -96,6 +108,9 @@ END;
 -- The search index. It reads the texts from entries and keeps no copy of them,
 -- so to take words out again it has to be told the old text.
 --
+-- Search looks for words that start with what was typed. One or two letters
+-- start a great many, so the index also has every word by those.
+--
 -- Nothing else may have a name that starts with entries_fts_. Drift takes that
 -- for one of the index's own tables, and leaves it out of the migrations.
 CREATE VIRTUAL TABLE entries_fts USING fts5 (
@@ -103,7 +118,8 @@ CREATE VIRTUAL TABLE entries_fts USING fts5 (
   body_text,
   content = 'entries',
   content_rowid = 'local_id',
-  tokenize = 'unicode61 remove_diacritics 2'
+  tokenize = 'unicode61 remove_diacritics 2',
+  prefix = '1 2'
 );
 
 CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN
@@ -143,15 +159,82 @@ CREATE TABLE outbox (
 
 CREATE INDEX outbox_by_record ON outbox (record_type, record_id);
 
--- Newest first. Within a day, entries without a time come after the others.
-entryList AS EntryListItem:
+-- The newest entries that get through every filter, up to a limit. Within a day,
+-- entries without a time come after the others.
+--
+-- A filter that is null lets everything through, and so does one that is a list
+-- with nothing in it. One of the moods is enough, but it takes all of the tags.
+--
+-- The filters are written so that none can be looked up in an index of its own.
+-- SQLite would do that for a folder, and then have to read every entry in it to
+-- put them in order. This way it only goes through entries_by_day.
+entryList(
+  :kind AS TEXT OR NULL,
+  :folder_id AS TEXT OR NULL,
+  :first_day AS TEXT OR NULL,
+  :last_day AS TEXT OR NULL,
+  :words AS TEXT OR NULL
+) AS EntryListItem:
+WITH
+matching AS MATERIALIZED (
+  SELECT
+    entry.local_id,
+    entry.entry_date,
+    entry.entry_time,
+    entry.created_at,
+    entry.id
+  FROM entries AS entry
+  WHERE entry.deleted_hlc IS NULL
+    AND (:kind IS NULL OR entry.kind = :kind)
+    AND (:folder_id IS NULL OR entry.folder_id = :folder_id)
+    AND (:first_day IS NULL OR entry.entry_date >= :first_day)
+    AND (:last_day IS NULL OR entry.entry_date <= :last_day)
+    AND (:mood_count = 0 OR entry.mood IN :moods)
+    AND (
+      :tag_count = 0
+      OR entry.id IN (
+        SELECT link.entry_id FROM entry_tags AS link
+        WHERE link.tag_id IN :tag_ids
+        GROUP BY link.entry_id
+        HAVING count(*) = :tag_count
+      )
+    )
+    AND (
+      :words IS NULL
+      OR entry.local_id IN (
+        SELECT rowid FROM entries_fts WHERE entries_fts MATCH :words
+      )
+    )
+),
+months AS MATERIALIZED (
+  SELECT substr(entry_date, 1, 7) AS month, count(*) AS size
+  FROM matching
+  GROUP BY month
+),
+shown AS MATERIALIZED (
+  SELECT local_id FROM matching
+  ORDER BY entry_date DESC, entry_time DESC, created_at DESC, id DESC
+  LIMIT :limit
+),
+-- The part of the title and of the text where the words are, which are between
+-- the characters 2 and 3. Without any words, this looks for "", which is nowhere.
+marks AS MATERIALIZED (
+  SELECT
+    rowid AS local_id,
+    snippet(entries_fts, 0, char(2), char(3), '…', 24) AS title,
+    -- A word can be of any length.
+    substr(snippet(entries_fts, 1, char(2), char(3), '…', 24), 1, 300) AS excerpt
+  FROM entries_fts
+  WHERE entries_fts MATCH coalesce(:words, '""')
+    AND +rowid IN (SELECT local_id FROM shown)
+)
 SELECT
   entry.id,
   entry.kind,
   entry.entry_date,
   entry.entry_time,
-  entry.title,
-  substr(entry.body_text, 1, 200) AS excerpt,
+  coalesce(marks.title, entry.title) AS title,
+  coalesce(marks.excerpt, substr(entry.body_text, 1, 200)) AS excerpt,
   entry.mood,
   folder.name AS folder_name,
   folder.color AS folder_color,
@@ -164,11 +247,16 @@ SELECT
       ORDER BY tag.name_key
     )
   ) MAPPED BY `const TextListColumn()` AS tag_names,
-  entry.source
-FROM entries AS entry
+  entry.source,
+  -- How many get through in the same month, and in all.
+  months.size AS month_size,
+  (SELECT count(*) FROM matching) AS total
+FROM shown
+JOIN entries AS entry ON entry.local_id = shown.local_id
+JOIN months ON months.month = substr(entry.entry_date, 1, 7)
+LEFT JOIN marks ON marks.local_id = entry.local_id
 LEFT JOIN folders AS folder
   ON folder.id = entry.folder_id AND folder.deleted_hlc IS NULL
-WHERE entry.deleted_hlc IS NULL
 ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC,
   entry.id DESC;
 

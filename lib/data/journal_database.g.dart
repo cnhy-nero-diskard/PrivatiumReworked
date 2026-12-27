@@ -2169,7 +2169,7 @@ class EntriesFts extends Table
   bool get dontWriteConstraints => true;
   @override
   String get moduleAndArgs =>
-      'fts5(title, body_text, content = \'entries\', content_rowid = \'local_id\', tokenize = \'unicode61 remove_diacritics 2\')';
+      'fts5(title, body_text, content = \'entries\', content_rowid = \'local_id\', tokenize = \'unicode61 remove_diacritics 2\', prefix = \'1 2\')';
 }
 
 class EntriesFt extends DataClass implements Insertable<EntriesFt> {
@@ -3110,6 +3110,10 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     'entries_by_folder',
     'CREATE INDEX entries_by_folder ON entries (folder_id) WHERE deleted_hlc IS NULL',
   );
+  late final Index entriesByDay = Index(
+    'entries_by_day',
+    'CREATE INDEX entries_by_day ON entries (entry_date, entry_time, created_at, id, kind, mood, folder_id) WHERE deleted_hlc IS NULL',
+  );
   late final Trigger entryTagsInsert = Trigger(
     'CREATE TRIGGER entry_tags_insert AFTER INSERT ON entries BEGIN INSERT INTO entry_tags (entry_id, tag_id) SELECT DISTINCT new.id, value FROM json_each(new.tag_ids) WHERE new.deleted_hlc IS NULL; END',
     'entry_tags_insert',
@@ -3142,11 +3146,44 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     'CREATE INDEX outbox_by_record ON outbox (record_type, record_id)',
   );
   late final $MetaTable meta = $MetaTable(this);
-  Selectable<EntryListItem> entryList() {
+  Selectable<EntryListItem> entryList(
+    String? kind,
+    String? folderId,
+    String? firstDay,
+    String? lastDay,
+    int moodCount,
+    List<Mood?> moods,
+    int tagCount,
+    List<String> tagIds,
+    String? words,
+    int limit,
+  ) {
+    var $arrayStartIndex = 9;
+    final expandedmoods = $expandVar($arrayStartIndex, moods.length);
+    $arrayStartIndex += moods.length;
+    final expandedtagIds = $expandVar($arrayStartIndex, tagIds.length);
+    $arrayStartIndex += tagIds.length;
     return customSelect(
-      'SELECT entry.id, entry.kind, entry.entry_date, entry.entry_time, entry.title, substr(entry.body_text, 1, 200) AS excerpt, entry.mood, folder.name AS folder_name, folder.color AS folder_color, (SELECT json_group_array(name) FROM (SELECT tag.name AS name FROM entry_tags AS link JOIN tags AS tag ON tag.id = link.tag_id AND tag.deleted_hlc IS NULL WHERE link.entry_id = entry.id ORDER BY tag.name_key)) AS tag_names, entry.source FROM entries AS entry LEFT JOIN folders AS folder ON folder.id = entry.folder_id AND folder.deleted_hlc IS NULL WHERE entry.deleted_hlc IS NULL ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC, entry.id DESC',
-      variables: [],
-      readsFrom: {this.entries, this.folders, this.tags, this.entryTags},
+      'WITH matching AS MATERIALIZED (SELECT entry.local_id, entry.entry_date, entry.entry_time, entry.created_at, entry.id FROM entries AS entry WHERE entry.deleted_hlc IS NULL AND (?1 IS NULL OR entry.kind = ?1) AND (?2 IS NULL OR entry.folder_id = ?2) AND (?3 IS NULL OR entry.entry_date >= ?3) AND (?4 IS NULL OR entry.entry_date <= ?4) AND (?5 = 0 OR entry.mood IN ($expandedmoods)) AND (?6 = 0 OR entry.id IN (SELECT link.entry_id FROM entry_tags AS link WHERE link.tag_id IN ($expandedtagIds) GROUP BY link.entry_id HAVING count(*) = ?6)) AND (?7 IS NULL OR entry.local_id IN (SELECT "rowid" FROM entries_fts WHERE entries_fts MATCH ?7))), months AS MATERIALIZED (SELECT substr(entry_date, 1, 7) AS month, count(*) AS size FROM matching GROUP BY month), shown AS MATERIALIZED (SELECT local_id FROM matching ORDER BY entry_date DESC, entry_time DESC, created_at DESC, id DESC LIMIT ?8), marks AS MATERIALIZED (SELECT "rowid" AS local_id, snippet(entries_fts, 0, char(2), char(3), \'…\', 24) AS title, substr(snippet(entries_fts, 1, char(2), char(3), \'…\', 24), 1, 300) AS excerpt FROM entries_fts WHERE entries_fts MATCH coalesce(?7, \'""\') AND +"rowid" IN (SELECT local_id FROM shown)) SELECT entry.id, entry.kind, entry.entry_date, entry.entry_time, coalesce(marks.title, entry.title) AS title, coalesce(marks.excerpt, substr(entry.body_text, 1, 200)) AS excerpt, entry.mood, folder.name AS folder_name, folder.color AS folder_color, (SELECT json_group_array(name) FROM (SELECT tag.name AS name FROM entry_tags AS link JOIN tags AS tag ON tag.id = link.tag_id AND tag.deleted_hlc IS NULL WHERE link.entry_id = entry.id ORDER BY tag.name_key)) AS tag_names, entry.source, months.size AS month_size, (SELECT count(*) FROM matching) AS total FROM shown JOIN entries AS entry ON entry.local_id = shown.local_id JOIN months ON months.month = substr(entry.entry_date, 1, 7) LEFT JOIN marks ON marks.local_id = entry.local_id LEFT JOIN folders AS folder ON folder.id = entry.folder_id AND folder.deleted_hlc IS NULL ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC, entry.id DESC',
+      variables: [
+        Variable<String>(kind),
+        Variable<String>(folderId),
+        Variable<String>(firstDay),
+        Variable<String>(lastDay),
+        Variable<int>(moodCount),
+        Variable<int>(tagCount),
+        Variable<String>(words),
+        Variable<int>(limit),
+        for (var $ in moods) Variable<int>(Entries.$convertermoodn.toSql($)),
+        for (var $ in tagIds) Variable<String>($),
+      ],
+      readsFrom: {
+        this.entries,
+        this.entryTags,
+        this.entriesFts,
+        this.folders,
+        this.tags,
+      },
     ).map(
       (QueryRow row) => EntryListItem(
         id: row.read<String>('id'),
@@ -3171,6 +3208,8 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
         ),
         tagNames: const TextListColumn().fromSql(row.read<String>('tag_names')),
         source: Entries.$convertersource.fromSql(row.read<String>('source')),
+        monthSize: row.read<int>('month_size'),
+        total: row.read<int>('total'),
       ),
     );
   }
@@ -3213,6 +3252,7 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     entryTags,
     entryTagsByTag,
     entriesByFolder,
+    entriesByDay,
     entryTagsInsert,
     entryTagsUpdate,
     entryTagsDelete,
@@ -4973,6 +5013,8 @@ class EntryListItem {
   final int? folderColor;
   final List<String> tagNames;
   final EntrySource source;
+  final int monthSize;
+  final int total;
   EntryListItem({
     required this.id,
     required this.kind,
@@ -4985,6 +5027,8 @@ class EntryListItem {
     this.folderColor,
     required this.tagNames,
     required this.source,
+    required this.monthSize,
+    required this.total,
   });
 }
 

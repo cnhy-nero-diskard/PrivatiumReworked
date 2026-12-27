@@ -61,7 +61,7 @@ class JournalDatabase extends _$JournalDatabase {
   static const deviceIdRow = 'device_id';
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -82,6 +82,16 @@ class JournalDatabase extends _$JournalDatabase {
       // All that version 2 has. M1's journals only had meta, which stays.
       await migrator.createAll();
       await _addDeviceId();
+    },
+    from2To3: (migrator, schema) async {
+      await migrator.createIndex(schema.entriesByDay);
+      // The search index keeps the start of every word now. What it keeps can't
+      // be changed, so it is made again, out of the entries.
+      await migrator.drop(schema.entriesFts);
+      await migrator.createTable(schema.entriesFts);
+      await customStatement(
+        "INSERT INTO entries_fts (entries_fts) VALUES ('rebuild')",
+      );
     },
   );
 

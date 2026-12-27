@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
+import '../data/entry_filter.dart';
 import '../data/journal.dart';
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
@@ -25,7 +26,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final _journal = Journal(widget.vault.database);
-  late final _entries = _journal.watchEntries();
+  late final _entries = _journal.watchEntries(
+    const EntryFilter(),
+    limit: 1000000,
+  );
 
   Vault get _vault => widget.vault;
 
