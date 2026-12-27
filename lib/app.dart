@@ -11,6 +11,7 @@ import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'vault/vault.dart';
+import 'widgets/lock_cover.dart';
 import 'widgets/page_keys.dart';
 import 'widgets/quit_guard.dart';
 
@@ -39,6 +40,12 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
   /// Done once the journal that was open last has closed.
   Future<void>? _closed;
 
+  /// Whether nothing can be seen any more, as the keys to lock were pressed.
+  bool _isCovered = false;
+
+  /// Why it isn't locked yet: something couldn't be saved.
+  String? _problem;
+
   @override
   void initState() {
     super.initState();
@@ -64,6 +71,8 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
   void _onVaultChange() {
     if (widget.vault.status == VaultStatus.unlocked) {
       _closed = widget.vault.database.closed;
+    } else if (_isCovered) {
+      _uncover();
     }
   }
 
@@ -82,16 +91,25 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
     await widget.end();
   }
 
-  /// For the keys that lock. There is nothing to read any more from the moment
-  /// they are pressed. But an open page can say no, if it couldn't save what was
-  /// written there.
+  /// For the keys that lock. Nothing can be read any more from the moment they
+  /// are pressed, but what is open is saved first.
   Future<void> _lock() async {
     // Setup has something else to lose.
-    if (widget.vault.status != VaultStatus.unlocked) return;
-    if (await QuitGuard.askAll(hide: true)) {
-      await widget.vault.lock(byHand: true);
-    }
+    if (_isCovered || widget.vault.status != VaultStatus.unlocked) return;
+    setState(() => _isCovered = true);
+    final problem = await QuitGuard.saveAll();
+    // It may have locked by itself in the meantime.
+    if (!mounted || !_isCovered) return;
+    if (problem == null) return _lockNow();
+    setState(() => _problem = problem);
   }
+
+  Future<void> _lockNow() => widget.vault.lock(byHand: true);
+
+  void _uncover() => setState(() {
+    _isCovered = false;
+    _problem = null;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +129,20 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
         // get their colors and words from this. It is around every page, as
         // the menus of the editor open above the page that it is on.
         // ignore: deprecated_member_use
-        builder: (_, page) => MaterialUiCompatibilityBridge(child: page!),
+        builder: (_, page) => MaterialUiCompatibilityBridge(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(offstage: _isCovered, child: page),
+              if (_isCovered)
+                LockCover(
+                  problem: _problem,
+                  onStay: _uncover,
+                  onLock: _lockNow,
+                ),
+            ],
+          ),
+        ),
         home: switch (vault.status) {
           VaultStatus.empty => SetupScreen(vault: vault),
           VaultStatus.locked => UnlockScreen(vault: vault),

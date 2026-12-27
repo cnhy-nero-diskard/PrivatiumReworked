@@ -292,14 +292,20 @@ class _EntryEditorState extends State<_EntryEditor>
     }
   }
 
-  /// Saves everything. If that fails, asks whether to give up on it. Returns
-  /// whether the page can go.
-  Future<bool> _finish() async {
+  @override
+  Future<String?> saveNow() async {
     // Again if more was typed while it was being saved.
     do {
       await _save();
     } while (mounted && _unsaved && problem == null);
-    if (!mounted || !_unsaved) return true;
+    return mounted && _unsaved ? problem : null;
+  }
+
+  /// Saves everything. If that fails, asks whether to give up on it. Returns
+  /// whether the page can go.
+  Future<bool> _finish() async {
+    final problem = await saveNow();
+    if (problem == null || !mounted) return true;
     if (_asking) return false;
     _asking = true;
     final sure = await confirm(
