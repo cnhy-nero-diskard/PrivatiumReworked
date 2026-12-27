@@ -4,10 +4,13 @@ import 'package:drift/drift.dart';
 
 import '../sync/hlc.dart';
 import 'columns.dart';
+import 'day.dart';
 import 'entry.dart';
 import 'entry_filter.dart';
 import 'ids.dart';
+import 'imported.dart';
 import 'journal_database.dart';
+import 'known_entries.dart';
 import 'records.dart';
 
 /// The entries, folders and tags of an open journal.
@@ -178,23 +181,38 @@ class Journal {
       _database.change(() async {
         final folders = await _liveFolders();
         _checkName(name, taken: folders.map((folder) => folder.name));
-        final row = await _database
-            .into(_database.folders)
-            .insertReturning(
-              FoldersCompanion.insert(
-                id: newRecordId(now: _now()),
-                name: name.trim(),
-                color: color,
-                sortOrder: folders.fold(0, (last, folder) {
-                  return folder.sortOrder >= last ? folder.sortOrder + 1 : last;
-                }),
-                createdAt: _now(),
-                updatedHlc: await _stamp(),
-              ),
-            );
-        await _queueFolder(row);
-        return row.id;
+        final made = await _addFolder(
+          name,
+          newId: newRecordId(now: _now()),
+          color: color,
+          after: folders,
+        );
+        return made.id;
       });
+
+  Future<FolderRow> _addFolder(
+    String name, {
+    required String newId,
+    required int color,
+    required List<FolderRow> after,
+  }) async {
+    final row = await _database
+        .into(_database.folders)
+        .insertReturning(
+          FoldersCompanion.insert(
+            id: newId,
+            name: name.trim(),
+            color: color,
+            sortOrder: after.fold(0, (last, folder) {
+              return folder.sortOrder >= last ? folder.sortOrder + 1 : last;
+            }),
+            createdAt: _now(),
+            updatedHlc: await _stamp(),
+          ),
+        );
+    await _queueFolder(row);
+    return row;
+  }
 
   /// Throws [NameTaken] if another folder has that name.
   Future<void> changeFolder(
@@ -247,6 +265,11 @@ class Journal {
       (_database.select(_database.folders)
             ..where((row) => row.id.equals(id) & row.deletedHlc.isNull()))
           .getSingleOrNull();
+
+  /// Also if it is a tombstone.
+  Future<FolderRow?> _folderRow(String id) => (_database.select(
+    _database.folders,
+  )..where((row) => row.id.equals(id))).getSingleOrNull();
 
   Future<void> _writeFolder(String id, FoldersCompanion changed) async {
     final rows = await (_database.update(
@@ -359,6 +382,152 @@ class Journal {
   Future<void> _queueTag(TagRow row) =>
       _queue(RecordType.tag, row.id, tagRecord(row));
 
+  // Imports
+
+  /// The entries of [imported] that the journal doesn't have yet.
+  Future<List<ImportedEntry>> newIn(ImportedJournal imported) =>
+      explained(_database.transaction(() => _newIn(imported)));
+
+  /// Adds the entries of [imported] that the journal doesn't have yet, with the
+  /// folders and tags that they need, and returns how many entries that were.
+  /// If it fails, nothing is added.
+  ///
+  /// A new folder that had no color gets the next one of [colors].
+  Future<int> addImported(
+    ImportedJournal imported, {
+    required List<int> colors,
+  }) => _database.change(() async {
+    final entries = await _newIn(imported);
+    if (entries.isEmpty) return 0;
+    final folderIds = await _importedFolders(
+      {for (final entry in entries) ?entry.folder},
+      known: imported.folderColors,
+      colors: colors,
+    );
+    final tagIds = {
+      for (final name in {for (final entry in entries) ...entry.tags})
+        name: await _tagNamed(
+          name,
+          newId: await _importedNameId(RecordType.tag, name),
+        ),
+    };
+    final stamps = await _stamps(entries.length);
+    final rows = [
+      for (final (at, entry) in entries.indexed)
+        EntryRow(
+          localId: 0, // The table gives it one.
+          id: importedRecordId('${imported.source.id} ${entry.ref}'),
+          kind: entry.kind,
+          entryDate: entry.day,
+          entryTime: entry.time,
+          title: entry.title,
+          bodyDelta: EntryBody.plain(entry.text).delta,
+          bodyText: entry.text,
+          mood: entry.mood,
+          folderId: folderIds[entry.folder],
+          tagIds: [
+            ...{for (final name in entry.tags) tagIds[name]!},
+          ],
+          createdAt: entry.createdAt ?? _now(),
+          updatedHlc: stamps[at],
+          source: imported.source,
+          sourceRef: entry.ref,
+          extras: jsonEncode(entry.extras),
+        ),
+    ];
+    // A few at a time, as all of them are copied to the database's isolate.
+    for (var done = 0; done < rows.length; done += 200) {
+      final some = rows.skip(done).take(200);
+      await _database.batch(
+        (batch) => batch
+          ..insertAll(_database.entries, [
+            for (final row in some)
+              row.toCompanion(false).copyWith(localId: const Value.absent()),
+          ])
+          ..insertAll(_database.outbox, [
+            for (final row in some)
+              _outboxRow(RecordType.entry, row.id, entryRecord(row)),
+          ]),
+      );
+    }
+    return rows.length;
+  });
+
+  Future<List<ImportedEntry>> _newIn(ImportedJournal imported) async {
+    final entries = _database.entries;
+    final rows =
+        await (_database.selectOnly(entries)..addColumns([
+              entries.entryDate,
+              entries.entryTime,
+              entries.title,
+              entries.bodyText,
+              entries.createdAt,
+              entries.deletedHlc,
+              entries.source,
+              entries.sourceRef,
+            ]))
+            .get();
+    final known = KnownEntries(imported.source);
+    for (final row in rows) {
+      final source = row.readWithConverter(entries.source)!;
+      final ref = row.read(entries.sourceRef);
+      if (source == imported.source && ref != null) known.addRef(ref);
+      if (row.read(entries.deletedHlc) != null) continue;
+      known.addWords(
+        source: source,
+        day: row.readWithConverter(entries.entryDate)!,
+        time: row.readWithConverter<ClockTime?, String>(entries.entryTime),
+        title: row.read(entries.title)!,
+        text: row.read(entries.bodyText)!,
+        createdAt: row.readWithConverter(entries.createdAt)!,
+      );
+    }
+    return [
+      for (final entry in imported.entries)
+        if (known.isNew(entry)) entry,
+    ];
+  }
+
+  /// The ids of the folders called [names], by name. Makes those that aren't
+  /// there yet, in the color from [known] or else in the next one of [colors].
+  Future<Map<String, String>> _importedFolders(
+    Set<String> names, {
+    required Map<String, int> known,
+    required List<int> colors,
+  }) async {
+    final folders = await _liveFolders();
+    final ids = <String, String>{};
+    for (final name in names) {
+      var folder = folders
+          .where((folder) => _nameKey(folder.name) == _nameKey(name))
+          .firstOrNull;
+      if (folder == null) {
+        folder = await _addFolder(
+          name,
+          newId: await _importedNameId(RecordType.folder, name),
+          color: known[name] ?? colors[folders.length % colors.length],
+          after: folders,
+        );
+        folders.add(folder);
+      }
+      ids[name] = folder.id;
+    }
+    return ids;
+  }
+
+  /// The id for a new folder or tag that another device may import as well.
+  ///
+  /// One that was deleted keeps its id, as there can be entries that still point
+  /// to it and would then be in the new one.
+  Future<String> _importedNameId(String type, String name) async {
+    final id = importedRecordId('$type ${_nameKey(name)}');
+    final used = switch (type) {
+      RecordType.folder => await _folderRow(id),
+      _ => await _tagRow(id),
+    };
+    return used == null ? id : newRecordId(now: _now());
+  }
+
   // For every kind of record
 
   void _checkName(String name, {required Iterable<String> taken}) {
@@ -367,15 +536,19 @@ class Journal {
   }
 
   /// The stamp for a change that is made now.
-  Future<String> _stamp() async {
+  Future<String> _stamp() async => (await _stamps(1)).single;
+
+  /// One for each of [count] changes that are made now.
+  Future<List<String>> _stamps(int count) async {
     final last = await _database.readMeta(_lastStampRow);
-    final stamp = Hlc.next(
-      last: last == null ? null : Hlc.parse(last),
-      now: _now(),
-      deviceId: (await _database.readMeta(JournalDatabase.deviceIdRow))!,
-    );
+    final deviceId = (await _database.readMeta(JournalDatabase.deviceIdRow))!;
+    var stamp = last == null ? null : Hlc.parse(last);
+    final stamps = [
+      for (var made = 0; made < count; made++)
+        '${stamp = Hlc.next(last: stamp, now: _now(), deviceId: deviceId)}',
+    ];
     await _database.writeMeta(_lastStampRow, '$stamp');
-    return '$stamp';
+    return stamps;
   }
 
   /// Puts a changed record in the outbox.
@@ -392,17 +565,19 @@ class Journal {
           (row) => row.recordType.equals(type) & row.recordId.equals(id),
         ))
         .go();
-    await _database
-        .into(_database.outbox)
-        .insert(
-          OutboxCompanion.insert(
-            recordType: type,
-            recordId: id,
-            payload: jsonEncode(record),
-            writtenAt: _now(),
-          ),
-        );
+    await _database.into(_database.outbox).insert(_outboxRow(type, id, record));
   }
+
+  OutboxCompanion _outboxRow(
+    String type,
+    String id,
+    Map<String, Object?> record,
+  ) => OutboxCompanion.insert(
+    recordType: type,
+    recordId: id,
+    payload: jsonEncode(record),
+    writtenAt: _now(),
+  );
 }
 
 /// What makes two names the same, however they are typed.

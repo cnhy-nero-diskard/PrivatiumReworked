@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'columns.dart';
@@ -88,6 +90,12 @@ final class EntryContent {
 @immutable
 final class EntryBody {
   const EntryBody({required this.delta, required this.text});
+
+  /// [text] as it is, without any formatting. Quill ends it with a line break.
+  EntryBody.plain(this.text)
+    : delta = jsonEncode([
+        {'insert': '$text\n'},
+      ]);
 
   /// Quill writes no text as one empty line.
   static const empty = EntryBody(delta: r'[{"insert":"\n"}]', text: '');
