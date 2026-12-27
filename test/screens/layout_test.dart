@@ -394,23 +394,81 @@ void main() {
       expect(find.byType(EntryTile), findsNWidgets(4));
     }, variant: _computers);
 
-    testWidgets('and ask first if something cannot be saved', (tester) async {
+    testWidgets('and hide at once what is open, while it is saved', (
+      tester,
+    ) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      await tester.choose(find.byTooltip('Change the date'));
+      final (:holding, :release) = test.holdStorage();
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      expect(_page, findsNothing);
+      expect(find.byType(DatePickerDialog), findsNothing);
+      // Nothing brings it back, whatever someone presses.
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.binding.handlePopRoute();
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(_page, findsNothing);
+
+      release();
+      await tester.finish(() => holding);
+      await tester.see(find.byType(UnlockScreen));
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.text('New title'));
+    }, variant: _computers);
+
+    testWidgets('and ask first if it cannot be saved', (tester) async {
       final test = await _openFew(tester);
       await tester.openEntry('First week');
       await tester.enterText(_words.first, 'New title');
       await fillDisk(tester, test);
       final closed = test.database.closed;
-      for (final button in ['Stay', 'Leave']) {
-        await tester.command(LogicalKeyboardKey.keyL);
-        await tester.see(find.text('Leave without saving?'));
-        await tester.pumpAndSettle();
-        expect(test.vault.status, VaultStatus.unlocked);
-        expect(find.text('New title'), findsOneWidget);
-        await tester.choose(find.text(button));
-      }
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      expect(_page, findsNothing, reason: 'the question is all there is');
+      await tester.choose(find.text('Stay'));
+      expect(test.vault.status, VaultStatus.unlocked);
+      // To go on typing where it stopped.
+      final title = tester.widget<EditableText>(find.text('New title'));
+      expect(title.focusNode.hasPrimaryFocus, isTrue);
+
+      // Also if that was being asked already, for someone who went back.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      expect(_page, findsNothing);
+      await tester.choose(find.text('Leave'));
       await tester.see(find.byType(UnlockScreen));
       expect(test.vault.status, VaultStatus.locked);
       await tester.finish(() => closed);
+    }, variant: _computers);
+
+    testWidgets('and still do after a question that nobody answered', (
+      tester,
+    ) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      await fillDisk(tester, test);
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.text('Leave without saving?'));
+      // As it does by itself after a while in the background.
+      await tester.finish(test.vault.lock);
+      await tester.see(find.byType(UnlockScreen));
+
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.text('First week'));
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.byType(UnlockScreen));
+      expect(test.vault.status, VaultStatus.locked);
     }, variant: _computers);
 
     testWidgets('and do nothing before there is a journal', (tester) async {

@@ -82,12 +82,15 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
     await widget.end();
   }
 
-  /// For the keys that lock. An open page can say no, if it couldn't save what
-  /// was written there.
+  /// For the keys that lock. There is nothing to read any more from the moment
+  /// they are pressed. But an open page can say no, if it couldn't save what was
+  /// written there.
   Future<void> _lock() async {
     // Setup has something else to lose.
     if (widget.vault.status != VaultStatus.unlocked) return;
-    if (await QuitGuard.askAll()) await widget.vault.lock(byHand: true);
+    if (await QuitGuard.askAll(hide: true)) {
+      await widget.vault.lock(byHand: true);
+    }
   }
 
   @override
