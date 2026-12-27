@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/entry_filter.dart';
 import 'package:privatium/data/ids.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
@@ -244,18 +245,27 @@ void main() {
               () async => expect(await journal.readEntry(id), content),
             );
           }
+          Future<List<String>> excerpts(EntryFilter filter) async => [
+            for (final entry
+                in await journal.watchEntries(filter, limit: 9).first)
+              entry.excerpt,
+          ];
           await read(
             () async => expect(
-              [
-                for (final entry in await journal.watchEntries().first)
-                  entry.excerpt,
-              ],
+              await excerpts(const EntryFilter()),
               unorderedEquals([
                 for (final content in entries.values)
                   content.body.text.substring(0, 200),
               ]),
             ),
           );
+          for (final word in ['Green', 'Black']) {
+            await read(
+              () async => expect(await excerpts(EntryFilter(words: word)), [
+                '${List.filled(24, '\x02$word\x03').join(' ')}…',
+              ]),
+            );
+          }
         }
         await next.lock();
       }

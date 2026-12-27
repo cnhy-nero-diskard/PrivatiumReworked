@@ -7,6 +7,8 @@ class MainFlutterWindow: NSWindow {
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
+    // Anything smaller has no room for the search and the buttons next to it.
+    self.contentMinSize = NSSize(width: 360, height: 400)
 
     // Keeps the window out of screenshots and screen sharing, where macOS allows it.
     self.sharingType = .none

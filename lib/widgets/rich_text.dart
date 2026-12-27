@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/entry.dart';
 import '../data/journal_database.dart';
+import 'page_keys.dart';
 
 /// The text of an entry while it is being edited.
 class RichTextController extends QuillController {
@@ -110,23 +111,38 @@ class RichTextEditor extends StatelessWidget {
   final ScrollController scrollController;
 
   @override
-  Widget build(BuildContext context) => QuillEditor(
-    controller: controller,
-    focusNode: focusNode,
-    scrollController: scrollController,
-    config: QuillEditorConfig(
-      scrollable: false,
-      minHeight: 160,
-      placeholder: 'Write something',
-      customStyles: _styles(context),
-      customShortcuts: _withoutDialogs,
-      // Quill would open a link, on Android even inside the app. That only ever
-      // talks to Google Drive. The first is for a click with Cmd or Ctrl held
-      // down, the second for a long press.
-      onLaunchUrl: (link) => _showLink(context, link),
-      linkActionPickerDelegate: (context, link, _) =>
-          _askAboutLink(context, link, canRemove: true),
-      unknownEmbedBuilder: const _NotText(),
+  Widget build(BuildContext context) => EscapeToPage(
+    child: QuillEditor(
+      controller: controller,
+      focusNode: focusNode,
+      scrollController: scrollController,
+      config: QuillEditorConfig(
+        scrollable: false,
+        minHeight: 160,
+        placeholder: 'Write something',
+        customStyles: _styles(context),
+        customShortcuts: {
+          ..._withoutDialogs,
+          // Quill keeps Escape to itself, but it is for the page. On a Mac it
+          // first goes to the system, as from any text field: there it may only
+          // be meant for an accent or a word that isn't finished. If this were
+          // equal to Quill's own shortcut, that would replace it.
+          const SingleActivator(
+            LogicalKeyboardKey.escape,
+            includeRepeats: false,
+          ): defaultTargetPlatform == TargetPlatform.macOS
+              ? const DoNothingAndStopPropagationTextIntent()
+              : const DismissIntent(),
+        },
+        customActions: {DismissIntent: _DismissMenu()},
+        // Quill would open a link, on Android even inside the app. That only
+        // ever talks to Google Drive. The first is for a click with Cmd or Ctrl
+        // held down, the second for a long press.
+        onLaunchUrl: (link) => _showLink(context, link),
+        linkActionPickerDelegate: (context, link, _) =>
+            _askAboutLink(context, link, canRemove: true),
+        unknownEmbedBuilder: const _NotText(),
+      ),
     ),
   );
 }
@@ -146,6 +162,20 @@ final _withoutDialogs = {
         const DoNothingIntent(),
 };
 final _isMac = defaultTargetPlatform == TargetPlatform.macOS;
+
+/// Closes the menu to copy and paste with. If it isn't open, this is for what is
+/// around the editor.
+class _DismissMenu extends ContextAction<DismissIntent> {
+  @override
+  Object? invoke(DismissIntent intent, [BuildContext? context]) {
+    final editor = context!.findAncestorStateOfType<EditorState>()!;
+    if (editor.selectionOverlay?.toolbar == null) {
+      return Actions.invoke(editor.context, intent);
+    }
+    editor.hideToolbar();
+    return null;
+  }
+}
 
 /// Text that is made for reading, with headings a step up from it. Quill's own
 /// styles have huge headings, and colors that can't be read on a dark page.

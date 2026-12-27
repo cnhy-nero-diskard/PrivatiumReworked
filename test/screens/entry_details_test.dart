@@ -53,7 +53,7 @@ void main() {
     expect(find.text('Saved'), findsOneWidget);
 
     await tester.goBack();
-    await tester.see(find.text('Mon, Jun 15, 2026'));
+    await tester.see(find.bySemanticsLabel(RegExp('^Mon, Jun 15, 2026\n')));
     expect((await test.row(tester)).createdAt, before.createdAt);
   });
 

@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../sync/hlc.dart';
 import 'columns.dart';
 import 'entry.dart';
+import 'entry_filter.dart';
 import 'ids.dart';
 import 'journal_database.dart';
 import 'records.dart';
@@ -23,11 +24,32 @@ class Journal {
   final JournalDatabase _database;
   final DateTime Function() _now;
 
+  /// Makes everything that is being watched read again, as if it had changed.
+  void readAgain() => _database.markTablesUpdated(_database.allTables);
+
   // Entries
 
-  /// Every entry and quick note, the newest first.
-  Stream<List<EntryListItem>> watchEntries() =>
-      explainedStream(_database.entryList().watch());
+  /// The newest entries and quick notes that get through [filter], up to [limit]
+  /// of them. If it has words, what they found is marked, as journal.drift says.
+  Stream<List<EntryListItem>> watchEntries(
+    EntryFilter filter, {
+    required int limit,
+  }) => explainedStream(
+    _database
+        .entryList(
+          filter.kind?.id,
+          filter.folderId,
+          filter.firstDay?.toString(),
+          filter.lastDay?.toString(),
+          filter.moods.length,
+          [...filter.moods],
+          filter.tagIds.length,
+          [...filter.tagIds],
+          filter.query,
+          limit,
+        )
+        .watch(),
+  );
 
   /// What there is to edit in an entry, or null if it isn't there any more. A
   /// folder or tag that has been deleted since is left out.

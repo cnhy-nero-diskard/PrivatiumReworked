@@ -13,6 +13,11 @@ import 'test_vault.dart';
 
 const emptyJournal = 'Your journal is open, and still empty.';
 
+/// The buttons that start something new. With a keyboard, they also name the
+/// keys for it.
+final newEntry = find.byTooltip(RegExp('^New entry'));
+final newNote = find.byTooltip(RegExp('^New quick note'));
+
 /// The body of an entry with nothing but [words] in it.
 EntryBody plainText(String words) => EntryBody(
   delta: jsonEncode([
@@ -48,6 +53,14 @@ Future<TestVault> openJournal(
   );
   return test;
 }
+
+/// From now on every change to an entry in [test] fails, as on a full disk.
+Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
+  () => test.database.customStatement(
+    'CREATE TRIGGER full BEFORE UPDATE ON entries '
+    "BEGIN SELECT RAISE(ABORT, 'full'); END",
+  ),
+);
 
 extension JournalRows on TestVault {
   Future<List<EntryRow>> rows(WidgetTester tester) =>
@@ -87,9 +100,9 @@ extension JournalTester on WidgetTester {
     await pumpAndSettle();
   }
 
-  Future<void> create() => _openPage(find.text('New entry'));
+  Future<void> create() => _openPage(newEntry);
 
-  Future<void> createNote() => _openPage(find.byTooltip('New quick note'));
+  Future<void> createNote() => _openPage(newNote);
 
   Future<void> openEntry(String title) => _openPage(find.text(title));
 
@@ -105,7 +118,7 @@ extension JournalTester on WidgetTester {
       () => find.byTooltip('Delete').evaluate().isEmpty,
       reason: 'to be back',
     );
-    expect(find.text('New entry'), findsOneWidget);
+    expect(newEntry, findsOneWidget);
   }
 
   Future<void> goBack() async {

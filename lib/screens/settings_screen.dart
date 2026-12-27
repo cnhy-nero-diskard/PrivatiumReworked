@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/page_keys.dart';
 import 'change_password_screen.dart';
 import 'new_recovery_code_screen.dart';
 import 'turn_on_biometrics_screen.dart';
@@ -10,9 +11,6 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.vault});
 
   final Vault vault;
-
-  void _open(BuildContext context, Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -46,19 +44,20 @@ class SettingsScreen extends StatelessWidget {
               BiometricSwitch(
                 vault: vault,
                 onTurnOn: () =>
-                    _open(context, TurnOnBiometricsScreen(vault: vault)),
+                    openPage(context, TurnOnBiometricsScreen(vault: vault)),
               ),
               ListTile(
                 title: const Text('Change password'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _open(context, ChangePasswordScreen(vault: vault)),
+                onTap: () =>
+                    openPage(context, ChangePasswordScreen(vault: vault)),
               ),
               ListTile(
                 title: const Text('New recovery code'),
                 subtitle: const Text('Replaces the one you wrote down'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () =>
-                    _open(context, NewRecoveryCodeScreen(vault: vault)),
+                    openPage(context, NewRecoveryCodeScreen(vault: vault)),
               ),
             ],
           ),

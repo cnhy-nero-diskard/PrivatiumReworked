@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'page_keys.dart';
+
 /// The only kind of text field in the app, next to the RichTextEditor. It asks
 /// the keyboard not to learn from what is typed, and is closed to autofill, so
 /// that no password manager or keyboard maker is offered a copy.
@@ -24,8 +26,29 @@ class PrivateTextField extends StatelessWidget {
     this.style,
     this.autofocus = false,
     this.onDone,
-  });
+  }) : search = false;
 
+  /// To search with. The keyboard suggests words, but corrects nothing: names
+  /// and the first letters of a word are fine as they are.
+  const PrivateTextField.search({
+    super.key,
+    required this.controller,
+    required this.label,
+    this.focusNode,
+    this.suffix,
+    this.autofocus = false,
+    this.onDone,
+  }) : search = true,
+       helper = null,
+       problem = null,
+       obscure = false,
+       lines = 1,
+       words = true,
+       capitals = false,
+       plain = false,
+       style = null;
+
+  final bool search;
   final TextEditingController controller;
   final String label;
   final FocusNode? focusNode;
@@ -53,49 +76,71 @@ class PrivateTextField extends StatelessWidget {
   final VoidCallback? onDone;
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    focusNode: focusNode,
-    enableIMEPersonalizedLearning: false,
-    autofillHints: null,
-    enableSuggestions: words,
-    autocorrect: words,
-    textCapitalization: words && capitals
-        ? TextCapitalization.sentences
-        : TextCapitalization.none,
-    inputFormatters: [
-      if (words)
-        // From pasted text.
-        FilteringTextInputFormatter.deny(
-          RegExp(r'[\r\n]+'),
-          replacementString: ' ',
-        ),
-    ],
-    obscureText: obscure,
-    minLines: lines,
-    maxLines: words ? null : lines,
-    style: style,
-    autofocus: autofocus,
-    // Without this, Enter in a field of several lines would start a new line.
-    keyboardType: TextInputType.text,
-    textInputAction: onDone == null
-        ? TextInputAction.next
-        : TextInputAction.done,
-    // Not onSubmitted, which takes the cursor out of the field. Whoever
-    // mistyped a password wants to go on typing.
-    onEditingComplete: onDone,
-    decoration: plain
-        ? InputDecoration.collapsed(hintText: label)
-        : InputDecoration(
-            labelText: label,
-            helperText: helper,
-            helperMaxLines: 3,
-            errorText: problem,
-            errorMaxLines: 3,
-            suffixIcon: suffix,
-            alignLabelWithHint: lines > 1,
-            border: const OutlineInputBorder(),
+  Widget build(BuildContext context) => EscapeToPage(
+    child: TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enableIMEPersonalizedLearning: false,
+      autofillHints: null,
+      enableSuggestions: words,
+      autocorrect: words && !search,
+      textCapitalization: words && capitals
+          ? TextCapitalization.sentences
+          : TextCapitalization.none,
+      inputFormatters: [
+        if (words)
+          // From pasted text.
+          FilteringTextInputFormatter.deny(
+            RegExp(r'[\r\n]+'),
+            replacementString: ' ',
           ),
+      ],
+      obscureText: obscure,
+      minLines: lines,
+      // Never just one for words: Flutter would then take out the end of every
+      // pasted line, before it can become a space.
+      maxLines: search
+          ? 2
+          : words
+          ? null
+          : lines,
+      style: style,
+      autofocus: autofocus,
+      // Without this, Enter in a field of several lines would start a new line.
+      keyboardType: TextInputType.text,
+      textInputAction: search
+          ? TextInputAction.search
+          : onDone == null
+          ? TextInputAction.next
+          : TextInputAction.done,
+      // Not onSubmitted, which takes the cursor out of the field. Whoever
+      // mistyped a password wants to go on typing.
+      onEditingComplete: onDone,
+      decoration: search
+          ? InputDecoration(
+              hintText: label,
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: suffix,
+              isDense: true,
+              filled: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(28),
+                borderSide: BorderSide.none,
+              ),
+            )
+          : plain
+          ? InputDecoration.collapsed(hintText: label)
+          : InputDecoration(
+              labelText: label,
+              helperText: helper,
+              helperMaxLines: 3,
+              errorText: problem,
+              errorMaxLines: 3,
+              suffixIcon: suffix,
+              alignLabelWithHint: lines > 1,
+              border: const OutlineInputBorder(),
+            ),
+    ),
   );
 }
 

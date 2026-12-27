@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/entry_filter.dart';
 import 'package:privatium/data/ids.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
@@ -80,8 +81,11 @@ void main() {
     return id;
   }
 
+  Stream<List<EntryListItem>> watchAll() =>
+      journal.watchEntries(const EntryFilter(), limit: 100);
+
   Future<List<String>> titles() async => [
-    for (final entry in await journal.watchEntries().first) entry.title,
+    for (final entry in await watchAll().first) entry.title,
   ];
 
   Future<Map<String, int>> folderCounts() async => {
@@ -333,7 +337,7 @@ void main() {
         );
         if (column != 'tag_ids') {
           await expectLater(
-            journal.watchEntries().first,
+            watchAll().first,
             throwsA(isA<JournalUnreadable>()),
             reason: column,
           );
@@ -382,7 +386,7 @@ void main() {
         ),
       );
 
-      final item = (await journal.watchEntries().first).single;
+      final item = (await watchAll().first).single;
       expect(item.id, id);
       expect(item.kind, EntryKind.entry);
       expect(item.entryDate, _today);
@@ -397,8 +401,7 @@ void main() {
 
     test('follows every change', () async {
       final seen = <List<String>>[];
-      final watching = journal
-          .watchEntries()
+      final watching = watchAll()
           .map((all) => [for (final entry in all) entry.title])
           .listen(seen.add);
       addTearDown(watching.cancel);
@@ -503,7 +506,7 @@ void main() {
 
       expect(await row('entries', id), before);
       expect((await journal.readEntry(id))!.folderId, isNull);
-      final item = (await journal.watchEntries().first).single;
+      final item = (await watchAll().first).single;
       expect(item.folderName, isNull);
       expect(item.folderColor, isNull);
     });
@@ -678,7 +681,7 @@ void main() {
 
       expect(await row('entries', id), before);
       expect((await journal.readEntry(id))!.tagIds, [wind]);
-      expect((await journal.watchEntries().first).single.tagNames, ['wind']);
+      expect((await watchAll().first).single.tagNames, ['wind']);
 
       // Two tombstones have the same empty name, and a new one is a new tag.
       await journal.deleteTag(wind);

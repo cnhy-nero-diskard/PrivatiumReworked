@@ -14,6 +14,7 @@ import '../widgets/dates.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/folder_colors.dart';
 import '../widgets/moods.dart';
+import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/quit_guard.dart';
 import '../widgets/rich_text.dart';
@@ -194,7 +195,7 @@ class _EntryEditorState extends State<_EntryEditor>
   /// them together with the entry, so that leaving can't come in between.
   final _newTags = <String, String>{};
   late final _title = TextEditingController(text: widget.content.title);
-  late String _lastTitle = _title.text;
+  late String _lastTitle;
   final _bodyFocus = FocusNode();
   final _scroll = ScrollController();
   final _bodyKey = GlobalKey();
@@ -214,12 +215,6 @@ class _EntryEditorState extends State<_EntryEditor>
 
   bool get _isNote => _rest.kind == EntryKind.quickNote;
 
-  /// Whether this is a device to tap on.
-  bool get _touch => switch (Theme.of(context).platform) {
-    TargetPlatform.android || TargetPlatform.iOS => true,
-    _ => false,
-  };
-
   /// What the journal should have: what is on the page now, or nothing. A new
   /// entry is only in there while it says something.
   EntryContent? get _wanted {
@@ -231,6 +226,7 @@ class _EntryEditorState extends State<_EntryEditor>
   void initState() {
     super.initState();
     if (!widget.isNew) _stored = _wanted;
+    _lastTitle = _title.text;
     _title.addListener(() {
       // It also calls when only the cursor moves.
       if (_title.text == _lastTitle) return;
@@ -296,15 +292,21 @@ class _EntryEditorState extends State<_EntryEditor>
     }
   }
 
-  /// Saves everything. If that fails, asks whether to give up on it. Returns
-  /// whether the page can go.
-  Future<bool> _finish() async {
+  @override
+  Future<String?> saveNow() async {
     // Again if more was typed while it was being saved.
     do {
       await _save();
     } while (mounted && _unsaved && problem == null);
-    if (!mounted || !_unsaved) return true;
-    if (_asking) return false;
+    return mounted && _unsaved ? problem : null;
+  }
+
+  /// Goes back once everything is saved. If that fails, asks whether to give up
+  /// on it.
+  Future<void> _leave() async {
+    final problem = await saveNow();
+    if (problem == null || !mounted) return _close();
+    if (_asking) return;
     _asking = true;
     final sure = await confirm(
       context,
@@ -314,14 +316,7 @@ class _EntryEditorState extends State<_EntryEditor>
       no: 'Stay',
     );
     _asking = false;
-    return sure;
-  }
-
-  @override
-  Future<bool> canQuit() => _finish();
-
-  Future<void> _leave() async {
-    if (await _finish()) _close();
+    if (sure) _close();
   }
 
   void _close() {
@@ -349,15 +344,9 @@ class _EntryEditorState extends State<_EntryEditor>
   }
 
   Future<void> _pickDay() async {
-    final now = _rest.day.toDateTime();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: now,
-      firstDate: now.isBefore(DateTime(1900)) ? now : DateTime(1900),
-      lastDate: now.isAfter(DateTime(2200)) ? now : DateTime(2200),
-    );
-    if (picked == null || !mounted) return;
-    _change(_rest.copyWith(day: Day.of(picked)));
+    final day = await pickDay(context, day: _rest.day);
+    if (day == null || !mounted) return;
+    _change(_rest.copyWith(day: day));
   }
 
   Future<void> _pickTime() async {
@@ -365,7 +354,7 @@ class _EntryEditorState extends State<_EntryEditor>
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: now.hour, minute: now.minute),
-      initialEntryMode: _touch
+      initialEntryMode: isTouch(context)
           ? TimePickerEntryMode.dial
           : TimePickerEntryMode.input,
     );
@@ -449,9 +438,9 @@ class _EntryEditorState extends State<_EntryEditor>
           child: Column(
             children: [
               // Next to the keyboard, or where a computer has its toolbars.
-              if (showBody && !_touch) toolbar,
+              if (showBody && !isTouch(context)) toolbar,
               Expanded(child: _page(context, showBody: showBody)),
-              if (showBody && _touch) toolbar,
+              if (showBody && isTouch(context)) toolbar,
             ],
           ),
         ),

@@ -8,6 +8,20 @@ import 'package:privatium/widgets/folder_colors.dart';
 import '../support/journal_app.dart';
 import '../support/test_vault.dart';
 
+/// Opens the page with the folders or the tags, which is behind the filters.
+Future<void> _open(WidgetTester tester, String page) async {
+  await tester.choose(find.byTooltip('Filter'));
+  await tester.choose(find.byTooltip('Change ${page.toLowerCase()}'));
+  expect(find.widgetWithText(AppBar, page), findsOneWidget);
+}
+
+/// Leaves it, and then the filters.
+Future<void> _close(WidgetTester tester) async {
+  await tester.choose(find.byTooltip('Back'));
+  await tester.choose(find.textContaining('Show '));
+  expect(newEntry, findsOneWidget);
+}
+
 void main() {
   /// Three entries, two of which are in Travel and have the tag sea.
   Future<TestVault> openPage(WidgetTester tester, String page) async {
@@ -30,7 +44,7 @@ void main() {
         );
       }
     }, 3);
-    await tester.choose(find.byTooltip(page));
+    await _open(tester, page);
     return test;
   }
 
@@ -88,7 +102,7 @@ void main() {
     await tester.choose(find.text('Delete'));
     await tester.until(() => find.text('Trips').evaluate().isEmpty);
 
-    await tester.choose(find.byTooltip('Back'));
+    await _close(tester);
     expect(find.text('Two'), findsOneWidget);
     expect(find.byType(FolderIcon), findsNothing);
     expect(await test.rows(tester), hasLength(3));
@@ -98,7 +112,7 @@ void main() {
     await openJournal(tester, const {}, (journal) async {
       await journal.createFolder(name: 'Old', color: 0x123456);
     });
-    await tester.choose(find.byTooltip('Folders'));
+    await _open(tester, 'Folders');
     await tester.see(find.text('Old'));
     await tester.choose(find.text('Old'));
     expect(
@@ -141,7 +155,7 @@ void main() {
     await tester.choose(find.text('Delete'));
     await tester.until(() => find.text('Sea').evaluate().isEmpty);
 
-    await tester.choose(find.byTooltip('Back'));
+    await _close(tester);
     expect(find.text('Two'), findsOneWidget);
     expect(find.textContaining('#'), findsNothing);
     expect(await test.rows(tester), hasLength(3));
@@ -163,11 +177,11 @@ void main() {
 
   testWidgets('without any, the pages say what they are for', (tester) async {
     await openJournal(tester);
-    await tester.choose(find.byTooltip('Folders'));
-    await tester.see(find.textContaining('No folders yet'));
-    await tester.choose(find.byTooltip('Back'));
-    await tester.choose(find.byTooltip('Tags'));
-    await tester.see(find.textContaining('No tags yet'));
+    await _open(tester, 'Folders');
+    await tester.see(find.textContaining('An entry can be in one of them'));
+    await _close(tester);
+    await _open(tester, 'Tags');
+    await tester.see(find.textContaining('add them while you write'));
   });
 
   test('every color can be told apart, on light and on dark', () {

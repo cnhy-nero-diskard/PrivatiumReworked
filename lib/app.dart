@@ -11,6 +11,8 @@ import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'vault/vault.dart';
+import 'widgets/lock_cover.dart';
+import 'widgets/page_keys.dart';
 import 'widgets/quit_guard.dart';
 
 const _seedColor = Color(0xFF3B6A62);
@@ -32,23 +34,20 @@ class PrivatiumApp extends StatefulWidget {
   State<PrivatiumApp> createState() => _PrivatiumAppState();
 }
 
-class _PrivatiumAppState extends State<PrivatiumApp> {
-  late final AppLifecycleListener _lifecycle;
-
+class _PrivatiumAppState extends State<PrivatiumApp>
+    with WidgetsBindingObserver {
   /// Done once the journal that was open last has closed.
   Future<void>? _closed;
+
+  /// Set from the moment that someone wants to lock or quit, until that is done
+  /// or they stay. Nothing of the journal can be seen in the meantime.
+  Leaving? _leaving;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(
-      onExitRequested: () async {
-        // It ends by itself when it is ready. Until this has answered, Flutter
-        // would take another Cmd+Q for a yes, and end the app at once.
-        unawaited(_quit());
-        return AppExitResponse.cancel;
-      },
-    );
+    // Who listens first gets Back first, and the pages do so later.
+    WidgetsBinding.instance.addObserver(this);
     widget.vault.addListener(_onVaultChange);
     _onVaultChange();
   }
@@ -56,23 +55,66 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
   @override
   void dispose() {
     widget.vault.removeListener(_onVaultChange);
-    _lifecycle.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   void _onVaultChange() {
     if (widget.vault.status == VaultStatus.unlocked) {
       _closed = widget.vault.database.closed;
+    } else if (_leaving case Leaving(goal: Goal.quit, problem: null)) {
+      // Nobody should start to unlock it again on the way out.
+    } else if (_leaving != null) {
+      _stay();
     }
   }
 
-  /// Locks first, unless an open page says no. The journal closes after all that
-  /// was started is written, such as a new password. This also waits for that if
-  /// it was locking already.
-  Future<void> _quit() async {
-    if (!await QuitGuard.askAll()) return;
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    // It ends by itself when it is ready. Until this has answered, Flutter would
+    // take another Cmd+Q for a yes, and end the app at once.
+    unawaited(_leave(Goal.quit));
+    return AppExitResponse.cancel;
+  }
+
+  /// For Back on Android, which would go to a page that nobody can see.
+  @override
+  Future<bool> didPopRoute() async {
+    if (_leaving == null) return false;
+    if (_leaving?.problem != null) _stay();
+    return true;
+  }
+
+  void _lock() {
+    // Setup has something else to lose.
+    if (widget.vault.status == VaultStatus.unlocked) _leave(Goal.lock);
+  }
+
+  /// Hides everything at once, saves what is open, and then locks or quits. If
+  /// something can't be saved, it is up to who pressed the keys.
+  Future<void> _leave(Goal goal) async {
+    if (_leaving case final leaving?) {
+      // Still saving, or asking. That doesn't start all over.
+      return setState(() => leaving.goal = goal);
+    }
+    final leaving = Leaving(goal);
+    setState(() => _leaving = leaving);
+    final problem = await QuitGuard.saveAll();
+    // It may have locked by itself in the meantime.
+    if (!mounted || _leaving != leaving) return;
+    if (problem == null) return _finish(leaving.goal);
+    setState(() => leaving.problem = problem);
+  }
+
+  void _stay() => setState(() => _leaving = null);
+
+  /// The journal closes after all that was started is written, such as a new
+  /// password. To quit, this also waits for that if it was locking already.
+  Future<void> _finish(Goal goal) async {
+    // By hand, or the unlock screen would ask for a fingerprint right away.
+    if (goal == Goal.lock) return widget.vault.lock(byHand: true);
+    setState(() => _leaving?.problem = null);
     try {
-      // By hand, or the unlock screen would ask for a fingerprint on the way out.
       await widget.vault.lock(byHand: true).timeout(patience);
       await _closed?.timeout(patience);
     } catch (error, stack) {
@@ -84,7 +126,7 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
   @override
   Widget build(BuildContext context) {
     final vault = widget.vault;
-    return ListenableBuilder(
+    final app = ListenableBuilder(
       listenable: vault,
       builder: (context, _) => MaterialApp(
         // A new key throws away every open page and dialog, so nothing that
@@ -99,7 +141,14 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
         // get their colors and words from this. It is around every page, as
         // the menus of the editor open above the page that it is on.
         // ignore: deprecated_member_use
-        builder: (_, page) => MaterialUiCompatibilityBridge(child: page!),
+        builder: (_, page) => MaterialUiCompatibilityBridge(
+          child: LockCover(
+            leaving: _leaving,
+            onStay: _stay,
+            onLeave: _finish,
+            child: page!,
+          ),
+        ),
         home: switch (vault.status) {
           VaultStatus.empty => SetupScreen(vault: vault),
           VaultStatus.locked => UnlockScreen(vault: vault),
@@ -108,6 +157,7 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
         },
       ),
     );
+    return CallbackShortcuts(bindings: {lockKeys: _lock}, child: app);
   }
 }
 

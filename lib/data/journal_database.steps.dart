@@ -606,8 +606,200 @@ i1.GeneratedColumn<String> _column_35(String aliasedName) =>
       type: i1.DriftSqlType.string,
       $customConstraints: 'NOT NULL',
     );
+
+final class Schema3 extends i0.VersionedSchema {
+  Schema3({required super.database}) : super(version: 3);
+  @override
+  late final List<i1.DatabaseSchemaEntity> entities = [
+    entries,
+    folders,
+    tags,
+    tagsByName,
+    entryTags,
+    entryTagsByTag,
+    entriesByFolder,
+    entriesByDay,
+    entryTagsInsert,
+    entryTagsUpdate,
+    entryTagsDelete,
+    entriesFts,
+    entrySearchInsert,
+    entrySearchUpdate,
+    entrySearchDelete,
+    syncCursor,
+    outbox,
+    outboxByRecord,
+    meta,
+  ];
+  late final Shape0 entries = Shape0(
+    source: i0.VersionedTable(
+      entityName: 'entries',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [
+        _column_0,
+        _column_1,
+        _column_2,
+        _column_3,
+        _column_4,
+        _column_5,
+        _column_6,
+        _column_7,
+        _column_8,
+        _column_9,
+        _column_10,
+        _column_11,
+        _column_12,
+        _column_13,
+        _column_14,
+        _column_15,
+        _column_16,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape1 folders = Shape1(
+    source: i0.VersionedTable(
+      entityName: 'folders',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [
+        _column_17,
+        _column_18,
+        _column_19,
+        _column_20,
+        _column_11,
+        _column_12,
+        _column_13,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape2 tags = Shape2(
+    source: i0.VersionedTable(
+      entityName: 'tags',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [
+        _column_17,
+        _column_18,
+        _column_21,
+        _column_11,
+        _column_12,
+        _column_13,
+        _column_22,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  final i1.Index tagsByName = i1.Index(
+    'tags_by_name',
+    'CREATE UNIQUE INDEX tags_by_name ON tags (name_key) WHERE deleted_hlc IS NULL',
+  );
+  late final Shape3 entryTags = Shape3(
+    source: i0.VersionedTable(
+      entityName: 'entry_tags',
+      withoutRowId: true,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (entry_id, tag_id)'],
+      columns: [_column_23, _column_24],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  final i1.Index entryTagsByTag = i1.Index(
+    'entry_tags_by_tag',
+    'CREATE INDEX entry_tags_by_tag ON entry_tags (tag_id)',
+  );
+  final i1.Index entriesByFolder = i1.Index(
+    'entries_by_folder',
+    'CREATE INDEX entries_by_folder ON entries (folder_id) WHERE deleted_hlc IS NULL',
+  );
+  final i1.Index entriesByDay = i1.Index(
+    'entries_by_day',
+    'CREATE INDEX entries_by_day ON entries (entry_date, entry_time, created_at, id, kind, mood, folder_id) WHERE deleted_hlc IS NULL',
+  );
+  final i1.Trigger entryTagsInsert = i1.Trigger(
+    'CREATE TRIGGER entry_tags_insert AFTER INSERT ON entries BEGIN INSERT INTO entry_tags (entry_id, tag_id) SELECT DISTINCT new.id, value FROM json_each(new.tag_ids) WHERE new.deleted_hlc IS NULL; END',
+    'entry_tags_insert',
+  );
+  final i1.Trigger entryTagsUpdate = i1.Trigger(
+    'CREATE TRIGGER entry_tags_update AFTER UPDATE OF tag_ids, deleted_hlc ON entries BEGIN DELETE FROM entry_tags WHERE entry_id = old.id; INSERT INTO entry_tags (entry_id, tag_id) SELECT DISTINCT new.id, value FROM json_each(new.tag_ids) WHERE new.deleted_hlc IS NULL; END',
+    'entry_tags_update',
+  );
+  final i1.Trigger entryTagsDelete = i1.Trigger(
+    'CREATE TRIGGER entry_tags_delete AFTER DELETE ON entries BEGIN DELETE FROM entry_tags WHERE entry_id = old.id; END',
+    'entry_tags_delete',
+  );
+  late final Shape4 entriesFts = Shape4(
+    source: i0.VersionedVirtualTable(
+      entityName: 'entries_fts',
+      moduleAndArgs: 'fts5(title, body_text, content = \'entries\', content_rowid = \'local_id\', tokenize = \'unicode61 remove_diacritics 2\', prefix = \'1 2\')',
+      columns: [_column_25, _column_26],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  final i1.Trigger entrySearchInsert = i1.Trigger(
+    'CREATE TRIGGER entry_search_insert AFTER INSERT ON entries BEGIN INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_insert',
+  );
+  final i1.Trigger entrySearchUpdate = i1.Trigger(
+    'CREATE TRIGGER entry_search_update AFTER UPDATE OF title, body_text ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); INSERT INTO entries_fts ("rowid", title, body_text) VALUES (new.local_id, new.title, new.body_text); END',
+    'entry_search_update',
+  );
+  final i1.Trigger entrySearchDelete = i1.Trigger(
+    'CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN INSERT INTO entries_fts (entries_fts, "rowid", title, body_text) VALUES (\'delete\', old.local_id, old.title, old.body_text); END',
+    'entry_search_delete',
+  );
+  late final Shape5 syncCursor = Shape5(
+    source: i0.VersionedTable(
+      entityName: 'sync_cursor',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [_column_27, _column_28],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape6 outbox = Shape6(
+    source: i0.VersionedTable(
+      entityName: 'outbox',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [_column_29, _column_30, _column_31, _column_32, _column_33],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  final i1.Index outboxByRecord = i1.Index(
+    'outbox_by_record',
+    'CREATE INDEX outbox_by_record ON outbox (record_type, record_id)',
+  );
+  late final Shape7 meta = Shape7(
+    source: i0.VersionedTable(
+      entityName: 'meta',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY ("key")'],
+      columns: [_column_34, _column_35],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+}
+
 i0.MigrationStepWithVersion migrationSteps({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,
+  required Future<void> Function(i1.Migrator m, Schema3 schema) from2To3,
 }) {
   return (currentVersion, database) async {
     switch (currentVersion) {
@@ -616,6 +808,11 @@ i0.MigrationStepWithVersion migrationSteps({
         final migrator = i1.Migrator(database, schema);
         await from1To2(migrator, schema);
         return 2;
+      case 2:
+        final schema = Schema3(database: database);
+        final migrator = i1.Migrator(database, schema);
+        await from2To3(migrator, schema);
+        return 3;
       default:
         throw ArgumentError.value('Unknown migration from $currentVersion');
     }
@@ -624,6 +821,7 @@ i0.MigrationStepWithVersion migrationSteps({
 
 i1.OnUpgrade stepByStep({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,
+  required Future<void> Function(i1.Migrator m, Schema3 schema) from2To3,
 }) => i0.VersionedSchema.stepByStepHelper(
-  step: migrationSteps(from1To2: from1To2),
+  step: migrationSteps(from1To2: from1To2, from2To3: from2To3),
 );
