@@ -25,18 +25,19 @@ final class SealedText {
     } on FormatException {
       return null;
     }
-    if (json case {
-      'encrypted': final String bytes,
-      'iv': final String nonce,
-      'salt': final String salt,
-    }) {
-      return SealedText._(_decoded(bytes), _decoded(nonce), _decoded(salt));
+    if (json case {'encrypted': final bytes}) {
+      return SealedText._(
+        _decoded(bytes),
+        _decoded(json['iv']),
+        _decoded(json['salt']),
+      );
     }
     return null;
   }
 
-  /// Nothing if it is damaged, which no password opens.
-  static Uint8List _decoded(String base64) {
+  /// Nothing if it is missing or damaged, which no password opens.
+  static Uint8List _decoded(Object? base64) {
+    if (base64 is! String) return Uint8List(0);
     try {
       return base64Decode(base64);
     } on FormatException {

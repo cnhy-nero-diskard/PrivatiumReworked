@@ -10,6 +10,29 @@ import '../support/import_files.dart';
 
 const _limit = 1 << 20;
 
+/// An archive with the places for numbers that are only that large if there are
+/// more than 4 GB or 65,535 files.
+///
+/// Made by Python's zipfile, which uses them if zipfile.ZIP64_LIMIT is small.
+Uint8List _withLargeNumbers() {
+  final archive = base64Decode(
+    'UEsDBC0AAAAAAAAAIVzqJXGL//////////8RABQAbWVkaWEvcGhvdG8vYS5qcGcBABAAQQAA'
+    'AAAAAABBAAAAAAAAAG5vdCBhIHBob3RvLCBub3QgYSBwaG90bywgbm90IGEgcGhvdG8sIG5v'
+    'dCBhIHBob3RvLCBub3QgYSBwaG90bywgUEsDBC0AAAAIAAAAIVwFMGfP//////////8PABQA'
+    'RGlhcm9CYWNrdXAueG1sAQAQAD0AAAAAAAAANwAAAAAAAACzSUksSVQoSy0qzszPs1UyUrKz'
+    'KUlMyklVyEvMTbVVSslMLMqPT80rKcpMLQbK6YMlgTRImx0AUEsBAi0DLQAAAAAAAAAhXOol'
+    'cYv//////////xEAFAAAAAAAAAAAAIABAAAAAG1lZGlhL3Bob3RvL2EuanBnAQAQAEEAAAAA'
+    'AAAAQQAAAAAAAABQSwECLQMtAAAACAAAACFcBTBnz///////////DwAcAAAAAAAAAAAAgAH/'
+    '////RGlhcm9CYWNrdXAueG1sAQAYAD0AAAAAAAAANwAAAAAAAACEAAAAAAAAAFBLBgYsAAAA'
+    'AAAAAC0ALQAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAACsAAAAAAAAAPwAAAAAAAAAUEsGBwAA'
+    'AACoAQAAAAAAAAEAAABQSwUGAAAAAAIAAgCsAAAA/AAAAAAA',
+  );
+  // Where the list of files is did fit, so nothing would look further.
+  ByteData.sublistView(archive)
+      .setUint32(archive.length - 6, 0xffffffff, Endian.little);
+  return archive;
+}
+
 Future<String> _read(Uint8List archive, String name, {int limit = _limit}) =>
     _open(archive).then(
       (opened) async =>
@@ -56,24 +79,31 @@ void main() {
     );
   });
 
-  // Made by Python's zipfile, which uses them if zipfile.ZIP64_LIMIT is small.
   test('so are the larger numbers of an archive of many gigabytes', () async {
-    final archive = base64Decode(
-      'UEsDBC0AAAAAAAAAIVzqJXGL//////////8RABQAbWVkaWEvcGhvdG8vYS5qcGcBABAAQQAA'
-      'AAAAAABBAAAAAAAAAG5vdCBhIHBob3RvLCBub3QgYSBwaG90bywgbm90IGEgcGhvdG8sIG5v'
-      'dCBhIHBob3RvLCBub3QgYSBwaG90bywgUEsDBC0AAAAIAAAAIVwFMGfP//////////8PABQA'
-      'RGlhcm9CYWNrdXAueG1sAQAQAD0AAAAAAAAANwAAAAAAAACzSUksSVQoSy0qzszPs1UyUrKz'
-      'KUlMyklVyEvMTbVVSslMLMqPT80rKcpMLQbK6YMlgTRImx0AUEsBAi0DLQAAAAAAAAAhXOol'
-      'cYv//////////xEAFAAAAAAAAAAAAIABAAAAAG1lZGlhL3Bob3RvL2EuanBnAQAQAEEAAAAA'
-      'AAAAQQAAAAAAAABQSwECLQMtAAAACAAAACFcBTBnz///////////DwAcAAAAAAAAAAAAgAH/'
-      '////RGlhcm9CYWNrdXAueG1sAQAYAD0AAAAAAAAANwAAAAAAAACEAAAAAAAAAFBLBgYsAAAA'
-      'AAAAAC0ALQAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAACsAAAAAAAAAPwAAAAAAAAAUEsGBwAA'
-      'AACoAQAAAAAAAAEAAABQSwUGAAAAAAIAAgCsAAAA/AAAAAAA',
-    );
+    final archive = _withLargeNumbers();
     expect(
       await _read(archive, 'DiaroBackup.xml'),
       '<data version="2"><table name="diaro_entries"></table></data>',
     );
+  });
+
+  test('a place far behind the end of the file is refused', () async {
+    final archive = _withLargeNumbers();
+    final text = latin1.decode(archive);
+    final end = text.indexOf('PK\x06\x06');
+    final pointer = text.indexOf('PK\x06\x07');
+    // Of the last file, of the list of files, and of the end that says where
+    // that is.
+    for (final at in [end - 8, end + 48, pointer + 8]) {
+      final damaged = Uint8List.fromList(archive);
+      ByteData.sublistView(damaged)
+          .setInt64(at, 0x7fffffffffffffff, Endian.little);
+      await expectLater(
+        _read(damaged, 'DiaroBackup.xml'),
+        throwsA(isA<ImportException>()),
+        reason: '$at',
+      );
+    }
   });
 
   test('a file that is too large is refused before it is read', () async {

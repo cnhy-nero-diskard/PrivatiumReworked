@@ -96,7 +96,8 @@ final class ZipArchive {
   }
 
   static Future<ByteData> _part(FileBytes file, int start, int count) async {
-    if (start < 0 || count < 0 || start + count > file.length) throw _damaged;
+    // Not the sum of the two, which can be too large for a number.
+    if (start < 0 || count < 0 || start > file.length - count) throw _damaged;
     return ByteData.sublistView(await file.read(start, count));
   }
 }

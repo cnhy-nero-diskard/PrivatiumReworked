@@ -124,9 +124,9 @@ class Journal {
     await _queueEntry(row);
   });
 
-  /// Leaves a tombstone that says nothing about what the entry said. It does
-  /// keep where the entry came from, so that importing it again won't bring it
-  /// back.
+  /// Leaves a tombstone without what the entry said. It does keep where the
+  /// entry came from, so that importing it again won't bring it back. If that was
+  /// a row of a CSV file, it is a hash of the words.
   Future<void> deleteEntry(String id) => _database.change(() async {
     if (await _liveEntry(id) == null) return;
     final stamp = await _stamp();

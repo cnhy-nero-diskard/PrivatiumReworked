@@ -60,8 +60,12 @@ void main() {
         changed.add(SealedText.of(jsonEncode({...json, part: broken}))!);
       }
     }
+    for (final part in ['iv', 'salt']) {
+      changed.add(SealedText.of(jsonEncode({...json}..remove(part)))!);
+    }
+    changed.add(SealedText.of('{"encrypted":1,"iv":2,"salt":3}')!);
     final opened = await OldCipher.openAll(changed, password: oldPassword);
-    expect(opened, hasLength(18));
+    expect(opened, hasLength(21));
     expect(opened.nonNulls, isEmpty);
   });
 
@@ -72,8 +76,6 @@ void main() {
       '{not JSON',
       '{}',
       '"in quotes"',
-      '{"encrypted":"AAAA","iv":"AAAA"}',
-      '{"encrypted":1,"iv":2,"salt":3}',
       '[$_title]',
     ]) {
       expect(SealedText.of(plain), isNull, reason: plain);
