@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+import 'package:privatium/screens/import_preview_screen.dart';
 import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 
@@ -41,6 +44,16 @@ extension on WidgetTester {
     await pumpAndSettle();
   }
 
+  /// Presses "Done", and waits until the journal is there again.
+  Future<void> finishImport() async {
+    await tap(find.text('Done'));
+    await until(
+      () => find.byType(ImportPreviewScreen).evaluate().isEmpty,
+      reason: 'to be back in the journal',
+    );
+    await pumpAndSettle();
+  }
+
   /// The numbers on the page, by what they are of.
   Map<String, String> get counts => {
     for (final tile in widgetList<ListTile>(find.byType(ListTile)))
@@ -48,7 +61,7 @@ extension on WidgetTester {
         (tile.title! as Text).data!: number,
   };
 
-  /// What is listed as leftOut.
+  /// What is listed as left out.
   List<String> get leftOut => [
     for (final tile in widgetList<ListTile>(find.byType(ListTile)))
       if (tile.trailing == null)
@@ -102,9 +115,37 @@ void main() {
             'Left out': '0',
           });
         }
-        await tester.choose(find.text('Done'));
+        await tester.finishImport();
       }
       expect(await test.rows(tester), hasLength(5));
+    });
+
+    testWidgets('what another entry says stays skipped', (tester) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Title,Text\n"8 JUNE 2025, 09:00 PM",A walk,By the river.\n',
+      );
+      final test = await openJournal(tester, {
+        'mine': EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2025, 6, 8),
+          time: const ClockTime(21, 0),
+          title: 'A walk',
+          body: plainText('By the river.'),
+        ),
+      });
+      for (var time = 1; time <= 2; time++) {
+        await tester.openImport('From Diaro');
+        await tester.chooseFile();
+        expect(find.text('Nothing new'), findsOneWidget);
+        expect(tester.counts['Skipped'], '1');
+        await tester.finishImport();
+        final rows = await test.rows(tester);
+        expect(rows, hasLength(2));
+        expect([for (final row in rows) ?row.deletedHlc], hasLength(time));
+        // Also once that entry is gone.
+        await tester.finish(() => test.journal.deleteEntry('mine'));
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('a backup, whose photos stay behind', (tester) async {
@@ -176,6 +217,40 @@ void main() {
       await tester.finish(() => test.vault.lock(byHand: true));
       await tester.see(find.text('Unlock'));
       expect(picker.choosing!.isCompleted, isTrue);
+      expect(picker.isOpen, isFalse);
+    });
+
+    testWidgets('a file that is still read when they leave is closed, and '
+        'the next one stays open', (tester) async {
+      final first = Completer<void>();
+      final second = Completer<void>();
+      final picker = FakeFilePicker(tester)
+        ..chosen = FakeFile.text('Hello')
+        ..reading = first;
+      await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.tap(find.text('Choose a file'));
+      await tester.until(() => picker.isOpen, reason: 'the file to be open');
+      await tester.pressIcon('Back');
+      await tester.until(() => !picker.isOpen, reason: 'it to be closed');
+      await tester.pump(const Duration(seconds: 1));
+
+      picker
+        ..chosen = FakeFile.text(_sample)
+        ..reading = second;
+      await tester.tap(find.text('From Diaro'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Choose a file'));
+      await tester.until(() => picker.isOpen, reason: 'the next to be open');
+      first.complete();
+      for (var turn = 0; turn < 5; turn++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(picker.isOpen, isTrue);
+      second.complete();
+      await tester.see(find.text('Add these entries?'));
+      expect(tester.counts['To add'], '5');
       expect(picker.isOpen, isFalse);
     });
 

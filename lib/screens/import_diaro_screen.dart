@@ -21,7 +21,8 @@ class _ImportDiaroScreenState extends State<ImportDiaroScreen>
     with ActionState {
   @override
   void dispose() {
-    // The journal can lock while someone is choosing.
+    // Someone can still be choosing when the journal locks, and a large file can
+    // still be read when they leave.
     ImportFile.cancel();
     super.dispose();
   }

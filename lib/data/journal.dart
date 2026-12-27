@@ -385,20 +385,24 @@ class Journal {
   // Imports
 
   /// The entries of [imported] that the journal doesn't have yet.
-  Future<List<ImportedEntry>> newIn(ImportedJournal imported) =>
-      explained(_database.transaction(() => _newIn(imported)));
+  Future<List<ImportedEntry>> newIn(ImportedJournal imported) => explained(
+    _database.transaction(() async => (await _compared(imported)).missing),
+  );
 
   /// Adds the entries of [imported] that the journal doesn't have yet, with the
   /// folders and tags that they need, and returns how many entries that were.
   /// If it fails, nothing is added.
+  ///
+  /// One that another entry says already leaves a tombstone, as if it had been
+  /// imported and deleted. So it stays away when the other one changes.
   ///
   /// A new folder that had no color gets the next one of [colors].
   Future<int> addImported(
     ImportedJournal imported, {
     required List<int> colors,
   }) => _database.change(() async {
-    final entries = await _newIn(imported);
-    if (entries.isEmpty) return 0;
+    final (missing: entries, :same) = await _compared(imported);
+    if (entries.isEmpty && same.isEmpty) return 0;
     final folderIds = await _importedFolders(
       {for (final entry in entries) ?entry.folder},
       known: imported.folderColors,
@@ -412,6 +416,9 @@ class Journal {
         ),
     };
     final stamps = await _stamps(entries.length);
+    // The lowest there is. Where the entry was imported after all, such as on
+    // another device, it wins over its tombstone.
+    final lowest = '${Hlc(0, 0, await _deviceId())}';
     final rows = [
       for (final (at, entry) in entries.indexed)
         EntryRow(
@@ -434,6 +441,23 @@ class Journal {
           sourceRef: entry.ref,
           extras: jsonEncode(entry.extras),
         ),
+      for (final entry in same)
+        EntryRow(
+          localId: 0,
+          id: importedRecordId('${imported.source.id} ${entry.ref}'),
+          kind: entry.kind,
+          entryDate: entry.day,
+          title: '',
+          bodyDelta: EntryBody.empty.delta,
+          bodyText: '',
+          tagIds: const [],
+          createdAt: entry.createdAt ?? _now(),
+          updatedHlc: lowest,
+          deletedHlc: lowest,
+          source: imported.source,
+          sourceRef: entry.ref,
+          extras: '{}',
+        ),
     ];
     // A few at a time, as all of them are copied to the database's isolate.
     for (var done = 0; done < rows.length; done += 200) {
@@ -450,10 +474,12 @@ class Journal {
           ]),
       );
     }
-    return rows.length;
+    return entries.length;
   });
 
-  Future<List<ImportedEntry>> _newIn(ImportedJournal imported) async {
+  Future<({List<ImportedEntry> missing, List<ImportedEntry> same})> _compared(
+    ImportedJournal imported,
+  ) async {
     final entries = _database.entries;
     final rows =
         await (_database.selectOnly(entries)..addColumns([
@@ -482,10 +508,7 @@ class Journal {
         createdAt: row.readWithConverter(entries.createdAt)!,
       );
     }
-    return [
-      for (final entry in imported.entries)
-        if (known.isNew(entry)) entry,
-    ];
+    return known.compare(imported.entries);
   }
 
   /// The ids of the folders called [names], by name. Makes those that aren't
@@ -541,7 +564,7 @@ class Journal {
   /// One for each of [count] changes that are made now.
   Future<List<String>> _stamps(int count) async {
     final last = await _database.readMeta(_lastStampRow);
-    final deviceId = (await _database.readMeta(JournalDatabase.deviceIdRow))!;
+    final deviceId = await _deviceId();
     var stamp = last == null ? null : Hlc.parse(last);
     final stamps = [
       for (var made = 0; made < count; made++)
@@ -550,6 +573,9 @@ class Journal {
     await _database.writeMeta(_lastStampRow, '$stamp');
     return stamps;
   }
+
+  Future<String> _deviceId() async =>
+      (await _database.readMeta(JournalDatabase.deviceIdRow))!;
 
   /// Puts a changed record in the outbox.
   ///

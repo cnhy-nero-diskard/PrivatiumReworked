@@ -2,9 +2,11 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
 import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/data/known_entries.dart';
 import 'package:privatium/imports/old_privatium.dart';
 import 'package:privatium/imports/supabase.dart';
 
@@ -124,6 +126,19 @@ void main() {
       ],
       ['8'],
     );
+  });
+
+  test('what was from Diaro is known by when it was written down', () {
+    const day = Day(2025, 6, 8);
+    expect(isFromDiaro(day, DateTime.utc(2025, 6, 8)), isTrue);
+    // As it was in the first version, on the day that it got them.
+    expect(isFromDiaro(day, DateTime.utc(2025, 11, 17, 5)), isTrue);
+    expect(isFromDiaro(day, DateTime.utc(2025, 6, 10)), isTrue);
+
+    expect(isFromDiaro(day, DateTime.utc(2025, 6, 8, 0, 0, 0, 1)), isFalse);
+    expect(isFromDiaro(day, DateTime.utc(2025, 6, 9, 23, 59)), isFalse);
+    expect(isFromDiaro(day, DateTime.utc(2025, 6, 7, 23)), isFalse);
+    expect(isFromDiaro(day, null), isFalse);
   });
 
   test('a project with fewer columns', () async {

@@ -40,7 +40,10 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
       widget.imported,
       colors: [...folderColors.values],
     );
-    if (mounted) setState(() => _added = added);
+    if (!mounted) return;
+    // It was still written down that all of them are there.
+    if (widget.entries.isEmpty) return _finish();
+    setState(() => _added = added);
   });
 
   /// Back to the journal, to see them.
@@ -85,7 +88,7 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                               ? 'Done'
                               : 'Add ${countOfEntries(widget.entries.length)}',
                           busy: busy,
-                          onPressed: isDone ? _finish : _add,
+                          onPressed: _added == null ? _add : _finish,
                         ),
                       ],
                     ),
@@ -135,8 +138,8 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
             timeless,
             title: 'Without a time',
             text:
-                'The old Privatium lost it when it got them from Diaro. If you '
-                'have a file from there, import that first.',
+                'They seem to be from Diaro, and the old Privatium lost it. If '
+                'you have a file from there, import that first.',
           ),
         _Count(
           imported.entries.length - entries.length,

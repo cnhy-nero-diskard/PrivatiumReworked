@@ -7,6 +7,7 @@ import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/entry_filter.dart';
+import 'package:privatium/data/ids.dart';
 import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
@@ -399,16 +400,64 @@ void main() {
       expect(await add(_from([_entry('a')])), 0);
     });
 
-    test('is new again once it is deleted', () async {
+    test('leaves a tombstone, and stays away when that one changes', () async {
+      await add(_from([_entry('csv:1')]));
+      final other = await row();
+      final backup = _from([
+        _entry('a', mood: Mood.happy, tags: ['river']),
+      ]);
+      expect(await journal.newIn(backup), isEmpty);
+      expect(await rows(), hasLength(1));
+      expect(await add(backup), 0);
+
+      final tombstone = (await rows()).last;
+      expect(tombstone.id, importedRecordId('diaro a'));
+      expect((tombstone.source, tombstone.sourceRef), (EntrySource.diaro, 'a'));
+      expect((tombstone.title, tombstone.bodyText), ('', ''));
+      expect(tombstone.tagIds, isEmpty);
+      expect(await journal.watchTags().first, isEmpty);
+      expect(await list(), hasLength(1));
+      expect(
+        jsonDecode((await outbox()).last.payload),
+        containsPair('deleted_hlc', tombstone.deletedHlc),
+      );
+      // It must not delete the entry where that was imported after all.
+      expect(tombstone.updatedHlc, tombstone.deletedHlc);
+      expect(tombstone.updatedHlc.compareTo(other.updatedHlc), isNegative);
+      expect(Hlc.parse(tombstone.updatedHlc).milliseconds, 0);
+
+      await journal.saveEntry(
+        other.id,
+        EntryContent(
+          kind: EntryKind.entry,
+          day: _day,
+          title: 'A run',
+          body: EntryBody.plain('By the sea.'),
+        ),
+      );
+      expect(await add(backup), 0);
+      await journal.deleteEntry(other.id);
+      expect(await add(backup), 0);
+      expect(await list(), isEmpty);
+    });
+
+    test('is new if the other one was deleted before', () async {
       await add(_from([_entry('csv:1')]));
       await journal.deleteEntry((await row()).id);
       expect(await add(_from([_entry('a')])), 1);
     });
 
     test('is never taken for another when neither has any words', () async {
-      await add(_from([_entry('a', title: '', text: '', mood: Mood.sad)]));
-      final other = _entry('b', title: '', text: '', mood: Mood.happy);
-      expect(await add(_from([other])), 1);
+      ImportedEntry mood(String ref, Mood mood, {ClockTime? time}) =>
+          _entry(ref, time: time, title: '', text: '', mood: mood);
+      await add(_from([mood('a', Mood.sad)]));
+      expect(await add(_from([mood('b', Mood.happy)])), 1);
+
+      // Unless Diaro has both from the same minute.
+      await add(_from([mood('c', Mood.sad, time: _nine)]));
+      expect(await add(_from([mood('d', Mood.sad, time: _nine)])), 0);
+      final later = mood('e', Mood.sad, time: const ClockTime(21, 1));
+      expect(await add(_from([later])), 1);
     });
   });
 
@@ -443,6 +492,108 @@ void main() {
       expect(await journal.newIn(_from([photo], source: old)), hasLength(1));
       await add(_from([_entry('a', title: '', text: '', mood: Mood.sad)]));
       expect(await add(_from([photo], source: old)), 0);
+    });
+
+    test('is not the same as a mood without any words in the app', () async {
+      await journal.saveEntry(
+        'mine',
+        const EntryContent(
+          kind: EntryKind.quickNote,
+          day: _day,
+          mood: Mood.happy,
+        ),
+      );
+      final photo = _oldEntry('1', title: '', text: '');
+      expect(await add(_from([photo], source: old)), 1);
+    });
+
+    test('is known by its title if its text was lost', () async {
+      await add(
+        _from([
+          _entry('a'),
+          _entry('b', title: ''),
+          _entry('c', title: '', text: 'By the sea.'),
+        ]),
+      );
+      final entries = [
+        _oldEntry('1', text: ''),
+        _oldEntry('2', title: '', text: ''),
+        // The old Privatium can have them another time, with their texts.
+        _oldEntry('3'),
+        _oldEntry('4', title: 'A run', text: ''),
+        _oldEntry('5', day: _day.next, text: ''),
+      ];
+      final missing = await journal.newIn(_from(entries, source: old));
+      expect([for (final entry in missing) entry.ref], ['4', '5']);
+    });
+
+    group('and says the same day after day', () {
+      const first = Day(2025, 6, 6);
+      const second = Day(2025, 6, 7);
+      const third = Day(2025, 6, 8);
+      List<ImportedEntry> diaro(List<Day> days) => [
+        for (final day in days) _entry('$day', day: day),
+      ];
+      List<ImportedEntry> oldOnes(List<Day> days) => [
+        for (final day in days) _oldEntry('$day', day: day),
+      ];
+      Future<List<Day>> missing(ImportedJournal imported) async => [
+        for (final entry in await journal.newIn(imported)) entry.day,
+      ];
+
+      test('is known on each, also if all were moved', () async {
+        await add(_from(diaro([second, third])));
+        for (final days in [
+          [first, second],
+          [second, first],
+          [second, third],
+          [first, third],
+        ]) {
+          expect(await missing(_from(oldOnes(days), source: old)), isEmpty);
+        }
+      });
+
+      test('is known on each by a Diaro import that comes later', () async {
+        await add(_from(oldOnes([first, second]), source: old));
+        for (final days in [
+          [second, third],
+          [third, second],
+          [first, second],
+          [first, third],
+        ]) {
+          expect(await missing(_from(diaro(days))), isEmpty);
+        }
+      });
+
+      test("doesn't hide what is only there on one of them", () async {
+        await add(_from(oldOnes([second]), source: old));
+        expect(await missing(_from(diaro([second, third]))), [third]);
+        expect(await missing(_from(diaro([third, second]))), [third]);
+        expect(await missing(_from(diaro([third]))), isEmpty);
+      });
+
+      test('nor does it after a Diaro import', () async {
+        await add(_from(diaro([third])));
+        expect(await missing(_from(oldOnes([second, third]), source: old)), [
+          second,
+        ]);
+      });
+
+      test('is known each time if the old one has it twice a day', () async {
+        await add(_from(diaro([second])));
+        final twice = [_oldEntry('1', day: first), _oldEntry('2', day: first)];
+        expect(await missing(_from(twice, source: old)), isEmpty);
+      });
+
+      test('is known by one of two with other times', () async {
+        await add(_from(oldOnes([second]), source: old));
+        final twice = [
+          _entry('a', day: second),
+          _entry('b', day: second, time: const ClockTime(9, 0)),
+        ];
+        final missing = await journal.newIn(_from(twice));
+        expect([for (final entry in missing) entry.ref], ['b']);
+      });
     });
 
     test('is known by a Diaro import that comes later', () async {

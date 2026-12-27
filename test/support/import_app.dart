@@ -23,6 +23,9 @@ final class FakeFilePicker {
 
   /// Set to let someone take their time with choosing.
   Completer<void>? choosing;
+
+  /// Set to let the next parts of a file take their time.
+  Completer<void>? reading;
   FakeFile? _open;
 
   /// Whether a file was chosen that hasn't been closed again.
@@ -41,8 +44,11 @@ final class FakeFilePicker {
         }
       case 'read':
         final {'start': int start, 'count': int count} = call.arguments as Map;
+        final file = _open;
+        if (file == null) throw PlatformException(code: 'unreadable');
+        await reading?.future;
         // The real ones never give a part of another one's memory.
-        return Uint8List.fromList(await _open!.read(start, count));
+        return Uint8List.fromList(await file.read(start, count));
       case 'close':
         _open = null;
     }

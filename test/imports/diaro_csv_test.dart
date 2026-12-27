@@ -225,4 +225,18 @@ void main() {
       'csv:3b4ba3c52c8317c7de358d451f71c5a0a2f8e6d26867de9d5c91219110b2624f',
     );
   });
+
+  test('without any words, all that is in the row counts', () {
+    String ref(String row) => _only(row).ref;
+    final first = ref('8 JUNE 2025,,,,,happy,,');
+    expect(ref('8 JUNE 2025, ,,,, happy ,,'), first);
+    expect({
+      first,
+      ref('8 JUNE 2025,,,,,sad,,'),
+      ref('8 JUNE 2025,,,,,,Manila,'),
+      ref('8 JUNE 2025,,,Home,,happy,,'),
+      ref('8 JUNE 2025,,,,cold,happy,,'),
+      ref('9 JUNE 2025,,,,,happy,,'),
+    }, hasLength(6));
+  });
 }

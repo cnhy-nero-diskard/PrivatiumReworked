@@ -70,7 +70,7 @@ ImportedJournal readDiaroCsv(String text) {
     };
     entries.add(
       ImportedEntry(
-        ref: _refOf(day, time, title, text),
+        ref: _refOf(day, time, title, text, cells),
         day: day,
         time: time,
         title: title,
@@ -114,8 +114,23 @@ bool _hasWords(Iterable<String> cells) =>
 
 /// A row has no id, so it is known by what it says. It is another entry once
 /// that has been changed in Diaro.
-String _refOf(Day day, ClockTime? time, String title, String text) {
-  final words = jsonEncode(['$day', time?.toString(), title, text]);
+///
+/// Without a title and a text, that is what is in all of its [cells]. Two such
+/// rows of a day can be about different things, such as a mood and a place.
+String _refOf(
+  Day day,
+  ClockTime? time,
+  String title,
+  String text,
+  List<String> cells,
+) {
+  final words = jsonEncode([
+    '$day',
+    time?.toString(),
+    title,
+    text,
+    if (title.isEmpty && text.isEmpty) ...cells.map(oneLine),
+  ]);
   return 'csv:${sha256.convert(utf8.encode(words))}';
 }
 

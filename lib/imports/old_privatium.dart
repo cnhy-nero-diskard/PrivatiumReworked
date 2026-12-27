@@ -28,7 +28,7 @@ final class OldPrivatium {
   /// opened, and how many there are.
   ///
   /// A row with anything in it that the password doesn't open is left out, and
-  /// listed as leftOut. Throws an [ImportException] if that is every row.
+  /// listed. Throws an [ImportException] if that is every row.
   Future<ImportedJournal> read({
     void Function(int done, int all)? onProgress,
   }) async {

@@ -18,15 +18,23 @@ final class ImportFile implements FileBytes {
   /// How much of a file is passed on in one go.
   static const _atOnce = 1 << 20;
 
+  /// The one that is open. The native halves only keep the last one.
+  static ImportFile? _open;
+
   /// Lets someone choose a file, and opens it. Null if they don't choose any.
-  /// The one from before is closed then.
+  /// The one from before is closed first.
   static Future<ImportFile?> choose() async {
+    await _open?.close();
     final length = await _ask<int>('choose');
-    return length == null ? null : ImportFile._(length);
+    return length == null ? null : _open = ImportFile._(length);
   }
 
-  /// Takes away what [choose] shows, for when nobody waits for it any more.
-  static Future<void> cancel() => _ask('cancel');
+  /// Takes away what [choose] shows and closes the file, for when nobody waits
+  /// for them any more.
+  static Future<void> cancel() async {
+    await _ask('cancel');
+    await _open?.close();
+  }
 
   @override
   final int length;
@@ -35,6 +43,8 @@ final class ImportFile implements FileBytes {
   Future<Uint8List> read(int start, int count) async {
     final bytes = BytesBuilder(copy: false);
     while (bytes.length < count) {
+      // It would be a part of another file by now.
+      if (_open != this) throw const ImportException('That file was closed.');
       final some = await _ask<Uint8List>('read', {
         'start': start + bytes.length,
         'count': min(count - bytes.length, _atOnce),
@@ -44,7 +54,13 @@ final class ImportFile implements FileBytes {
     return bytes.takeBytes();
   }
 
-  Future<void> close() => _ask('close');
+  /// Does nothing if it is closed already, such as because another one was
+  /// chosen.
+  Future<void> close() async {
+    if (_open != this) return;
+    _open = null;
+    await _ask('close');
+  }
 
   static Future<T?> _ask<T>(String method, [Object? arguments]) async {
     try {

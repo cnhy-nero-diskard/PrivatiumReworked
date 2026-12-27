@@ -60,8 +60,8 @@ final class ImportedEntry {
   /// What this app has no place for, by a name of its own.
   final Map<String, Object?> extras;
 
-  /// Whether the old Privatium had it from a file of Diaro's. That took its time
-  /// away, and could move it to the day before.
+  /// Whether the old Privatium seems to have had it from a file of Diaro's. That
+  /// took its time away, and could move it to the day before.
   final bool wasFromDiaro;
 }
 
