@@ -82,11 +82,12 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
     await widget.end();
   }
 
-  void _lock() {
+  /// For the keys that lock. An open page can say no, if it couldn't save what
+  /// was written there.
+  Future<void> _lock() async {
     // Setup has something else to lose.
-    if (widget.vault.status == VaultStatus.unlocked) {
-      widget.vault.lock(byHand: true);
-    }
+    if (widget.vault.status != VaultStatus.unlocked) return;
+    if (await QuitGuard.askAll()) await widget.vault.lock(byHand: true);
   }
 
   @override

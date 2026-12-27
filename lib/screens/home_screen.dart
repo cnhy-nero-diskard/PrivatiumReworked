@@ -115,6 +115,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void _goToList() =>
       isTouch(context) ? _wordsFocus.unfocus() : RowFocus.enter(_listFocus);
 
+  late final _lineDown = _LineDownAction(_goToList);
+
   /// While nothing has the focus, the arrow down starts with the list.
   KeyEventResult _onKey(FocusNode page, KeyEvent event) {
     if (!page.hasPrimaryFocus ||
@@ -426,8 +428,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget get _searchField => CallbackShortcuts(
-    bindings: {const SingleActivator(LogicalKeyboardKey.arrowDown): _goToList},
+  Widget get _searchField => Actions(
+    actions: {ExtendSelectionVerticallyToAdjacentLineIntent: _lineDown},
     child: ListenableBuilder(
       listenable: _words,
       builder: (context, _) => PrivateTextField.search(
@@ -458,10 +460,14 @@ class _HomeScreenState extends State<HomeScreen> {
         visible: _browser.filter.isEmpty,
         maintainState: true,
         sliver: SliverToBoxAdapter(
-          child: InList(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [?title, _notices],
+          // Tab would still stop at the buttons that are hidden.
+          child: ExcludeFocus(
+            excluding: !_browser.filter.isEmpty,
+            child: InList(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [?title, _notices],
+              ),
             ),
           ),
         ),
@@ -499,4 +505,23 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     ),
   );
+}
+
+/// Leaves a text field when the cursor should go a line down, usually for the
+/// arrow. This doesn't ask for the key itself: the system gets it first, and may
+/// need it to choose an accent or a Japanese character.
+class _LineDownAction
+    extends Action<ExtendSelectionVerticallyToAdjacentLineIntent> {
+  _LineDownAction(this.leave);
+
+  final VoidCallback leave;
+
+  @override
+  Object? invoke(ExtendSelectionVerticallyToAdjacentLineIntent intent) {
+    if (!intent.forward || !intent.collapseSelection) {
+      return callingAction?.invoke(intent);
+    }
+    leave();
+    return null;
+  }
 }

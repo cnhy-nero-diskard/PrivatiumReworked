@@ -82,6 +82,10 @@ class EntryBrowser extends ChangeNotifier {
     _read();
   }
 
+  /// Reads everything again. After a [failure], nothing else does, unless there
+  /// is a change.
+  void tryAgain() => _journal.readAgain();
+
   void _read() {
     final filter = _filter;
     _entries?.cancel();

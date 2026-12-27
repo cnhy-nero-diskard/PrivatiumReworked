@@ -229,14 +229,6 @@ void main() {
       return test;
     }
 
-    /// From now on every change to an entry fails, as on a full disk.
-    Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
-      () => test.database.customStatement(
-        'CREATE TRIGGER full BEFORE UPDATE ON entries '
-        "BEGIN SELECT RAISE(ABORT, 'full'); END",
-      ),
-    );
-
     testWidgets('when the journal locks', (tester) async {
       final test = await writing(tester);
       await tester.finish(test.vault.lock);

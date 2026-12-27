@@ -24,6 +24,9 @@ class Journal {
   final JournalDatabase _database;
   final DateTime Function() _now;
 
+  /// Makes everything that is being watched read again, as if it had changed.
+  void readAgain() => _database.markTablesUpdated(_database.allTables);
+
   // Entries
 
   /// The newest entries and quick notes that get through [filter], up to [limit]

@@ -4,11 +4,12 @@ import 'package:flutter/widgets.dart';
 /// or quits without it. Storage that needs longer has stopped answering.
 const patience = Duration(seconds: 15);
 
-/// For a page that may have something to save, or to ask, before the app quits.
+/// For a page that may have something to save, or to ask, before the app quits
+/// or someone locks the journal.
 ///
-/// Flutter asks everyone who listens for that, in the order they came. The app
-/// itself was there first, and would lock before a page had its say. So only the
-/// app listens, and asks these pages before it locks.
+/// Flutter asks everyone who listens for the app to quit, in the order they
+/// came. The app itself was there first, and would lock before a page had its
+/// say. So only the app listens, and asks these pages before it locks.
 mixin QuitGuard<T extends StatefulWidget> on State<T> {
   static final _open = <QuitGuard<StatefulWidget>>{};
 
@@ -20,7 +21,7 @@ mixin QuitGuard<T extends StatefulWidget> on State<T> {
     return true;
   }
 
-  /// Whether the app can quit, as far as this page is concerned.
+  /// Whether the app can quit or lock, as far as this page is concerned.
   Future<bool> canQuit();
 
   @override

@@ -123,26 +123,32 @@ class _EntryListState extends State<EntryList> {
 
   /// What there is to say at the end of the list.
   Widget? get _end => switch (widget.browser) {
-    EntryBrowser(failure: (final error, final stack)) => InList(
-      child: ProblemText(explain(error, stack) ?? ''),
+    EntryBrowser(failure: (final error, final stack)) => _withButton(
+      InList(child: ProblemText(explain(error, stack) ?? '')),
+      'Try again',
+      widget.browser.tryAgain,
     ),
     EntryBrowser(months: [], shown: EntryFilter(isEmpty: true)) => const Text(
       'Your journal is open, and still empty.',
       textAlign: TextAlign.center,
     ),
-    EntryBrowser(months: []) => Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        const Text('Nothing found.'),
-        TextButton(
-          onPressed: widget.onClear,
-          child: const Text('Show everything'),
-        ),
-      ],
+    EntryBrowser(months: []) => _withButton(
+      const Text('Nothing found.'),
+      'Show everything',
+      widget.onClear,
     ),
     _ => null,
   };
+
+  Widget _withButton(Widget words, String name, VoidCallback onPressed) =>
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          words,
+          TextButton(onPressed: onPressed, child: Text(name)),
+        ],
+      );
 }
 
 /// Keeps what is in the list from getting too wide to read on a large screen.

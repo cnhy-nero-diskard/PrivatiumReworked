@@ -211,6 +211,17 @@ void main() {
         ..more();
       await pumpEventQueue();
       expect(heard, 0);
+
+      // Only when asked to, which may help if it was something else.
+      browser.tryAgain();
+      await pumpEventQueue();
+      expect(browser.failure, isNotNull);
+      expect(count(browser), 100);
+      await database.customStatement('UPDATE entries SET mood = NULL');
+      browser.tryAgain();
+      await pumpEventQueue();
+      expect(browser.failure, isNull);
+      expect(count(browser), 200);
     });
 
     test('at the top, there is nothing to see until it is not', () async {

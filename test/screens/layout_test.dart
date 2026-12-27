@@ -11,6 +11,7 @@ import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/settings_screen.dart';
 import 'package:privatium/screens/unlock_screen.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/biometrics.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/filter_panel.dart';
 import 'package:privatium/widgets/private_text_field.dart';
@@ -281,6 +282,30 @@ void main() {
       expect(test.vault.status, VaultStatus.locked);
     }, variant: _computers);
 
+    testWidgets('Tab goes from the search to what it found', (tester) async {
+      await _openFew(tester);
+      await tester.resize(500, 700);
+      await tester.see(find.byType(BiometricOffer));
+      await tester.see(find.text('Not now'));
+      await tester.command(LogicalKeyboardKey.keyF);
+      tester.testTextInput.enterText('lighth');
+      await tester.seeTitles(1);
+
+      // The offer is hidden now, and nobody could tell that it has the focus.
+      final stops = <String?>[];
+      for (var times = 0; times < 12; times++) {
+        await tester.pressKey(LogicalKeyboardKey.tab);
+        final button = primaryFocus!.context!;
+        expect(
+          button.findAncestorWidgetOfExactType<BiometricOffer>(),
+          isNull,
+          reason: 'stop ${times + 1}',
+        );
+        stops.add(tester.focused);
+      }
+      expect(stops, contains('Lighthouse'));
+    }, variant: _computers);
+
     testWidgets('Escape closes only what is in front', (tester) async {
       await _openFew(tester);
       await tester.resize(1100, 760);
@@ -319,29 +344,36 @@ void main() {
       await tester.seeHome();
     }, variant: _computers);
 
-    testWidgets('a Mac gets Escape before a page does', (tester) async {
+    testWidgets('a Mac gets the keys in a text before the app', (tester) async {
       await _openFew(tester);
       await tester.resize(1100, 760);
 
       // Someone may be in the middle of a character, such as é or a Japanese
-      // one, and only want to take that back. The Mac then keeps the key to
-      // itself. Here it does so by not answering, as it does in other tests.
-      Future<void> escapeIn(Finder field) async {
+      // one, and choose it with the arrows or take it back with Escape. The Mac
+      // then keeps the key to itself. Here it does so by not answering, as it
+      // does in other tests.
+      Future<void> pressIn(Finder field, LogicalKeyboardKey key) async {
         await tester.choose(field);
-        const escape = LogicalKeyboardKey.escape;
-        expect(await KeyEventSimulator.simulateKeyDownEvent(escape), isFalse);
-        await KeyEventSimulator.simulateKeyUpEvent(escape);
+        final before = primaryFocus;
+        expect(await KeyEventSimulator.simulateKeyDownEvent(key), isFalse);
+        await KeyEventSimulator.simulateKeyUpEvent(key);
         await tester.pumpAndSettle();
         expect(field, findsOneWidget);
+        expect(primaryFocus, before);
       }
 
       await tester.enterText(_words, 'light');
-      await escapeIn(_words);
+      await pressIn(_words, LogicalKeyboardKey.escape);
+      await pressIn(_words, LogicalKeyboardKey.arrowDown);
       expect(find.widgetWithText(PrivateTextField, 'light'), findsOneWidget);
       await tester.openEntry('First week');
-      await escapeIn(find.widgetWithText(PrivateTextField, 'First week'));
-      await escapeIn(find.byType(QuillEditor));
-      await escapeIn(find.widgetWithText(PrivateTextField, 'Add a tag'));
+      for (final field in [
+        find.widgetWithText(PrivateTextField, 'First week'),
+        find.byType(QuillEditor),
+        find.widgetWithText(PrivateTextField, 'Add a tag'),
+      ]) {
+        await pressIn(field, LogicalKeyboardKey.escape);
+      }
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('the keys to lock work everywhere, and nothing gets lost', (
@@ -360,6 +392,25 @@ void main() {
       await tester.finish(() => test.vault.unlockWithPassword(testPassword));
       await tester.see(find.text('New title'));
       expect(find.byType(EntryTile), findsNWidgets(4));
+    }, variant: _computers);
+
+    testWidgets('and ask first if something cannot be saved', (tester) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      await fillDisk(tester, test);
+      final closed = test.database.closed;
+      for (final button in ['Stay', 'Leave']) {
+        await tester.command(LogicalKeyboardKey.keyL);
+        await tester.see(find.text('Leave without saving?'));
+        await tester.pumpAndSettle();
+        expect(test.vault.status, VaultStatus.unlocked);
+        expect(find.text('New title'), findsOneWidget);
+        await tester.choose(find.text(button));
+      }
+      await tester.see(find.byType(UnlockScreen));
+      expect(test.vault.status, VaultStatus.locked);
+      await tester.finish(() => closed);
     }, variant: _computers);
 
     testWidgets('and do nothing before there is a journal', (tester) async {

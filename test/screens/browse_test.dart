@@ -499,6 +499,29 @@ void main() {
       expect(newEntry, findsOneWidget);
     });
 
+    testWidgets('tries again when asked, if it could not be read', (
+      tester,
+    ) async {
+      final test = await openFew(tester);
+      Future<void> setMoods(int mood) => tester.finish(
+        () => test.database.customStatement('UPDATE entries SET mood = $mood'),
+      );
+      // There is no such mood.
+      await setMoods(9);
+      await tester.choose(find.byTooltip('Search'));
+      await search(tester, 'light');
+      await tester.see(find.textContaining('is damaged'));
+      expect(tester.titles, isEmpty);
+
+      await tester.choose(find.text('Try again'));
+      await tester.see(find.textContaining('is damaged'));
+      await setMoods(3);
+      await tester.choose(find.text('Try again'));
+      await tester.see(find.text('3 entries'));
+      expect(tester.titles, hasLength(3));
+      expect(find.text('Try again'), findsNothing);
+    });
+
     testWidgets('moves the offer above the list out of the way', (
       tester,
     ) async {

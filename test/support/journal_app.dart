@@ -54,6 +54,14 @@ Future<TestVault> openJournal(
   return test;
 }
 
+/// From now on every change to an entry in [test] fails, as on a full disk.
+Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
+  () => test.database.customStatement(
+    'CREATE TRIGGER full BEFORE UPDATE ON entries '
+    "BEGIN SELECT RAISE(ABORT, 'full'); END",
+  ),
+);
+
 extension JournalRows on TestVault {
   Future<List<EntryRow>> rows(WidgetTester tester) =>
       tester.finish(() => database.select(database.entries).get());
