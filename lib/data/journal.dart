@@ -563,6 +563,7 @@ class Journal {
 
   /// One for each of [count] changes that are made now.
   Future<List<String>> _stamps(int count) async {
+    if (count == 0) return const [];
     final last = await _database.readMeta(_lastStampRow);
     final deviceId = await _deviceId();
     var stamp = last == null ? null : Hlc.parse(last);
