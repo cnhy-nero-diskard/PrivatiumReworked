@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/screens/unlock_screen.dart';
 
 import '../support/journal_app.dart';
 import '../support/rich_text.dart';
@@ -281,6 +282,21 @@ void main() {
       await tester.finish(() => locking);
     });
 
+    testWidgets('when it locks by itself while the app quits', (tester) async {
+      final test = await writing(tester);
+      final (:holding, :release) = test.holdStorage();
+      await tester.askToQuit();
+      final locking = test.vault.lock();
+      await tester.pump();
+      expect(test.ended, isFalse);
+      release();
+      await tester.finish(() => Future.wait([holding, locking]));
+      await tester.until(() => test.ended, reason: 'for the app to end');
+      expect(find.byType(UnlockScreen), findsNothing);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    });
+
     testWidgets('with a new tag, however fast someone leaves', (tester) async {
       final test = await openJournal(tester, {'sea': sea});
       await tester.openEntry('By the sea');
@@ -335,13 +351,25 @@ void main() {
     testWidgets('or someone quits all the same', (tester) async {
       final test = await writing(tester);
       await fillDisk(tester, test);
-      for (final button in ['Stay', 'Leave']) {
+      await tester.askToQuit();
+      await tester.see(find.text('Quit without saving?'));
+      expect(find.byType(QuillEditor), findsNothing);
+      await tester.choose(find.text('Stay'));
+      expect(find.byType(QuillEditor), findsOneWidget);
+
+      // Also when it was being asked already, for someone who went back.
+      await tester.pressIcon('Back');
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      for (final button in ['Stay', 'Quit']) {
         await tester.askToQuit();
-        await tester.see(find.text('Leave without saving?'));
-        await tester.pumpAndSettle();
-        expect(find.byType(QuillEditor), findsOneWidget);
+        await tester.see(find.text('Quit without saving?'));
+        expect(find.text('Leave without saving?'), findsNothing);
         expect(test.ended, isFalse);
         await tester.choose(find.text(button));
+        if (button == 'Stay') {
+          expect(find.text('Leave without saving?'), findsOneWidget);
+        }
       }
       await tester.until(() => test.ended, reason: 'for the app to end');
     });
@@ -355,12 +383,16 @@ void main() {
       expect(find.byType(DatePickerDialog), findsOneWidget);
       await tester.askToQuit();
       await tester.askToQuit();
-      await tester.see(find.text('Leave without saving?'));
+      await tester.see(find.text('Quit without saving?'));
+      // This tries to save it again first.
       await tester.askToQuit();
+      await tester.pump();
+      await tester.see(find.text('Quit without saving?'));
       await tester.pumpAndSettle();
-      expect(find.text('Leave without saving?'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(DatePickerDialog), findsNothing);
       await tester.choose(find.text('Stay'));
-      expect(find.text('Leave without saving?'), findsNothing);
+      expect(find.text('Quit without saving?'), findsNothing);
       expect(find.byType(DatePickerDialog), findsOneWidget);
       expect(test.ended, isFalse);
       // The last request may still be trying to save.
@@ -371,10 +403,10 @@ void main() {
       final test = await writing(tester);
       final (:holding, :release) = test.holdStorage();
       await tester.askToQuit();
-      await tester.see(find.text('Leave without saving?'));
-      expect(find.text('Not saved'), findsOneWidget);
+      await tester.see(find.text('Quit without saving?'));
+      expect(find.text('Not saved', skipOffstage: false), findsOneWidget);
       await tester.pumpAndSettle();
-      await tester.choose(find.text('Leave'));
+      await tester.choose(find.text('Quit'));
       await tester.until(() => test.ended, reason: 'for the app to end');
       release();
       await tester.finish(() => holding);

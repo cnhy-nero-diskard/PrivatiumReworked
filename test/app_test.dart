@@ -116,7 +116,12 @@ void main() {
     await tester.pumpApp(test);
     await tester.quit(test);
     await tester.pumpAndSettle();
-    expect(find.text('Your journal is locked'), findsOneWidget);
+    // Nobody gets to see it any more, but it is there.
+    expect(find.text('Your journal is locked'), findsNothing);
+    expect(
+      find.text('Your journal is locked', skipOffstage: false),
+      findsOneWidget,
+    );
     // It would read this first.
     await tester.finish(test.file('biometric.key').readAsBytes);
     expect(test.biometrics.prompts, 0);

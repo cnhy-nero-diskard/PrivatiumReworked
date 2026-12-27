@@ -409,6 +409,8 @@ void main() {
       // Nothing brings it back, whatever someone presses.
       await tester.command(LogicalKeyboardKey.keyL);
       await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(_page, findsNothing);
       expect(find.byType(DatePickerDialog), findsNothing);
 
@@ -482,10 +484,76 @@ void main() {
 
       await tester.command(LogicalKeyboardKey.keyL);
       await tester.see(find.text('Lock without saving?'));
-      await tester.choose(find.text('Lock'));
+      // Twice, as someone in a hurry does.
+      await tester.tap(find.text('Lock'));
+      await tester.tap(find.text('Lock'));
       await tester.see(find.byType(UnlockScreen));
       expect(test.vault.status, VaultStatus.locked);
       await tester.finish(() => closed);
+    }, variant: _computers);
+
+    testWidgets('and keep other keys from what they hide', (tester) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      await fillDisk(tester, test);
+      Future<void> lock() async {
+        await tester.command(LogicalKeyboardKey.keyL);
+        await tester.see(find.text('Lock without saving?'));
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.hasAnyClients, isFalse);
+      }
+
+      // A dialog opens there, and wants the focus.
+      await tester.choose(find.byTooltip('Change the folder'));
+      await tester.tap(find.text('New folder…'));
+      await lock();
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(find.text('Lock without saving?'), findsNothing);
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      await tester.type('Name', 'Garden');
+
+      // It closes there, and gives the focus to its page.
+      await tester.tap(find.text('Save'));
+      await lock();
+      // Back means to stay, as in every question.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Garden'), findsOneWidget);
+    }, variant: _computers);
+
+    testWidgets('and let someone quit instead', (tester) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      await fillDisk(tester, test);
+      for (final button in ['Stay', 'Quit']) {
+        await tester.command(LogicalKeyboardKey.keyL);
+        await tester.see(find.text('Lock without saving?'));
+        await tester.askToQuit();
+        await tester.see(find.text('Quit without saving?'));
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(test.ended, isFalse);
+        await tester.choose(find.text(button));
+        expect(find.byType(AlertDialog), findsNothing);
+      }
+      await tester.until(() => test.ended, reason: 'for the app to end');
+    }, variant: _computers);
+
+    testWidgets('and let someone quit while it is saved', (tester) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(_words.first, 'New title');
+      final (:holding, :release) = test.holdStorage();
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.askToQuit();
+      expect(test.ended, isFalse);
+      release();
+      await tester.finish(() => holding);
+      await tester.until(() => test.ended, reason: 'for the app to end');
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.text('New title', skipOffstage: false));
     }, variant: _computers);
 
     testWidgets('and still do after a question that nobody answered', (

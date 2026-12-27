@@ -258,7 +258,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [x] Full-text search over title and body, combinable with filters, under 100 ms on 5,000 entries
   - Built: an entry is found if it has every word of the search, or longer words that start with them. Accents and capitals make no difference. The list shows the part of the text where the words are, and marks them. On the Mac, a search in an encrypted journal of 5,000 entries takes about 5 ms, and at most 10.
 - [ ] Touch layout on Android and pointer layout on macOS, both usable one-handed or by keyboard
-  - Built: on Android, everything to press on the list is at the bottom, where a thumb gets to, and the filters slide up from there. On macOS the filters are next to the list, or behind a button when the window is narrow. The keys are Cmd+F to search, Cmd+N for an entry, Shift+Cmd+N for a quick note, Cmd+L to lock, Cmd+comma for the settings, the arrows and Enter in the list, and Escape or Cmd+\[ to go back. Both were tried, in an emulator and in the Mac app. What is left is to try it in one hand, on the phone.
+  - Built: on Android, everything to press on the list is at the bottom, where a thumb gets to, and the filters slide up from there. On macOS the filters are next to the list, or behind a button when the window is narrow. The keys are Cmd+F to search, Cmd+N for an entry, Shift+Cmd+N for a quick note, Cmd+L to lock, Cmd+comma for the settings, the arrows and Enter in the list, and Escape or Cmd+\[ to go back. Cmd+L and Cmd+Q hide the journal at once, save what is open, and ask first if that fails. Both layouts were tried, in an emulator and in the Mac app. What is left is to try it in one hand, on the phone.
 
 ### M4. Imports
 

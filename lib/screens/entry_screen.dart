@@ -301,12 +301,12 @@ class _EntryEditorState extends State<_EntryEditor>
     return mounted && _unsaved ? problem : null;
   }
 
-  /// Saves everything. If that fails, asks whether to give up on it. Returns
-  /// whether the page can go.
-  Future<bool> _finish() async {
+  /// Goes back once everything is saved. If that fails, asks whether to give up
+  /// on it.
+  Future<void> _leave() async {
     final problem = await saveNow();
-    if (problem == null || !mounted) return true;
-    if (_asking) return false;
+    if (problem == null || !mounted) return _close();
+    if (_asking) return;
     _asking = true;
     final sure = await confirm(
       context,
@@ -316,14 +316,7 @@ class _EntryEditorState extends State<_EntryEditor>
       no: 'Stay',
     );
     _asking = false;
-    return sure;
-  }
-
-  @override
-  Future<bool> canQuit() => _finish();
-
-  Future<void> _leave() async {
-    if (await _finish()) _close();
+    if (sure) _close();
   }
 
   void _close() {
