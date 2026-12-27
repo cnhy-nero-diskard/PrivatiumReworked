@@ -527,7 +527,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('Garden'), findsOneWidget);
+      await tester.see(find.text('Garden'));
     }, variant: _computers);
 
     testWidgets('and let someone quit instead', (tester) async {

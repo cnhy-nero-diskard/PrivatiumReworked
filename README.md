@@ -19,10 +19,11 @@ These are the fixed choices for the MVP. Adding or swapping one is a decision fo
 | Rich text editor | `flutter_quill` | Stores entries as Quill Delta. It still uses the older `flutter/material.dart`, so the app must wrap it in `MaterialUiCompatibilityBridge` from `material_ui` |
 | Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up. The prompt and the key behind it are the app's own code, in `BiometricSeal.kt` and `BiometricSeal.swift`: `flutter_secure_storage` keeps the key in memory after one fingerprint, and on macOS neither it nor `biometric_storage` can ask for Touch ID in a build without an Apple signing identity |
 | Google sign-in token | `flutter_secure_storage` | Android Keystore and macOS Keychain. Used from M5 on |
-| Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package |
-| SHA-256 | `crypto` | Only for the checksum in the recovery code |
+| Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package. It also opens what the old Privatium had encrypted with AES-256-GCM, which is only for importing that |
+| SHA-256 | `crypto` | For the checksum in the recovery code, and for the ids of imported entries |
 | Where files go | `path_provider` | Finds the app's own folder on each platform |
-| Native memory | `ffi` | Only to give SQLCipher the key in memory that can be wiped |
+| Native memory | `ffi` | To give SQLCipher the key in memory that can be wiped, and to use the parts of libsodium that `sodium` has no API for |
+| Reading Diaro's backups | `xml` | They are XML in a ZIP file. The ZIP part is the app's own, in `lib/imports/zip.dart`, so that a backup with years of photos doesn't have to fit in memory |
 | Google Drive | `googleapis` | The Drive client only. The sign-in package is picked in M5 |
 
 Two of these add native code while the app is being built, never while it runs: `sqlite3` downloads its SQLCipher library from the package's GitHub release and checks it against a SHA-256 hash, and `sodium` compiles libsodium once for each CPU type, so the first Android build takes a few minutes.

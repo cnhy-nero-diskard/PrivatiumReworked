@@ -51,6 +51,9 @@ Future<TestVault> openJournal(
         : find.byType(EntryTile).evaluate().length == count,
     reason: 'to see the journal',
   );
+  // The filters have these, and nothing shows when they are there.
+  await tester.finish(() => test.journal.watchFolders().first);
+  await tester.pump();
   return test;
 }
 

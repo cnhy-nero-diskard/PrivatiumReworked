@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' show sha256;
 
 /// A UUIDv7, which every record gets on the device that makes it. Ids sort by
 /// the time in them.
@@ -16,6 +19,13 @@ String newRecordId({DateTime? now, Random? random}) {
 /// record's id, it doesn't even say when it was made.
 String newDeviceId({Random? random}) =>
     _written(_randomBytes(random), version: 4);
+
+/// A UUIDv8 made out of [name], for what several devices may import. Each then
+/// has it under the same id, so this can never change.
+String importedRecordId(String name) => _written(
+  Uint8List.fromList(sha256.convert(utf8.encode(name)).bytes.sublist(0, 16)),
+  version: 8,
+);
 
 Uint8List _randomBytes(Random? random) {
   final source = random ?? Random.secure();

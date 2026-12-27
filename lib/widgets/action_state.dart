@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/imported.dart';
 import '../data/journal.dart';
 import '../data/journal_database.dart';
 import '../vault/biometric_seal.dart';
@@ -59,6 +60,8 @@ String? explain(Object error, StackTrace stack) {
     case JournalTooNew():
       return 'A newer version of Privatium has changed this journal. Update '
           'the app on this device to open it.';
+    case ImportException(:final message):
+      return message;
     case NameTaken():
       return 'There is already one by that name.';
     case JournalUnavailable() || TimeoutException():
