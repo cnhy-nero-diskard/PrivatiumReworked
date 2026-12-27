@@ -103,4 +103,40 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     expect(done, 1);
   });
+
+  testWidgets('for a search, suggests words but corrects none of them', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var done = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PrivateTextField.search(
+            controller: controller,
+            label: 'Search',
+            onDone: () => done++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.showKeyboard(find.byType(PrivateTextField));
+    final sent = tester.testTextInput.setClientArgs!;
+    expect(sent['enableIMEPersonalizedLearning'], isFalse);
+    expect(sent['enableSuggestions'], isTrue);
+    expect(sent['autocorrect'], isFalse);
+    expect(sent['textCapitalization'], 'TextCapitalization.none');
+    expect(sent['inputAction'], 'TextInputAction.search');
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).autofillHints,
+      isNull,
+    );
+
+    tester.testTextInput.enterText('light\nhouse');
+    expect(controller.text, 'light house');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    expect(done, 1);
+  });
 }

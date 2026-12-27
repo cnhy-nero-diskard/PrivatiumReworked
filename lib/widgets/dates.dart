@@ -9,6 +9,10 @@ String dayText(BuildContext context, Day day) {
   return '${words.formatMediumDate(date)}, ${words.formatYear(date)}';
 }
 
+/// [day] without its weekday, such as "Dec 26, 2026".
+String shortDayText(BuildContext context, Day day) =>
+    MaterialLocalizations.of(context).formatShortDate(day.toDateTime());
+
 /// The month that [day] is in, such as "December 2026".
 String monthText(BuildContext context, Day day) =>
     MaterialLocalizations.of(context).formatMonthYear(day.toDateTime());
@@ -30,3 +34,23 @@ String timeText(BuildContext context, ClockTime time) =>
       TimeOfDay(hour: time.hour, minute: time.minute),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
+
+/// Asks for a day, starting at [day]. It is from [first] to [last], which are
+/// moved if [day] is outside of them. Null if it was cancelled.
+Future<Day?> pickDay(
+  BuildContext context, {
+  required Day day,
+  Day? first,
+  Day? last,
+}) async {
+  final now = day.toDateTime();
+  final from = first?.toDateTime() ?? DateTime(1900);
+  final until = last?.toDateTime() ?? DateTime(2200);
+  final picked = await showDatePicker(
+    context: context,
+    initialDate: now,
+    firstDate: now.isBefore(from) ? now : from,
+    lastDate: now.isAfter(until) ? now : until,
+  );
+  return picked == null ? null : Day.of(picked);
+}

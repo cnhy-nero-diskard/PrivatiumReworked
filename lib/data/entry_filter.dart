@@ -40,6 +40,9 @@ final class EntryFilter {
   /// Whether everything gets through.
   bool get isEmpty => count == 0 && query == null;
 
+  /// The search on its own.
+  EntryFilter get onlyWords => EntryFilter(words: words);
+
   /// The [words] as a question to the search index: every one of them has to be
   /// there, or a longer word that starts with it. Null if there is nothing to
   /// ask, as the index only knows letters and numbers.

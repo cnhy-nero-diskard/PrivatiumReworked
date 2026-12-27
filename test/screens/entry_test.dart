@@ -183,7 +183,7 @@ void main() {
       expect(tombstone.deletedHlc, tombstone.updatedHlc);
       expect(tombstone.title, '');
       expect(tombstone.bodyText, '');
-      expect(find.text('New entry'), findsOneWidget);
+      expect(newEntry, findsOneWidget);
     });
 
     testWidgets('is not shown, or saved over, if its text is damaged', (
@@ -336,7 +336,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Leave'));
       await tester.pumpAndSettle();
-      expect(find.text('New entry'), findsOneWidget);
+      expect(newEntry, findsOneWidget);
       expect((await test.row(tester)).bodyText, 'We swam.');
     });
 

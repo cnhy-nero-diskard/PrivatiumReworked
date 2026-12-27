@@ -1,11 +1,18 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
 import '../data/entry_browser.dart';
+import '../data/entry_filter.dart';
 import '../data/journal.dart';
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/entry_list.dart';
+import '../widgets/filter_panel.dart';
+import '../widgets/named_list.dart';
+import '../widgets/page_keys.dart';
+import '../widgets/private_text_field.dart';
+import '../widgets/row_focus.dart';
 import 'change_password_screen.dart';
 import 'entry_screen.dart';
 import 'folders_screen.dart';
@@ -13,7 +20,12 @@ import 'settings_screen.dart';
 import 'tags_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 
-/// The open journal: everything in it, the newest first.
+/// The open journal: its entries by month, with a search and filters to find
+/// them again.
+///
+/// On a device to tap on, all there is to press is at the bottom, where a thumb
+/// gets to. Elsewhere the filters are next to the list, and there are keys for
+/// everything.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.vault});
 
@@ -26,83 +38,439 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final _journal = Journal(widget.vault.database);
   late final _browser = EntryBrowser(_journal);
+  final _words = TextEditingController();
+  final _wordsFocus = FocusNode();
   final _listFocus = FocusNode();
+  late final _pageFocus = FocusScopeNode(onKeyEvent: _onKey);
+  final _scaffold = GlobalKey<ScaffoldState>();
+
+  /// Whether the search is where the buttons were, on a device to tap on.
+  /// Elsewhere there is always room for it.
+  bool _searching = false;
+
+  Vault get _vault => widget.vault;
+
+  @override
+  void initState() {
+    super.initState();
+    _words.addListener(
+      () => _browser.filter = _browser.filter.copyWith(words: _words.text),
+    );
+  }
 
   @override
   void dispose() {
     _browser.dispose();
+    _words.dispose();
+    _wordsFocus.dispose();
     _listFocus.dispose();
+    _pageFocus.dispose();
     super.dispose();
   }
 
-  Vault get _vault => widget.vault;
-
-  void _open(Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  void _open(Widget page) {
+    _hideKeyboard();
+    openPage(context, page);
+  }
 
   void _create(EntryKind kind) =>
       _open(EntryScreen.create(vault: _vault, journal: _journal, kind: kind));
 
+  void _openFolders() => _open(FoldersScreen(journal: _journal));
+  void _openTags() => _open(TagsScreen(journal: _journal));
+  void _openSettings() => _open(SettingsScreen(vault: _vault));
+  void _lock() => _vault.lock(byHand: true);
+
+  /// Before something else comes to the front. Or it would be back, in front of
+  /// what was found, as soon as that is closed.
+  void _hideKeyboard() {
+    if (isTouch(context)) _wordsFocus.unfocus();
+  }
+
+  void _search() {
+    if (isTouch(context)) setState(() => _searching = true);
+    _scaffold.currentState?.closeDrawer();
+    _wordsFocus.requestFocus();
+    // To type something else right away.
+    _words.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _words.text.length,
+    );
+  }
+
+  void _stopSearching() {
+    _words.clear();
+    _wordsFocus.unfocus();
+    if (_searching) setState(() => _searching = false);
+  }
+
+  void _clear() {
+    _words.clear();
+    _browser.filter = const EntryFilter();
+  }
+
+  void _clearFilters() => _browser.filter = _browser.filter.onlyWords;
+
+  /// Goes from the search to what it found.
+  void _goToList() =>
+      isTouch(context) ? _wordsFocus.unfocus() : RowFocus.enter(_listFocus);
+
+  /// While nothing has the focus, the arrow down starts with the list.
+  KeyEventResult _onKey(FocusNode page, KeyEvent event) {
+    if (!page.hasPrimaryFocus ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.arrowDown) {
+      return KeyEventResult.ignored;
+    }
+    RowFocus.enter(_listFocus);
+    return KeyEventResult.handled;
+  }
+
+  final _searchKeys = command(LogicalKeyboardKey.keyF);
+  final _entryKeys = command(LogicalKeyboardKey.keyN);
+  final _noteKeys = command(LogicalKeyboardKey.keyN, shift: true);
+  final _settingsKeys = command(LogicalKeyboardKey.comma);
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Privatium'),
-      actions: [
-        IconButton(
-          tooltip: 'Folders',
-          icon: const Icon(Icons.folder_outlined),
-          onPressed: () => _open(FoldersScreen(journal: _journal)),
-        ),
-        IconButton(
-          tooltip: 'Tags',
-          icon: const Icon(Icons.label_outline),
-          onPressed: () => _open(TagsScreen(journal: _journal)),
-        ),
-        IconButton(
-          tooltip: 'Lock',
-          icon: const Icon(Icons.lock_outline),
-          onPressed: () => _vault.lock(byHand: true),
-        ),
-        IconButton(
-          tooltip: 'Settings',
-          icon: const Icon(Icons.settings_outlined),
-          onPressed: () => _open(SettingsScreen(vault: _vault)),
-        ),
-      ],
-    ),
-    floatingActionButton: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      spacing: 12,
-      children: [
-        FloatingActionButton.small(
-          heroTag: EntryKind.quickNote,
-          tooltip: 'New quick note',
-          onPressed: () => _create(EntryKind.quickNote),
-          child: const Icon(Icons.sticky_note_2_outlined),
-        ),
-        FloatingActionButton.extended(
-          heroTag: EntryKind.entry,
-          onPressed: () => _create(EntryKind.entry),
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('New entry'),
-        ),
-      ],
-    ),
-    body: EntryList(
-      browser: _browser,
-      focus: _listFocus,
-      onOpen: (entry) => _open(
-        EntryScreen.open(vault: _vault, journal: _journal, id: entry.id),
-      ),
-      above: [SliverToBoxAdapter(child: InList(child: _notices(context)))],
-      // The last one can be scrolled out from under the buttons.
-      below: 144,
+  Widget build(BuildContext context) => PageKeys(
+    keys: {
+      _searchKeys: _search,
+      _entryKeys: () => _create(EntryKind.entry),
+      _noteKeys: () => _create(EntryKind.quickNote),
+      _settingsKeys: _openSettings,
+    },
+    onEscape: _stopSearching,
+    focus: _pageFocus,
+    child: ListenableBuilder(
+      listenable: _browser,
+      builder: (context, _) =>
+          isTouch(context) ? _forTouch(context) : _forPointer(context),
     ),
   );
 
+  // For a device to tap on
+
+  Widget _forTouch(BuildContext context) => PopScope(
+    canPop: !_searching,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) _stopSearching();
+    },
+    child: Scaffold(
+      // Only there for the color of the status bar.
+      appBar: AppBar(toolbarHeight: 0, scrolledUnderElevation: 0),
+      body: LayoutBuilder(
+        builder: (context, space) => Column(
+          children: [
+            Expanded(
+              // Next to a camera in the screen of a phone that lies on its side.
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: _list(
+                  title: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Privatium',
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Not a bar of the Scaffold, which stays behind the keyboard.
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainer,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  children: [
+                    // The keyboard leaves no room for it on a phone that lies
+                    // on its side.
+                    if (!_browser.filter.isEmpty && space.maxHeight > 240)
+                      _summary,
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Row(children: _searching ? _searchBar : _buttons),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// What is used most is the closest to the thumb.
+  List<Widget> get _buttons => [
+    IconButton(
+      tooltip: 'Settings',
+      icon: const Icon(Icons.settings_outlined),
+      onPressed: _openSettings,
+    ),
+    IconButton(
+      tooltip: 'Lock',
+      icon: const Icon(Icons.lock_outline),
+      onPressed: _lock,
+    ),
+    _filterButton(_showFilters),
+    IconButton(
+      tooltip: 'Search',
+      icon: const Icon(Icons.search),
+      onPressed: _search,
+    ),
+    IconButton(
+      tooltip: 'New quick note',
+      icon: const Icon(Icons.sticky_note_2_outlined),
+      onPressed: () => _create(EntryKind.quickNote),
+    ),
+    const Spacer(),
+    FloatingActionButton(
+      heroTag: null,
+      tooltip: 'New entry',
+      elevation: 0,
+      onPressed: () => _create(EntryKind.entry),
+      child: const Icon(Icons.edit_outlined),
+    ),
+  ];
+
+  List<Widget> get _searchBar => [
+    IconButton(
+      tooltip: 'Close search',
+      icon: const Icon(Icons.arrow_back),
+      onPressed: _stopSearching,
+    ),
+    Expanded(child: _searchField),
+    _filterButton(_showFilters),
+  ];
+
+  Future<void> _showFilters() {
+    _hideKeyboard();
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: _filters,
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+              child: ListenableBuilder(
+                listenable: _browser,
+                // Below each other when the text is large.
+                builder: (context, _) => Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      onPressed: _browser.filter.count == 0
+                          ? null
+                          : _clearFilters,
+                      child: const Text('Clear'),
+                    ),
+                    FilledButton(
+                      onPressed: Navigator.of(context).pop,
+                      child: Text(switch (_browser.total) {
+                        0 => 'Show 0 entries',
+                        final total => 'Show ${countOfEntries(total)}',
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // For a pointer and a keyboard
+
+  Widget _forPointer(BuildContext context) {
+    final width = MediaQuery.widthOf(context);
+    final hasRoom = width >= 720;
+    const newEntry = Icon(Icons.edit_outlined);
+    return Scaffold(
+      key: _scaffold,
+      drawer: hasRoom ? null : Drawer(child: _sidebar(context)),
+      body: SafeArea(
+        child: Row(
+          children: [
+            if (hasRoom) SizedBox(width: 280, child: _sidebar(context)),
+            Expanded(
+              child: Column(
+                children: [
+                  InList(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          if (!hasRoom)
+                            _filterButton(
+                              () => _scaffold.currentState!.openDrawer(),
+                            ),
+                          Expanded(child: _searchField),
+                          IconButton(
+                            tooltip: withKeys(
+                              context,
+                              'New quick note',
+                              _noteKeys,
+                            ),
+                            icon: const Icon(Icons.sticky_note_2_outlined),
+                            onPressed: () => _create(EntryKind.quickNote),
+                          ),
+                          Tooltip(
+                            message: withKeys(context, 'New entry', _entryKeys),
+                            child: width >= 480
+                                ? FilledButton.icon(
+                                    icon: newEntry,
+                                    label: const Text('New entry'),
+                                    onPressed: () => _create(EntryKind.entry),
+                                  )
+                                : IconButton.filled(
+                                    icon: newEntry,
+                                    onPressed: () => _create(EntryKind.entry),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (!_browser.filter.isEmpty) InList(child: _summary),
+                  Expanded(child: _list()),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sidebar(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    child: Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: _filters,
+          ),
+        ),
+        const Divider(height: 1),
+        Tooltip(
+          message: withKeys(context, 'Lock', lockKeys),
+          child: ListTile(
+            leading: const Icon(Icons.lock_outline),
+            title: const Text('Lock'),
+            onTap: _lock,
+          ),
+        ),
+        Tooltip(
+          message: withKeys(context, 'Settings', _settingsKeys),
+          child: ListTile(
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Settings'),
+            onTap: _openSettings,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  // For both
+
+  /// Always the same one, which knows by itself when it has to change.
+  late final Widget _filters = FilterPanel(
+    browser: _browser,
+    onFolders: _openFolders,
+    onTags: _openTags,
+  );
+
+  Widget get _summary =>
+      FilterSummary(browser: _browser, onClear: _clearFilters);
+
+  Widget _filterButton(VoidCallback onPressed) {
+    final count = _browser.filter.count;
+    return IconButton(
+      tooltip: 'Filter',
+      icon: Semantics(
+        // Or a screen reader would only say the number.
+        label: count > 0 ? 'Filter, $count on' : null,
+        excludeSemantics: true,
+        // The icon doesn't get larger with the text, so the number shouldn't
+        // either.
+        child: MediaQuery.withNoTextScaling(
+          child: Badge.count(
+            count: count,
+            isLabelVisible: count > 0,
+            child: const Icon(Icons.filter_list),
+          ),
+        ),
+      ),
+      onPressed: onPressed,
+    );
+  }
+
+  Widget get _searchField => CallbackShortcuts(
+    bindings: {const SingleActivator(LogicalKeyboardKey.arrowDown): _goToList},
+    child: ListenableBuilder(
+      listenable: _words,
+      builder: (context, _) => PrivateTextField.search(
+        controller: _words,
+        focusNode: _wordsFocus,
+        label: withKeys(context, 'Search', _searchKeys),
+        suffix: _words.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close),
+                onPressed: _words.clear,
+              ),
+        onDone: _goToList,
+      ),
+    ),
+  );
+
+  Widget _list({Widget? title}) => EntryList(
+    browser: _browser,
+    focus: _listFocus,
+    onOpen: (entry) =>
+        _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id)),
+    onClear: _clear,
+    above: [
+      // Not in the way of what someone is looking for.
+      SliverVisibility(
+        visible: _browser.filter.isEmpty,
+        maintainState: true,
+        sliver: SliverToBoxAdapter(
+          child: InList(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [?title, _notices],
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
   /// What to do about the vault, if anything.
-  Widget _notices(BuildContext context) => Padding(
+  Widget get _notices => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,13 +485,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 "don't need the code next time.",
               ),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () =>
-                  _open(ChangePasswordScreen(vault: _vault, forgotten: true)),
+              onTap: () => openPage(
+                context,
+                ChangePasswordScreen(vault: _vault, forgotten: true),
+              ),
             ),
           ),
         BiometricOffer(
           vault: _vault,
-          onTurnOn: () => _open(TurnOnBiometricsScreen(vault: _vault)),
+          onTurnOn: () =>
+              openPage(context, TurnOnBiometricsScreen(vault: _vault)),
         ),
       ],
     ),

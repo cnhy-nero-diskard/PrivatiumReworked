@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'page_keys.dart';
 import 'private_text_field.dart';
 
 /// The tags of an entry, and a field to add one. While typing, it suggests the
@@ -87,26 +88,28 @@ class _TagFieldState extends State<TagField> {
               ),
           ],
         ),
-      RawAutocomplete<String>(
-        textEditingController: _controller,
-        focusNode: _focus,
-        optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
-        optionsBuilder: _suggestions,
-        onSelected: _add,
-        fieldViewBuilder: (context, controller, focus, submit) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: PrivateTextField(
-            controller: controller,
-            focusNode: focus,
-            label: 'Add a tag',
-            words: true,
-            capitals: false,
-            plain: true,
-            onDone: submit,
+      EscapeToPage(
+        child: RawAutocomplete<String>(
+          textEditingController: _controller,
+          focusNode: _focus,
+          optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
+          optionsBuilder: _suggestions,
+          onSelected: _add,
+          fieldViewBuilder: (context, controller, focus, submit) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: PrivateTextField(
+              controller: controller,
+              focusNode: focus,
+              label: 'Add a tag',
+              words: true,
+              capitals: false,
+              plain: true,
+              onDone: submit,
+            ),
           ),
+          optionsViewBuilder: (context, select, options) =>
+              _Suggestions(options, known: widget.known, onSelected: select),
         ),
-        optionsViewBuilder: (context, select, options) =>
-            _Suggestions(options, known: widget.known, onSelected: select),
       ),
     ],
   );

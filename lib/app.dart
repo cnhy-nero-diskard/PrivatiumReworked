@@ -11,6 +11,7 @@ import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'vault/vault.dart';
+import 'widgets/page_keys.dart';
 import 'widgets/quit_guard.dart';
 
 const _seedColor = Color(0xFF3B6A62);
@@ -81,10 +82,17 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
     await widget.end();
   }
 
+  void _lock() {
+    // Setup has something else to lose.
+    if (widget.vault.status == VaultStatus.unlocked) {
+      widget.vault.lock(byHand: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final vault = widget.vault;
-    return ListenableBuilder(
+    final app = ListenableBuilder(
       listenable: vault,
       builder: (context, _) => MaterialApp(
         // A new key throws away every open page and dialog, so nothing that
@@ -108,6 +116,7 @@ class _PrivatiumAppState extends State<PrivatiumApp> {
         },
       ),
     );
+    return CallbackShortcuts(bindings: {lockKeys: _lock}, child: app);
   }
 }
 

@@ -1,0 +1,404 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+import 'package:privatium/screens/entry_screen.dart';
+import 'package:privatium/screens/settings_screen.dart';
+import 'package:privatium/screens/unlock_screen.dart';
+import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/entry_tile.dart';
+import 'package:privatium/widgets/filter_panel.dart';
+import 'package:privatium/widgets/private_text_field.dart';
+
+import '../support/journal_app.dart';
+import '../support/test_vault.dart';
+
+const _computers = TargetPlatformVariant({
+  TargetPlatform.macOS,
+  TargetPlatform.windows,
+});
+
+/// Four entries, two of them in Travel.
+Future<TestVault> _openFew(WidgetTester tester) =>
+    openJournal(tester, const {}, (journal) async {
+      final travel = await journal.createFolder(name: 'Travel', color: 1);
+      for (final (place, title) in [
+        'Lighthouse',
+        'Night train',
+        'First week',
+        'Light bulbs',
+      ].indexed) {
+        await journal.saveEntry(
+          title,
+          EntryContent(
+            kind: EntryKind.entry,
+            day: Day(2026, 9, 20 - place),
+            title: title,
+            body: plainText('It was light out.'),
+            folderId: place < 2 ? travel : null,
+            tagIds: [await journal.tagNamed('tag $place')],
+          ),
+        );
+      }
+    }, 4);
+
+extension on WidgetTester {
+  /// Changes the size of the window, in logical pixels.
+  Future<void> resize(double width, double height) async {
+    view.physicalSize = Size(width, height) * view.devicePixelRatio;
+    await pumpAndSettle();
+  }
+
+  /// Presses [key] together with Cmd on a Mac, and with Ctrl elsewhere.
+  Future<void> command(LogicalKeyboardKey key, {bool shift = false}) async {
+    final held = [
+      defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft,
+      if (shift) LogicalKeyboardKey.shiftLeft,
+    ];
+    for (final each in held) {
+      await sendKeyDownEvent(each);
+    }
+    await sendKeyEvent(key);
+    for (final each in held.reversed) {
+      await sendKeyUpEvent(each);
+    }
+    await pumpAndSettle();
+  }
+
+  Future<void> pressKey(LogicalKeyboardKey key) async {
+    await sendKeyEvent(key);
+    await pumpAndSettle();
+  }
+
+  /// The title of the entry in the list that has the focus.
+  String? get focused => primaryFocus?.context
+      ?.findAncestorWidgetOfExactType<EntryTile>()
+      ?.entry
+      .title
+      .replaceAll(RegExp('[\x02\x03]'), '');
+
+  Future<void> seeTitles(int count) async {
+    await until(
+      () => find.byType(EntryTile).evaluate().length == count,
+      reason: 'to see $count entries',
+    );
+    await pumpAndSettle();
+  }
+}
+
+Finder get _words => find.byType(PrivateTextField);
+Finder get _page => find.byType(EntryScreen);
+
+void main() {
+  group('on a phone', () {
+    testWidgets('everything to press is where a thumb gets to', (tester) async {
+      await _openFew(tester);
+      await tester.choose(find.text('Not now'));
+      final buttons = find.byWidgetPredicate(
+        (each) => each is IconButton || each is FloatingActionButton,
+      );
+      expect(buttons, findsNWidgets(6));
+      for (final button in buttons.evaluate()) {
+        final place = tester.getRect(find.byWidget(button.widget));
+        expect(place.top, greaterThan(900 * 0.8), reason: '${button.widget}');
+      }
+      for (final guideline in [
+        androidTapTargetGuideline,
+        labeledTapTargetGuideline,
+        textContrastGuideline,
+      ]) {
+        await expectLater(tester, meetsGuideline(guideline));
+      }
+
+      // Also what they open.
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.see(find.text('Show 4 entries'));
+      expect(
+        tester.getRect(find.text('Show 4 entries')).top,
+        greaterThan(900 * 0.8),
+      );
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await tester.choose(find.widgetWithText(ChoiceChip, 'Travel'));
+      await tester.see(find.text('Show 2 entries'));
+      await tester.choose(find.text('Show 2 entries'));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    });
+
+    testWidgets('the search is right above the keyboard', (tester) async {
+      await _openFew(tester);
+      await tester.choose(find.byTooltip('Search'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 330);
+      tester.testTextInput.enterText('light');
+      await tester.see(find.text('4 entries'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(_words).bottom, inInclusiveRange(540, 570));
+      expect(tester.getRect(find.text('4 entries')).bottom, lessThan(520));
+    });
+
+    testWidgets('there is something to see when it lies on its side', (
+      tester,
+    ) async {
+      await _openFew(tester);
+      await tester.resize(740, 360);
+      await tester.choose(find.byTooltip('Search'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      tester.testTextInput.enterText('lighth');
+      await tester.seeTitles(1);
+      final list = tester.getRect(find.byType(CustomScrollView));
+      expect(tester.getRect(_words).bottom, lessThanOrEqualTo(160));
+      expect(
+        tester.getRect(find.text('Lighthouse')).bottom,
+        lessThan(list.bottom),
+      );
+    });
+
+    testWidgets('large text fits on a small screen', (tester) async {
+      await _openFew(tester);
+      // Anything that doesn't fit is an error.
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.resize(320, 568);
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.scrollAndTap(find.widgetWithText(ChoiceChip, 'Travel'));
+      await tester.see(find.text('Show 2 entries'));
+      await tester.choose(find.text('Show 2 entries'));
+      await tester.choose(find.byTooltip('Search'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      tester.testTextInput.enterText('light');
+      await tester.see(find.text('2 entries'));
+      await tester.pumpAndSettle();
+    });
+  });
+
+  group('on a computer', () {
+    testWidgets('the filters are next to the list', (tester) async {
+      await _openFew(tester);
+      await tester.resize(1100, 760);
+      expect(find.byTooltip('Filter'), findsNothing);
+      final panel = tester.getRect(find.byType(FilterPanel));
+      final list = tester.getRect(find.byType(CustomScrollView));
+      expect(panel.right, lessThanOrEqualTo(list.left));
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Travel'));
+      await tester.seeTitles(2);
+      expect(find.text('2 entries'), findsOneWidget);
+    }, variant: _computers);
+
+    testWidgets('they are behind a button in a narrow window', (tester) async {
+      await _openFew(tester);
+      await tester.resize(500, 700);
+      expect(find.byType(FilterPanel), findsNothing);
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Travel'));
+      await tester.seeTitles(2);
+
+      // Escape takes away the filters in front of the list, and then the search.
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(find.byType(FilterPanel), findsNothing);
+      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+
+      // Making the window wider with the filters open doesn't lose anything.
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.resize(1000, 700);
+      expect(find.byType(FilterPanel), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Travel'))
+            .selected,
+        isTrue,
+      );
+      await tester.resize(360, 400);
+    }, variant: _computers);
+
+    testWidgets('there are keys for everything', (tester) async {
+      final test = await _openFew(tester);
+      await tester.resize(1100, 760);
+
+      await tester.command(LogicalKeyboardKey.keyN);
+      await tester.see(_page);
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('Written without a mouse');
+      await tester.pump();
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.seeHome();
+      await tester.seeTitles(5);
+
+      await tester.command(LogicalKeyboardKey.keyN, shift: true);
+      await tester.see(find.text("What's on your mind?"));
+      await tester.pumpAndSettle();
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      await tester.seeHome();
+
+      // From the search to what it found, and from there to an entry and back.
+      await tester.command(LogicalKeyboardKey.keyF);
+      tester.testTextInput.enterText('light');
+      await tester.seeTitles(4);
+      await tester.pressKey(LogicalKeyboardKey.arrowDown);
+      expect(tester.focused, 'Lighthouse');
+      await tester.pressKey(LogicalKeyboardKey.arrowDown);
+      expect(tester.focused, 'Night train');
+      await tester.pressKey(LogicalKeyboardKey.enter);
+      await tester.see(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(PrivateTextField, 'Night train'),
+        findsOneWidget,
+      );
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.seeHome();
+      expect(tester.focused, 'Night train');
+      await tester.pressKey(LogicalKeyboardKey.arrowUp);
+      expect(tester.focused, 'Lighthouse');
+
+      // The search is still there, to type another one over it.
+      await tester.command(LogicalKeyboardKey.keyF);
+      final field = tester.widget<PrivateTextField>(_words);
+      expect(field.focusNode!.hasPrimaryFocus, isTrue);
+      expect(field.controller.selection.textInside('light'), 'light');
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.seeTitles(5);
+      expect(field.controller.text, isEmpty);
+
+      // Nothing has the focus now, so the arrow starts with the list.
+      await tester.pressKey(LogicalKeyboardKey.arrowDown);
+      expect(tester.focused, 'Written without a mouse');
+
+      await tester.command(LogicalKeyboardKey.comma);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(find.byType(SettingsScreen), findsNothing);
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      expect(test.vault.status, VaultStatus.locked);
+    }, variant: _computers);
+
+    testWidgets('Escape closes only what is in front', (tester) async {
+      await _openFew(tester);
+      await tester.resize(1100, 760);
+      await tester.openEntry('First week');
+
+      Future<void> escapeFrom(Finder front, {required String reason}) async {
+        expect(front, findsWidgets, reason: reason);
+        await tester.pressKey(LogicalKeyboardKey.escape);
+        expect(front, findsNothing, reason: reason);
+        expect(_page, findsOneWidget, reason: reason);
+      }
+
+      await tester.choose(find.byTooltip('Delete'));
+      await escapeFrom(find.byType(AlertDialog), reason: 'a question');
+      await tester.choose(find.byTooltip('Change the date'));
+      await escapeFrom(find.byType(DatePickerDialog), reason: 'the calendar');
+      await tester.choose(find.byTooltip('Change the folder'));
+      await escapeFrom(find.text('New folder…'), reason: 'a menu');
+      await tester.type('Add a tag', 'tag');
+      await tester.pumpAndSettle();
+      await escapeFrom(find.text('New tag “tag”'), reason: 'the suggestions');
+
+      // The menu of the editor.
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(QuillEditor)) + const Offset(40, 12),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await escapeFrom(
+        find.textContaining(RegExp('select all', caseSensitive: false)),
+        reason: 'the menu of the text',
+      );
+
+      // There is nothing in front any more.
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.seeHome();
+    }, variant: _computers);
+
+    testWidgets('a Mac gets Escape before a page does', (tester) async {
+      await _openFew(tester);
+      await tester.resize(1100, 760);
+
+      // Someone may be in the middle of a character, such as é or a Japanese
+      // one, and only want to take that back. The Mac then keeps the key to
+      // itself. Here it does so by not answering, as it does in other tests.
+      Future<void> escapeIn(Finder field) async {
+        await tester.choose(field);
+        const escape = LogicalKeyboardKey.escape;
+        expect(await KeyEventSimulator.simulateKeyDownEvent(escape), isFalse);
+        await KeyEventSimulator.simulateKeyUpEvent(escape);
+        await tester.pumpAndSettle();
+        expect(field, findsOneWidget);
+      }
+
+      await tester.enterText(_words, 'light');
+      await escapeIn(_words);
+      expect(find.widgetWithText(PrivateTextField, 'light'), findsOneWidget);
+      await tester.openEntry('First week');
+      await escapeIn(find.widgetWithText(PrivateTextField, 'First week'));
+      await escapeIn(find.byType(QuillEditor));
+      await escapeIn(find.widgetWithText(PrivateTextField, 'Add a tag'));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('the keys to lock work everywhere, and nothing gets lost', (
+      tester,
+    ) async {
+      final test = await _openFew(tester);
+      await tester.openEntry('First week');
+      await tester.enterText(find.byType(PrivateTextField).first, 'New title');
+      await tester.choose(find.byTooltip('Delete'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.byType(UnlockScreen));
+      expect(test.vault.status, VaultStatus.locked);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.text('New title'));
+      expect(find.byType(EntryTile), findsNWidgets(4));
+    }, variant: _computers);
+
+    testWidgets('and do nothing before there is a journal', (tester) async {
+      final test = await TestVault.empty(tester);
+      await tester.pumpApp(test);
+      await tester.type('New password', testPassword);
+      await tester.type('Repeat new password', testPassword);
+      await tester.scrollAndTap(find.text('Continue'));
+      await tester.see(find.text('Write down your recovery code'));
+      final words = tester.shownWords;
+      await tester.command(LogicalKeyboardKey.keyL);
+      expect(tester.shownWords, words);
+      expect(test.vault.newJournal, isNotNull);
+    }, variant: _computers);
+
+    testWidgets('the buttons name their keys', (tester) async {
+      await openJournal(tester);
+      await tester.resize(1100, 760);
+      final isMac = defaultTargetPlatform == TargetPlatform.macOS;
+      for (final name
+          in isMac
+              ? [
+                  'New entry (⌘N)',
+                  'New quick note (⇧⌘N)',
+                  'Lock (⌘L)',
+                  'Settings (⌘,)',
+                ]
+              : [
+                  'New entry (Ctrl+N)',
+                  'New quick note (Ctrl+Shift+N)',
+                  'Lock (Ctrl+L)',
+                  'Settings (Ctrl+,)',
+                ]) {
+        expect(find.byTooltip(name), findsOneWidget);
+      }
+      expect(
+        find.text(isMac ? 'Search (⌘F)' : 'Search (Ctrl+F)'),
+        findsOneWidget,
+      );
+    }, variant: _computers);
+  });
+}

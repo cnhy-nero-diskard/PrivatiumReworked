@@ -7,6 +7,7 @@ import 'action_state.dart';
 import 'dates.dart';
 import 'entry_tile.dart';
 import 'named_list.dart';
+import 'page_keys.dart';
 import 'row_focus.dart';
 
 /// The entries that [browser] has, month by month. The name of the month stays
@@ -17,8 +18,8 @@ class EntryList extends StatefulWidget {
     required this.browser,
     required this.focus,
     required this.onOpen,
+    required this.onClear,
     this.above = const [],
-    this.below = 0,
   });
 
   final EntryBrowser browser;
@@ -27,22 +28,23 @@ class EntryList extends StatefulWidget {
   final FocusNode focus;
   final ValueChanged<EntryListItem> onOpen;
 
+  /// Takes the filter away. Offered when nothing gets through it.
+  final VoidCallback onClear;
+
   /// Slivers that scroll away with the entries.
   final List<Widget> above;
-
-  /// How much room to leave after the last one, for buttons that are in front.
-  final double below;
 
   @override
   State<EntryList> createState() => _EntryListState();
 }
 
 class _EntryListState extends State<EntryList> {
-  late EntryFilter _shown = widget.browser.shown;
+  late EntryFilter _shown;
 
   @override
   void initState() {
     super.initState();
+    _shown = widget.browser.shown;
     widget.browser.addListener(_onBrowse);
   }
 
@@ -68,7 +70,7 @@ class _EntryListState extends State<EntryList> {
   }
 
   @override
-  Widget build(BuildContext context) => RowFocus(
+  Widget build(BuildContext context) => RowFocus<EntryTile>(
     node: widget.focus,
     child: NotificationListener(
       onNotification: _onScroll,
@@ -77,16 +79,25 @@ class _EntryListState extends State<EntryList> {
         builder: (context, _) => CustomScrollView(
           // Also on a computer, for the keys that scroll a page.
           primary: true,
+          keyboardDismissBehavior: isTouch(context)
+              ? ScrollViewKeyboardDismissBehavior.onDrag
+              : ScrollViewKeyboardDismissBehavior.manual,
           slivers: [
             ...widget.above,
             // It takes a few milliseconds, too short for anything that moves.
             for (final month in widget.browser.months ?? const <EntryMonth>[])
               _month(month),
             if (_end case final end?)
-              SliverToBoxAdapter(
-                child: Padding(padding: const EdgeInsets.all(24), child: end),
-              ),
-            SliverPadding(padding: EdgeInsets.only(bottom: widget.below)),
+              // In the middle, if there is nothing else.
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: end),
+                ),
+              )
+            else
+              const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
           ],
         ),
       ),
@@ -115,9 +126,20 @@ class _EntryListState extends State<EntryList> {
     EntryBrowser(failure: (final error, final stack)) => InList(
       child: ProblemText(explain(error, stack) ?? ''),
     ),
-    EntryBrowser(months: []) => const Text(
+    EntryBrowser(months: [], shown: EntryFilter(isEmpty: true)) => const Text(
       'Your journal is open, and still empty.',
       textAlign: TextAlign.center,
+    ),
+    EntryBrowser(months: []) => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        const Text('Nothing found.'),
+        TextButton(
+          onPressed: widget.onClear,
+          child: const Text('Show everything'),
+        ),
+      ],
     ),
     _ => null,
   };
