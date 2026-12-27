@@ -1,0 +1,49 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../data/journal.dart';
+import '../imports/diaro_file.dart';
+import '../imports/import_file.dart';
+import '../widgets/action_state.dart';
+import '../widgets/narrow_page.dart';
+import 'import_preview_screen.dart';
+
+/// Asks for a file from Diaro, and shows what is in it.
+class ImportDiaroScreen extends StatefulWidget {
+  const ImportDiaroScreen({super.key, required this.journal});
+
+  final Journal journal;
+
+  @override
+  State<ImportDiaroScreen> createState() => _ImportDiaroScreenState();
+}
+
+class _ImportDiaroScreenState extends State<ImportDiaroScreen>
+    with ActionState {
+  void _choose() => run(() async {
+    final file = await ImportFile.choose();
+    if (file == null) return;
+    try {
+      final imported = await readDiaroFile(file);
+      final entries = await widget.journal.newIn(imported);
+      if (mounted) {
+        ImportPreviewScreen.open(context, widget.journal, imported, entries);
+      }
+    } finally {
+      await file.close();
+    }
+  });
+
+  @override
+  Widget build(BuildContext context) => NarrowPage(
+    appBar: AppBar(title: const Text('Import from Diaro')),
+    text:
+        'In Diaro, go to Settings, Data, Backup & restore. Press + and choose '
+        '“Create backup file”, which is the one that isn’t encrypted. Then '
+        'choose that file here.\n\n'
+        'A CSV file from Diaro works too.',
+    children: [
+      if (problem case final problem?) ProblemText(problem),
+      ActionButton(label: 'Choose a file', busy: busy, onPressed: _choose),
+    ],
+  );
+}

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/journal.dart';
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/page_keys.dart';
 import 'change_password_screen.dart';
+import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 
@@ -58,6 +60,15 @@ class SettingsScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () =>
                     openPage(context, NewRecoveryCodeScreen(vault: vault)),
+              ),
+              ListTile(
+                title: const Text('Import'),
+                subtitle: const Text('From Diaro or the old Privatium'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openPage(
+                  context,
+                  ImportScreen(journal: Journal(vault.database)),
+                ),
               ),
             ],
           ),

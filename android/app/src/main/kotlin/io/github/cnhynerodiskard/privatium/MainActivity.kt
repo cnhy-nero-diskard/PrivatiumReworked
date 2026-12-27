@@ -1,12 +1,15 @@
 package io.github.cnhynerodiskard.privatium
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var lockAlarm: LockAlarm? = null
+    private val importFile = ImportFile(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots and screen recording of every screen, and blanks the
@@ -20,10 +23,26 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         BiometricSeal(this).register(messenger)
         lockAlarm = LockAlarm(applicationContext, messenger)
+        importFile.register(messenger)
+        // The Dart side is keepScreenOn in lib/widgets/screen.dart.
+        MethodChannel(messenger, "privatium/screen").setMethodCallHandler { call, result ->
+            if (call.arguments == true) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            result.success(null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        importFile.onActivityResult(requestCode, data)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         lockAlarm?.dispose()
+        importFile.dispose()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

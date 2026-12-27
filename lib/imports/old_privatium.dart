@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import '../data/columns.dart';
 import '../data/day.dart';
@@ -203,33 +202,41 @@ final class OldPrivatium {
     final sealed = {for (final text in stored) text: ?SealedText.of(text)};
     final texts = [...sealed.values];
 
-    // All of them can take minutes, so first a few to see if the password is
-    // right. The last are the newest, in case it was another one before.
-    final last = max(0, texts.length - 16);
-    final some = [
-      for (var at = 0; at < last; at += last ~/ 48 + 1) texts[at],
-      ...texts.skip(last),
-    ];
-    final tried = await OldCipher.openAll(
-      some,
-      password: _password,
-      isStopped: () => _isStopped,
-    );
-    if (some.isNotEmpty && tried.nonNulls.isEmpty) {
-      throw const ImportException(
-        "That encryption key doesn't open this journal. Check that it's the "
-        'one the old Privatium had.',
+    Future<List<String?>> open(
+      List<SealedText> texts, [
+      void Function(int done)? onProgress,
+    ]) async {
+      final opened = await OldCipher.openAll(
+        texts,
+        password: _password,
+        onProgress: onProgress,
+        isStopped: () => _isStopped,
       );
+      if (_isStopped) throw const ImportException('This was stopped.');
+      if (texts.isNotEmpty && opened.nonNulls.isEmpty) {
+        throw const ImportException(
+          "That encryption key doesn't open this journal. Check that it's the "
+          'one the old Privatium had.',
+        );
+      }
+      return opened;
     }
 
+    // All of them can take minutes, so a few come first to find out whether the
+    // password is right. The last are the newest, as it may have been another
+    // one before.
+    final last = texts.length - 16;
+    if (last > 48) {
+      await open([
+        for (var at = 0; at < last; at += last ~/ 48) texts[at],
+        ...texts.skip(last),
+      ]);
+    }
     onProgress?.call(0, texts.length);
-    final opened = await OldCipher.openAll(
+    final opened = await open(
       texts,
-      password: _password,
-      onProgress: (done) => onProgress?.call(done, texts.length),
-      isStopped: () => _isStopped,
+      (done) => onProgress?.call(done, texts.length),
     );
-    if (_isStopped) throw const ImportException('This was stopped.');
     return Map.fromIterables(sealed.keys, opened);
   }
 

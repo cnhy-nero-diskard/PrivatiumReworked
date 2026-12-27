@@ -1,0 +1,347 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/widgets/action_state.dart';
+import 'package:privatium/widgets/entry_tile.dart';
+
+import '../support/fake_supabase.dart';
+import '../support/import_app.dart';
+import '../support/import_files.dart';
+import '../support/journal_app.dart';
+import '../support/test_vault.dart';
+
+final _sample = File('test/imports/old_sample.csv').readAsStringSync();
+
+extension on WidgetTester {
+  Future<void> openImport(String from) async {
+    await choose(find.byTooltip(RegExp('^Settings')));
+    await scrollUntilVisible(find.text('Import'), 100);
+    await choose(find.text('Import'));
+    await choose(find.text(from));
+  }
+
+  Future<void> chooseFile() async {
+    await tap(find.text('Choose a file'));
+    await pump();
+    await until(
+      () => find.byType(CircularProgressIndicator).evaluate().isEmpty,
+      reason: 'the file to be read',
+    );
+    await pumpAndSettle();
+  }
+
+  /// Presses the button at the bottom, and waits until it has done its work.
+  Future<void> add(String label) async {
+    await tap(find.text(label));
+    await see(find.text('All done'));
+    await pumpAndSettle();
+  }
+
+  /// The numbers on the page, by what they are of.
+  Map<String, String> get counts => {
+    for (final tile in widgetList<ListTile>(find.byType(ListTile)))
+      if (tile.trailing case Text(data: final number?))
+        (tile.title! as Text).data!: number,
+  };
+
+  /// What is listed as unread.
+  List<String> get unread => [
+    for (final tile in widgetList<ListTile>(find.byType(ListTile)))
+      if (tile.trailing == null)
+        '${(tile.title! as Text).data}: ${(tile.subtitle! as Text).data}',
+  ];
+
+  String get problem => widget<ProblemText>(find.byType(ProblemText)).problem;
+}
+
+void main() {
+  group('from Diaro', () {
+    testWidgets('a CSV file is shown first, and then added', (tester) async {
+      final picker = FakeFilePicker(tester)
+        ..chosen = FakeFile.text('$_sample\n,No date,,,,,,\n');
+      final test = await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+
+      expect(find.text('Add these entries?'), findsOneWidget);
+      expect(tester.counts, {
+        'To add': '5',
+        'Skipped': '0',
+        "Couldn't be read": '1',
+      });
+      expect(find.text('From Nov 5, 2024 to Jun 8, 2025'), findsOneWidget);
+      expect(tester.unread, ['Row 8: It has no date.']);
+      expect(picker.isOpen, isFalse);
+      expect(await test.rows(tester), isEmpty);
+
+      await tester.add('Add 5 entries');
+      expect(tester.counts['Added'], '5');
+      expect(tester.unread, hasLength(1));
+      expect(await test.rows(tester), hasLength(5));
+
+      // And there they are.
+      await tester.choose(find.text('Done'));
+      await tester.see(find.byType(EntryTile));
+      expect(find.text('Morning Reflection'), findsOneWidget);
+      expect(find.text('9:00 PM'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Family Time'), 100);
+    });
+
+    testWidgets('the same file again adds nothing', (tester) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(_sample);
+      final test = await openJournal(tester);
+      for (var time = 1; time <= 2; time++) {
+        await tester.openImport('From Diaro');
+        await tester.chooseFile();
+        if (time == 1) await tester.add('Add 5 entries');
+        if (time == 2) {
+          expect(find.text('Nothing new'), findsOneWidget);
+          expect(tester.counts, {
+            'To add': '0',
+            'Skipped': '5',
+            "Couldn't be read": '0',
+          });
+        }
+        await tester.choose(find.text('Done'));
+      }
+      expect(await test.rows(tester), hasLength(5));
+    });
+
+    testWidgets('a backup, whose photos stay behind', (tester) async {
+      final xml = diaroXml({
+        'diaro_entries': [
+          {'uid': 'a', 'date': '0', 'tz_offset': '+08:00', 'title': 'A walk'},
+        ],
+        'diaro_attachments': [
+          {'uid': 'p', 'entry_uid': 'a', 'filename': 'one.jpg'},
+          {'uid': 'q', 'entry_uid': 'a', 'filename': 'two.jpg'},
+        ],
+      });
+      FakeFilePicker(tester).chosen = FakeFile(
+        zipOf({
+          'DiaroBackup.xml': utf8.encode(xml),
+          // Larger than what is read in one go.
+          'media/photo/one.jpg': List.filled(3 << 20, 7),
+        }, packed: false),
+      );
+      final test = await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.counts, {
+        'To add': '1',
+        'Skipped': '0',
+        "Couldn't be read": '0',
+        'Photos and other files': '2',
+      });
+      await tester.add('Add 1 entry');
+      final entry = await test.row(tester);
+      expect(entry.source, EntrySource.diaro);
+      expect(entry.sourceRef, 'a');
+    });
+
+    testWidgets('choosing nothing changes nothing', (tester) async {
+      FakeFilePicker(tester);
+      await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(find.byType(ProblemText), findsNothing);
+      expect(find.text('Choose a file'), findsOneWidget);
+    });
+
+    testWidgets('a file that is no good says why', (tester) async {
+      final picker = FakeFilePicker(tester)..chosen = FakeFile.text('Hello');
+      await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.problem, contains("isn't a CSV file from Diaro"));
+      expect(picker.isOpen, isFalse);
+
+      picker.problem = 'elsewhere';
+      await tester.chooseFile();
+      expect(tester.problem, contains('Save it on this device first'));
+
+      picker.problem = 'unreadable';
+      await tester.chooseFile();
+      expect(tester.problem, contains("can't be read"));
+    });
+
+    testWidgets('what goes wrong while adding is said', (tester) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(_sample);
+      final test = await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      await tester.finish(
+        () => test.database.customStatement(
+          'CREATE TRIGGER full BEFORE INSERT ON entries '
+          "BEGIN SELECT RAISE(ABORT, 'full'); END",
+        ),
+      );
+      await tester.tap(find.text('Add 5 entries'));
+      await tester.see(find.byType(ProblemText));
+      expect(tester.problem, contains("can't be used right now"));
+      expect(await test.rows(tester), isEmpty);
+
+      await tester.finish(
+        () => test.database.customStatement('DROP TRIGGER full'),
+      );
+      await tester.pumpAndSettle();
+      await tester.add('Add 5 entries');
+      expect(find.byType(ProblemText), findsNothing);
+      expect(await test.rows(tester), hasLength(5));
+    });
+  });
+
+  group('from the old Privatium', () {
+    final address = Uri.parse('https://abcd.supabase.co');
+
+    Future<FakeSupabase> start(WidgetTester tester) async {
+      final project = (await tester.runAsync(
+        FakeSupabase.startWithOldJournal,
+      ))!;
+      redirect(address, to: project.address);
+      return project;
+    }
+
+    Future<void> fill(
+      WidgetTester tester, {
+      String address = 'https://abcd.supabase.co',
+      String password = oldPassword,
+    }) async {
+      await tester.type('Address of the project', address);
+      await tester.type('Key of the project', FakeSupabase.key);
+      await tester.type('Encryption key', password);
+    }
+
+    final look = find.text('Look what is there');
+
+    testWidgets('its entries are shown first, and then added', (tester) async {
+      final screen = watchScreen(tester);
+      final project = await start(tester);
+      final test = await openJournal(tester);
+      await tester.openImport('From the old Privatium');
+      await fill(tester);
+      await tester.scrollAndTap(look);
+      await tester.see(find.textContaining(RegExp(r'^Opened \d+ of 35 texts')));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(screen, [true]);
+
+      await tester.see(find.text('Add these entries?'));
+      await tester.pumpAndSettle();
+      expect(screen, [true, false]);
+      expect(tester.counts, {
+        'To add': '6',
+        'Without a time': '1',
+        'Skipped': '0',
+        "Couldn't be read": '6',
+      });
+      await tester.scrollUntilVisible(find.text('Entry 10'), 100);
+      expect(tester.unread, contains("Entry 10: Its date can't be read."));
+
+      await tester.add('Add 6 entries');
+      expect(await test.rows(tester), hasLength(6));
+      expect({for (final asked in project.asked) asked.method}, {'GET'});
+
+      await tester.choose(find.text('Done'));
+      await tester.see(find.text('Buy milk'));
+      expect(find.text('Secret one'), findsNothing);
+    });
+
+    testWidgets('nothing that was typed is kept', (tester) async {
+      watchScreen(tester);
+      await start(tester);
+      final test = await openJournal(tester);
+      await tester.openImport('From the old Privatium');
+      await fill(tester);
+      await tester.scrollAndTap(look);
+      await tester.see(find.text('Add these entries?'));
+      await tester.pumpAndSettle();
+      await tester.add('Add 6 entries');
+
+      final meta = await tester.finish(
+        () => test.database.select(test.database.meta).get(),
+      );
+      final written = '${await test.everything(tester)} $meta';
+      for (final typed in [address.host, FakeSupabase.key, oldPassword]) {
+        expect(written, isNot(contains(typed)));
+      }
+      await tester.choose(find.text('Done'));
+      await tester.openImport('From the old Privatium');
+      for (final label in [
+        'Address of the project',
+        'Key of the project',
+        'Encryption key',
+      ]) {
+        final field = tester.widget<EditableText>(
+          find.descendant(
+            of: find.widgetWithText(TextField, label),
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(field.controller.text, isEmpty, reason: label);
+      }
+    });
+
+    testWidgets('what is typed wrong is said', (tester) async {
+      final screen = watchScreen(tester);
+      final project = await start(tester);
+      await openJournal(tester);
+      await tester.openImport('From the old Privatium');
+
+      await fill(tester, address: 'http://abcd.supabase.co');
+      await tester.scrollAndTap(look);
+      await tester.see(find.byType(ProblemText));
+      expect(tester.problem, contains("isn't the address"));
+      expect(project.asked, isEmpty);
+
+      await fill(tester, password: 'a wrong one');
+      await tester.scrollAndTap(look);
+      await tester.until(
+        () =>
+            find.byType(ProblemText).evaluate().isNotEmpty &&
+            tester.problem.contains("doesn't open this journal"),
+        reason: 'the wrong key to be noticed',
+      );
+      expect(screen, [true, false]);
+      // What was right is still there, to try again.
+      expect(find.text(address.toString()), findsOneWidget);
+    });
+
+    testWidgets('leaving the page ends it', (tester) async {
+      final screen = watchScreen(tester);
+      await start(tester);
+      final test = await openJournal(tester);
+      await tester.openImport('From the old Privatium');
+      await fill(tester);
+      await tester.scrollAndTap(look);
+      await tester.see(find.textContaining(RegExp('^Opened')));
+      await tester.pressIcon('Back');
+      await tester.until(
+        () => screen.length == 2,
+        reason: 'the screen to be let go',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('From Diaro'), findsOneWidget);
+      expect(await test.rows(tester), isEmpty);
+    });
+
+    testWidgets('so does locking the journal', (tester) async {
+      final screen = watchScreen(tester);
+      await start(tester);
+      final test = await openJournal(tester);
+      await tester.openImport('From the old Privatium');
+      await fill(tester);
+      await tester.scrollAndTap(look);
+      await tester.see(find.textContaining(RegExp('^Opened')));
+      await tester.finish(() => test.vault.lock(byHand: true));
+      await tester.until(
+        () => screen.length == 2,
+        reason: 'the screen to be let go',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Unlock'), findsOneWidget);
+    });
+  });
+}

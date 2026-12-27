@@ -14,7 +14,9 @@ class MainFlutterWindow: NSWindow {
     self.sharingType = .none
 
     RegisterGeneratedPlugins(registry: flutterViewController)
-    BiometricSeal.register(with: flutterViewController.engine.binaryMessenger)
+    let messenger = flutterViewController.engine.binaryMessenger
+    BiometricSeal.register(with: messenger)
+    ImportFile.register(with: messenger, window: self)
 
     super.awakeFromNib()
   }
