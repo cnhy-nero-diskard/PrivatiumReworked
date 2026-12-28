@@ -53,10 +53,10 @@ final class FileSealer {
 
   /// Seals [content] as the file called [name].
   Uint8List seal(String name, SealedType type, Map<String, Object?> content) =>
-      sealText(name, type, jsonEncode(content));
+      sealEncoded(name, type, utf8.encode(jsonEncode(content)));
 
-  /// Like [seal], for what is JSON already.
-  Uint8List sealText(String name, SealedType type, String json) {
+  /// Like [seal], for what is JSON in UTF-8 already.
+  Uint8List sealEncoded(String name, SealedType type, Uint8List json) {
     _checkOpen();
     final nonce = _crypto.randomBytes(VaultCrypto.nonceBytes);
     final header = Uint8List(_headerBytes)
@@ -66,7 +66,7 @@ final class FileSealer {
       ..setAll(6, _keyId)
       ..setAll(_nonceAt, nonce);
     final encrypted = _crypto.encrypt(
-      _padded(utf8.encode(json)),
+      _padded(json),
       key: _dataKey,
       nonce: nonce,
       associatedData: _associatedData(header, name),
@@ -80,7 +80,23 @@ final class FileSealer {
   /// Opens a [file] that has the name [name]. Throws a [SealedFileException]
   /// unless it is exactly what one of the journal's devices has sealed under
   /// that name.
-  Map<String, Object?> open(String name, SealedType type, Uint8List file) {
+  Map<String, Object?> open(String name, SealedType type, Uint8List file) =>
+      decoded(openEncoded(name, type, file));
+
+  /// What [openEncoded] returns, as JSON. Throws a [SealedFileException] if it
+  /// isn't that.
+  static Map<String, Object?> decoded(Uint8List json) {
+    try {
+      return jsonDecode(utf8.decode(json)) as Map<String, Object?>;
+    } on FormatException {
+      throw const SealedFileException(SealedFileProblem.damaged);
+    } on TypeError {
+      throw const SealedFileException(SealedFileProblem.damaged);
+    }
+  }
+
+  /// Like [open], but leaves it at JSON in UTF-8.
+  Uint8List openEncoded(String name, SealedType type, Uint8List file) {
     _checkOpen();
     if (file.length < _headerBytes + VaultCrypto.tagBytes ||
         !listEquals(file.sublist(0, _magic.length), _magic)) {
@@ -103,13 +119,7 @@ final class FileSealer {
     if (padded == null || file[4] != _version || file[5] != type.id) {
       throw const SealedFileException(SealedFileProblem.damaged);
     }
-    try {
-      return jsonDecode(utf8.decode(_unpadded(padded))) as Map<String, Object?>;
-    } on FormatException {
-      throw const SealedFileException(SealedFileProblem.damaged);
-    } on TypeError {
-      throw const SealedFileException(SealedFileProblem.damaged);
-    }
+    return _unpadded(padded);
   }
 
   void _checkOpen() {
@@ -127,10 +137,13 @@ final class FileSealer {
   }
 
   static Uint8List _unpadded(Uint8List padded) {
-    if (padded.length < _lengthBytes) throw const FormatException('No length');
-    final end = _lengthBytes + ByteData.sublistView(padded).getUint32(0);
-    if (end > padded.length) throw const FormatException('Too long');
-    return Uint8List.sublistView(padded, _lengthBytes, end);
+    if (padded.length >= _lengthBytes) {
+      final end = _lengthBytes + ByteData.sublistView(padded).getUint32(0);
+      if (end <= padded.length) {
+        return Uint8List.sublistView(padded, _lengthBytes, end);
+      }
+    }
+    throw const SealedFileException(SealedFileProblem.damaged);
   }
 
   static int _bucketFor(int length) => _buckets.firstWhere(

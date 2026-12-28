@@ -91,8 +91,8 @@ void main() {
     /// file has.
     int sizeFor(int length) {
       // Two quotes are part of the text.
-      final json = jsonEncode('x' * (length - 2));
-      return sealer.sealText(_name, SealedType.ops, json).length - _around;
+      final json = utf8.encode(jsonEncode('x' * (length - 2)));
+      return sealer.sealEncoded(_name, SealedType.ops, json).length - _around;
     }
 
     test('which are those of the plan', () {
@@ -236,7 +236,7 @@ void main() {
           () => sealer.open(
             _name,
             SealedType.ops,
-            sealer.sealText(_name, SealedType.ops, text),
+            sealer.sealEncoded(_name, SealedType.ops, utf8.encode(text)),
           ),
           refusedAs(SealedFileProblem.damaged),
           reason: text,

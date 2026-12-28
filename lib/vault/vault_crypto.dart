@@ -35,6 +35,9 @@ final class VaultCrypto {
   /// What [seal] adds to the length of a message.
   static const tagBytes = 16;
 
+  /// The length of what [authenticate] returns.
+  static const macBytes = 32;
+
   final SodiumSumo _sodium;
 
   SecureKey newKey() => _sodium.secureRandom(keyBytes);
@@ -79,6 +82,17 @@ final class VaultCrypto {
       master.dispose();
     }
   }
+
+  /// HMAC-SHA512 cut to [macBytes], which shows that a message was written by
+  /// someone who has [key].
+  Uint8List authenticate(Uint8List message, {required SecureKey key}) =>
+      _sodium.crypto.auth(message: message, key: key);
+
+  bool isAuthentic(
+    Uint8List message, {
+    required Uint8List mac,
+    required SecureKey key,
+  }) => _sodium.crypto.auth.verify(tag: mac, message: message, key: key);
 
   /// XChaCha20-Poly1305: the encrypted message, then its 16-byte tag.
   Uint8List seal(

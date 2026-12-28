@@ -54,8 +54,8 @@ The local database holds plain rows inside an encrypted SQLCipher file, so filte
 | Table | Columns | Notes |
 | --- | --- | --- |
 | entries | id, kind (entry or quick\_note), entry\_date (YYYY-MM-DD), entry\_time (HH:MM, optional), title, body\_delta (Quill Delta JSON), body\_text (plain text for search), mood (1 to 5, nullable), folder\_id (nullable), tag\_ids (JSON list), created\_at, updated\_hlc, deleted\_hlc, source, source\_ref, extras (JSON), base\_hlc | One row is one sync record, tag set included |
-| folders | id, name, color, sort\_order, created\_at, updated\_hlc, deleted\_hlc, base\_hlc, merged\_into | Entries point at folders by id, never by name |
-| tags | id, name, name\_key (lowercase, trimmed), created\_at, updated\_hlc, deleted\_hlc, merged\_into, base\_hlc | Unique on name\_key among live tags |
+| folders | id, name, color, sort\_order, created\_at, updated\_hlc, deleted\_hlc, merged\_into | Entries point at folders by id, never by name |
+| tags | id, name, name\_key (lowercase, trimmed), created\_at, updated\_hlc, deleted\_hlc, merged\_into | Unique on name\_key among live tags |
 | entry\_tags | entry\_id, tag\_id | Rebuilt from entries.tag\_ids on every write, used for counts and filters |
 | entries\_fts | FTS5 over title, body\_text | Kept in step by triggers |
 | sync\_cursor | device\_id, last\_seq\_applied | One row per remote device seen |
@@ -68,7 +68,7 @@ The local database holds plain rows inside an encrypted SQLCipher file, so filte
 - **Mood:** an integer from 1 (very sad) to 5 (very happy). Labels and icons live in code, so they can change without touching data.
 - **Tags on the entry:** the entry carries its own tag id list. Adding or removing a tag changes the entry’s updated\_hlc, so tag edits sync and resolve like any other edit.
 - **Merging duplicate tags and folders:** when two devices create the same tag or folder offline, the one with the lower id wins. The other is tombstoned with a merged\_into pointer, and entries are repointed on read. The tombstone’s stamp is one tick after the newer of the two, so a name that someone has changed since wins over it.
-- **base\_hlc:** the stamp of the version that this one was made from, as the other devices know it. See Merge rule.
+- **base\_hlc:** the stamp of the version of the entry that this one was made from, as the other devices know it. See Merge rule.
 - **source and source\_ref:** record where an entry came from (app, diaro, privatium) and its id there, so an import can be run twice without duplicates.
 - **extras:** holds fields the MVP does not show, such as Diaro location or weather, so nothing from an import is thrown away.
 - **Migrations:** numbered, versioned schema migrations run at open (drift’s migration system). There are no ad-hoc scripts and no plaintext fallback: a value that fails to decrypt or parse is an error, never shown as data.
@@ -105,7 +105,7 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 - **Plaintext:** a 4-byte length (the first byte is the highest), then UTF-8 JSON, then zero bytes up to the bucket size.
 - **Size buckets:** 4 KiB, 16 KiB, 64 KiB, 256 KiB, then whole multiples of 256 KiB. A short note and a long entry look the same from outside.
 - **No compression:** compressed sizes leak content, and padding already hides length.
-- **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, base, deleted, and the full record. Records are whole states, never diffs.
+- **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs.
 - **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record.
 - **Batch size:** one file per push. A push over 256 KiB is split into several files with consecutive seq numbers.
 
@@ -121,7 +121,7 @@ An HLC stamp is wall-clock milliseconds, a 16-bit counter, and the device id, co
 
 For each record id, the version with the highest HLC wins. A delete is just a version with deleted set, kept as a tombstone. Applying the same file twice changes nothing.
 
-Every version names its base: the version it was made from. If the base of one is the other, nothing is in conflict, and the newer one takes the other’s place. Otherwise neither device knew what the other had written. The highest HLC still wins, and the entry that loses is saved as a separate one, with “(conflict copy)” after its title. Two devices editing the same entry offline then keep both texts, whichever of them syncs first.
+Every version of an entry names its base: the version it was made from. If the base of one is the other, nothing is in conflict, and the newer one takes the other’s place. Otherwise neither device knew what the other had written. The highest HLC still wins, and the version that loses is saved as an entry of its own, with “(conflict copy)” after its title. Two devices editing the same entry offline then keep both texts, whichever of them syncs first.
 
 - **The same copy everywhere:** the copy’s id and stamp are made out of the version that lost. Every device that finds the conflict makes the same copy, so there is never more than one.
 - **Outdated copies:** a device may go on writing from a version that another one has already copied. The copy gets a tombstone then, unless someone has changed it.
@@ -135,8 +135,8 @@ This replaces the first version of the rule (decided on Dec 28, 2026). That one 
 1. **Pull:** list ops files for every device. For each device, download files with seq above its cursor, in order. Decrypt, check, merge, and move the cursor forward in one database transaction. Files of different devices are read in the order they were uploaded, so what a version was made from comes before it.
 2. **Push:** if the outbox has rows, seal the next ops file and give it its number, which takes those rows out of the outbox in the same transaction. Then upload it. A failed upload leaves the sealed file for next time, and the same bytes are sent again.
 3. **Gaps:** a missing seq stops that device’s pull at the gap and retries next sync. Nothing is skipped.
-4. **Snapshots:** after 500 ops files or 30 days, a device writes a snapshot. A new device starts from the newest snapshot, then pulls the ops after it. Deleting old ops files is left for after the MVP.
-5. **Repair:** Google deletes the whole app folder when someone removes Privatium from their Drive. A device that misses files it has already read or written uploads what is missing again: keyring.enc, its device record and a snapshot. A device that is stopped at a gap goes on from a snapshot that covers it.
+4. **Snapshots:** a device writes a snapshot when there are 500 ops files since the last one, or when a change comes 30 days after it. Both go by the times that Drive gives the files, as a device’s clock may be wrong. A new device starts from the newest snapshot, then pulls the ops after it. Every other device reads each new snapshot once too (about 4 MB for 1,000 entries), because nothing else may show that it has changes the device lacks. Deleting old ops files is left for after the MVP.
+5. **Repair:** Google deletes the whole app folder when someone removes Privatium from their Drive. A device that misses files it has already read or written uploads what is missing again: keyring.enc, its device record and a snapshot. A device that is stopped at a gap goes on from a snapshot that covers it. If a copy of a journal was put back, such as from a backup of the Mac, and its next number is taken already, that copy goes on as a new device.
 6. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing.
 
 ## Key handling and unlock
