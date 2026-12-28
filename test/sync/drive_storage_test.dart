@@ -25,15 +25,18 @@ void main() {
   late MemoryFolder folder;
   late FakeDrive drive;
   late FakeAccess access;
+  late DriveServer server;
 
   /// How long it has waited before it tried something again.
   late List<Duration> waits;
 
-  setUp(() {
+  setUp(() async {
     folder = MemoryFolder();
     drive = FakeDrive(folder);
     access = FakeAccess();
     waits = [];
+    server = await DriveServer.start(drive);
+    addTearDown(server.stop);
   });
 
   DriveStorage newDrive() => DriveStorage(
@@ -42,10 +45,17 @@ void main() {
     wait: (time) async => waits.add(time),
   );
 
+  DriveStorage newDriveOverHttp() => DriveStorage(
+    access,
+    client: server.newClient(),
+    wait: (time) async => waits.add(time),
+  );
+
   // The tests of everything else use the one in memory, so it has to do the
   // same.
   for (final (name, newStorage) in <(String, SyncStorage Function())>[
     ('Google Drive', newDrive),
+    ('Google Drive over HTTP', newDriveOverHttp),
     ('in memory', () => MemoryStorage(folder)),
   ]) {
     group('$name,', () {
@@ -177,7 +187,7 @@ void main() {
   });
 
   test('a large file goes up in parts', () async {
-    final storage = newDrive();
+    final storage = newDriveOverHttp();
     final snapshot = _bytes((9 << 20) + 5);
     final written = await storage.write('snapshot', snapshot);
     expect(written.size, snapshot.length);

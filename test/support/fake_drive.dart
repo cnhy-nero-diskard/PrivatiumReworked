@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
 import 'package:http/http.dart' as http;
 import 'package:privatium/sync/drive_storage.dart';
+import 'package:privatium/sync/google_client.dart';
 import 'package:privatium/sync/storage.dart';
 
 import 'memory_storage.dart';
@@ -247,6 +249,58 @@ final class FakeDrive extends http.BaseClient {
 
   @override
   void close() => isClosed = true;
+}
+
+/// Puts a [FakeDrive] behind a server on this computer. The app's own client gets
+/// there in the same way as to Google, only that nothing is encrypted.
+final class DriveServer {
+  DriveServer._(this._drive, this._server) {
+    _server.listen(_answer);
+  }
+
+  static Future<DriveServer> start(FakeDrive drive) async =>
+      DriveServer._(drive, await HttpServer.bind(_here, 0));
+
+  static final _here = InternetAddress.loopbackIPv4;
+
+  final FakeDrive _drive;
+  final HttpServer _server;
+
+  GoogleClient newClient() => HttpOverrides.runWithHttpOverrides(
+    GoogleClient.new,
+    _To(_here, _server.port),
+  );
+
+  Future<void> stop() => _server.close(force: true);
+
+  Future<void> _answer(HttpRequest request) async {
+    final body = BytesBuilder();
+    await request.forEach(body.add);
+    final passedOn = http.Request(
+      request.method,
+      request.requestedUri.replace(scheme: 'https'),
+    )..bodyBytes = body.takeBytes();
+    request.headers.forEach(
+      (name, values) => passedOn.headers[name] = values.join(','),
+    );
+    final answer = await _drive.send(passedOn);
+    final response = request.response..statusCode = answer.statusCode;
+    answer.headers.forEach(response.headers.set);
+    await response.addStream(answer.stream);
+    await response.close();
+  }
+}
+
+final class _To extends HttpOverrides {
+  _To(this._address, this._port);
+
+  final InternetAddress _address;
+  final int _port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (_, _, _) => Socket.startConnect(_address, _port);
 }
 
 /// Access with one made-up token after the other.
