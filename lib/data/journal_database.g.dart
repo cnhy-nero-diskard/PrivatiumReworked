@@ -175,17 +175,16 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL',
   );
-  static const VerificationMeta _baseHlcMeta = const VerificationMeta(
-    'baseHlc',
-  );
-  late final GeneratedColumn<String> baseHlc = GeneratedColumn<String>(
-    'base_hlc',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    $customConstraints: '',
-  );
+  late final GeneratedColumnWithTypeConverter<List<String>, String> madeFrom =
+      GeneratedColumn<String>(
+        'made_from',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        $customConstraints: 'NOT NULL DEFAULT \'[]\'',
+        defaultValue: const CustomExpression('\'[]\''),
+      ).withConverter<List<String>>(Entries.$convertermadeFrom);
   @override
   List<GeneratedColumn> get $columns => [
     localId,
@@ -205,7 +204,7 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
     source,
     sourceRef,
     extras,
-    baseHlc,
+    madeFrom,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -287,12 +286,6 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
       );
     } else if (isInserting) {
       context.missing(_extrasMeta);
-    }
-    if (data.containsKey('base_hlc')) {
-      context.handle(
-        _baseHlcMeta,
-        baseHlc.isAcceptableOrUnknown(data['base_hlc']!, _baseHlcMeta),
-      );
     }
     return context;
   }
@@ -385,9 +378,11 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
         DriftSqlType.string,
         data['${effectivePrefix}extras'],
       )!,
-      baseHlc: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}base_hlc'],
+      madeFrom: Entries.$convertermadeFrom.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}made_from'],
+        )!,
       ),
     );
   }
@@ -413,6 +408,8 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
       const MomentColumn();
   static TypeConverter<EntrySource, String> $convertersource =
       const EntrySourceColumn();
+  static TypeConverter<List<String>, String> $convertermadeFrom =
+      const TextListColumn();
   @override
   bool get dontWriteConstraints => true;
 }
@@ -446,10 +443,11 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
   final String? sourceRef;
   final String extras;
 
-  /// The stamp of the version that this one was made from, as the other devices
-  /// know it, or null for the first one. When two versions meet, it tells whether
-  /// one follows from the other. If not, both have words that nobody replaced.
-  final String? baseHlc;
+  /// The stamps of the versions that this one was made from, as the other devices
+  /// know them. The last one comes first, and only so many are kept. When two
+  /// versions meet, it tells whether one follows from the other. If not, both
+  /// have words that nobody replaced.
+  final List<String> madeFrom;
   const EntryRow({
     required this.localId,
     required this.id,
@@ -468,7 +466,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     required this.source,
     this.sourceRef,
     required this.extras,
-    this.baseHlc,
+    required this.madeFrom,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -516,8 +514,10 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       map['source_ref'] = Variable<String>(sourceRef);
     }
     map['extras'] = Variable<String>(extras);
-    if (!nullToAbsent || baseHlc != null) {
-      map['base_hlc'] = Variable<String>(baseHlc);
+    {
+      map['made_from'] = Variable<String>(
+        Entries.$convertermadeFrom.toSql(madeFrom),
+      );
     }
     return map;
   }
@@ -549,9 +549,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ? const Value.absent()
           : Value(sourceRef),
       extras: Value(extras),
-      baseHlc: baseHlc == null && nullToAbsent
-          ? const Value.absent()
-          : Value(baseHlc),
+      madeFrom: Value(madeFrom),
     );
   }
 
@@ -578,7 +576,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       source: serializer.fromJson<EntrySource>(json['source']),
       sourceRef: serializer.fromJson<String?>(json['source_ref']),
       extras: serializer.fromJson<String>(json['extras']),
-      baseHlc: serializer.fromJson<String?>(json['base_hlc']),
+      madeFrom: serializer.fromJson<List<String>>(json['made_from']),
     );
   }
   @override
@@ -602,7 +600,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       'source': serializer.toJson<EntrySource>(source),
       'source_ref': serializer.toJson<String?>(sourceRef),
       'extras': serializer.toJson<String>(extras),
-      'base_hlc': serializer.toJson<String?>(baseHlc),
+      'made_from': serializer.toJson<List<String>>(madeFrom),
     };
   }
 
@@ -624,7 +622,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     EntrySource? source,
     Value<String?> sourceRef = const Value.absent(),
     String? extras,
-    Value<String?> baseHlc = const Value.absent(),
+    List<String>? madeFrom,
   }) => EntryRow(
     localId: localId ?? this.localId,
     id: id ?? this.id,
@@ -643,7 +641,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     source: source ?? this.source,
     sourceRef: sourceRef.present ? sourceRef.value : this.sourceRef,
     extras: extras ?? this.extras,
-    baseHlc: baseHlc.present ? baseHlc.value : this.baseHlc,
+    madeFrom: madeFrom ?? this.madeFrom,
   );
   EntryRow copyWithCompanion(EntriesCompanion data) {
     return EntryRow(
@@ -668,7 +666,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       source: data.source.present ? data.source.value : this.source,
       sourceRef: data.sourceRef.present ? data.sourceRef.value : this.sourceRef,
       extras: data.extras.present ? data.extras.value : this.extras,
-      baseHlc: data.baseHlc.present ? data.baseHlc.value : this.baseHlc,
+      madeFrom: data.madeFrom.present ? data.madeFrom.value : this.madeFrom,
     );
   }
 
@@ -692,7 +690,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ..write('source: $source, ')
           ..write('sourceRef: $sourceRef, ')
           ..write('extras: $extras, ')
-          ..write('baseHlc: $baseHlc')
+          ..write('madeFrom: $madeFrom')
           ..write(')'))
         .toString();
   }
@@ -716,7 +714,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     source,
     sourceRef,
     extras,
-    baseHlc,
+    madeFrom,
   );
   @override
   bool operator ==(Object other) =>
@@ -739,7 +737,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           other.source == this.source &&
           other.sourceRef == this.sourceRef &&
           other.extras == this.extras &&
-          other.baseHlc == this.baseHlc);
+          other.madeFrom == this.madeFrom);
 }
 
 class EntriesCompanion extends UpdateCompanion<EntryRow> {
@@ -760,7 +758,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
   final Value<EntrySource> source;
   final Value<String?> sourceRef;
   final Value<String> extras;
-  final Value<String?> baseHlc;
+  final Value<List<String>> madeFrom;
   const EntriesCompanion({
     this.localId = const Value.absent(),
     this.id = const Value.absent(),
@@ -779,7 +777,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     this.source = const Value.absent(),
     this.sourceRef = const Value.absent(),
     this.extras = const Value.absent(),
-    this.baseHlc = const Value.absent(),
+    this.madeFrom = const Value.absent(),
   });
   EntriesCompanion.insert({
     this.localId = const Value.absent(),
@@ -799,7 +797,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     required EntrySource source,
     this.sourceRef = const Value.absent(),
     required String extras,
-    this.baseHlc = const Value.absent(),
+    this.madeFrom = const Value.absent(),
   }) : id = Value(id),
        kind = Value(kind),
        entryDate = Value(entryDate),
@@ -829,7 +827,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Expression<String>? source,
     Expression<String>? sourceRef,
     Expression<String>? extras,
-    Expression<String>? baseHlc,
+    Expression<String>? madeFrom,
   }) {
     return RawValuesInsertable({
       if (localId != null) 'local_id': localId,
@@ -849,7 +847,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       if (source != null) 'source': source,
       if (sourceRef != null) 'source_ref': sourceRef,
       if (extras != null) 'extras': extras,
-      if (baseHlc != null) 'base_hlc': baseHlc,
+      if (madeFrom != null) 'made_from': madeFrom,
     });
   }
 
@@ -871,7 +869,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Value<EntrySource>? source,
     Value<String?>? sourceRef,
     Value<String>? extras,
-    Value<String?>? baseHlc,
+    Value<List<String>>? madeFrom,
   }) {
     return EntriesCompanion(
       localId: localId ?? this.localId,
@@ -891,7 +889,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       source: source ?? this.source,
       sourceRef: sourceRef ?? this.sourceRef,
       extras: extras ?? this.extras,
-      baseHlc: baseHlc ?? this.baseHlc,
+      madeFrom: madeFrom ?? this.madeFrom,
     );
   }
 
@@ -959,8 +957,10 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     if (extras.present) {
       map['extras'] = Variable<String>(extras.value);
     }
-    if (baseHlc.present) {
-      map['base_hlc'] = Variable<String>(baseHlc.value);
+    if (madeFrom.present) {
+      map['made_from'] = Variable<String>(
+        Entries.$convertermadeFrom.toSql(madeFrom.value),
+      );
     }
     return map;
   }
@@ -985,7 +985,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
           ..write('source: $source, ')
           ..write('sourceRef: $sourceRef, ')
           ..write('extras: $extras, ')
-          ..write('baseHlc: $baseHlc')
+          ..write('madeFrom: $madeFrom')
           ..write(')'))
         .toString();
   }
@@ -3738,7 +3738,7 @@ typedef $EntriesCreateCompanionBuilder = EntriesCompanion Function({
   required EntrySource source,
   Value<String?> sourceRef,
   required String extras,
-  Value<String?> baseHlc,
+  Value<List<String>> madeFrom,
 });
 typedef $EntriesUpdateCompanionBuilder = EntriesCompanion Function({
   Value<int> localId,
@@ -3758,7 +3758,7 @@ typedef $EntriesUpdateCompanionBuilder = EntriesCompanion Function({
   Value<EntrySource> source,
   Value<String?> sourceRef,
   Value<String> extras,
-  Value<String?> baseHlc,
+  Value<List<String>> madeFrom,
 });
 
 class $EntriesFilterComposer extends Composer<_$JournalDatabase, Entries> {
@@ -3861,9 +3861,10 @@ class $EntriesFilterComposer extends Composer<_$JournalDatabase, Entries> {
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get baseHlc => $composableBuilder(
-    column: $table.baseHlc,
-    builder: (column) => ColumnFilters(column),
+  ColumnWithTypeConverterFilters<List<String>, List<String>, String>
+  get madeFrom => $composableBuilder(
+    column: $table.madeFrom,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 }
 
@@ -3960,8 +3961,8 @@ class $EntriesOrderingComposer extends Composer<_$JournalDatabase, Entries> {
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get baseHlc => $composableBuilder(
-    column: $table.baseHlc,
+  ColumnOrderings<String> get madeFrom => $composableBuilder(
+    column: $table.madeFrom,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -4029,8 +4030,8 @@ class $EntriesAnnotationComposer extends Composer<_$JournalDatabase, Entries> {
   GeneratedColumn<String> get extras =>
       $composableBuilder(column: $table.extras, builder: (column) => column);
 
-  GeneratedColumn<String> get baseHlc =>
-      $composableBuilder(column: $table.baseHlc, builder: (column) => column);
+  GeneratedColumnWithTypeConverter<List<String>, String> get madeFrom =>
+      $composableBuilder(column: $table.madeFrom, builder: (column) => column);
 }
 
 class $EntriesTableManager
@@ -4078,7 +4079,7 @@ class $EntriesTableManager
                 Value<EntrySource> source = const Value.absent(),
                 Value<String?> sourceRef = const Value.absent(),
                 Value<String> extras = const Value.absent(),
-                Value<String?> baseHlc = const Value.absent(),
+                Value<List<String>> madeFrom = const Value.absent(),
               }) => EntriesCompanion(
                 localId: localId,
                 id: id,
@@ -4097,7 +4098,7 @@ class $EntriesTableManager
                 source: source,
                 sourceRef: sourceRef,
                 extras: extras,
-                baseHlc: baseHlc,
+                madeFrom: madeFrom,
               ),
           createCompanionCallback:
               ({
@@ -4118,7 +4119,7 @@ class $EntriesTableManager
                 required EntrySource source,
                 Value<String?> sourceRef = const Value.absent(),
                 required String extras,
-                Value<String?> baseHlc = const Value.absent(),
+                Value<List<String>> madeFrom = const Value.absent(),
               }) => EntriesCompanion.insert(
                 localId: localId,
                 id: id,
@@ -4137,7 +4138,7 @@ class $EntriesTableManager
                 source: source,
                 sourceRef: sourceRef,
                 extras: extras,
-                baseHlc: baseHlc,
+                madeFrom: madeFrom,
               ),
           withReferenceMapper: (p0) => p0
               .map(

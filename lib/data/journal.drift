@@ -35,10 +35,11 @@ CREATE TABLE entries (
   source TEXT NOT NULL MAPPED BY `const EntrySourceColumn()`,
   source_ref TEXT,
   extras TEXT NOT NULL,
-  -- The stamp of the version that this one was made from, as the other devices
-  -- know it, or null for the first one. When two versions meet, it tells whether
-  -- one follows from the other. If not, both have words that nobody replaced.
-  base_hlc TEXT
+  -- The stamps of the versions that this one was made from, as the other devices
+  -- know them. The last one comes first, and only so many are kept. When two
+  -- versions meet, it tells whether one follows from the other. If not, both
+  -- have words that nobody replaced.
+  made_from TEXT NOT NULL DEFAULT '[]' MAPPED BY `const TextListColumn()`
 ) AS EntryRow;
 
 CREATE TABLE folders (

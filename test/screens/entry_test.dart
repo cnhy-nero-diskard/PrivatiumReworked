@@ -287,6 +287,54 @@ void main() {
       expect(await test.rows(tester), hasLength(2));
     });
 
+    testWidgets('shows every change, also if it was made on this page', (
+      tester,
+    ) async {
+      final test = await openJournal(tester);
+      await tester.create();
+      tester.testTextInput.enterText('By the sea');
+      await tester.see(find.text('Saved'));
+      final id = (await test.row(tester)).id;
+      for (final text in ['We rowed.', 'We rowed, and fished.']) {
+        await test.getFromElsewhere(tester, id, text: text);
+        await tester.see(find.text(text, findRichText: true));
+        expect(find.text('Saved'), findsOneWidget);
+      }
+      // Nobody has written anything here since, so there is nothing to save.
+      final before = await test.everything(tester);
+      await tester.goBack();
+      expect(await test.everything(tester), before);
+      expect((await test.row(tester)).bodyText, 'We rowed, and fished.');
+    });
+
+    testWidgets('keeps that as a copy, also after it was emptied here', (
+      tester,
+    ) async {
+      final test = await openJournal(tester);
+      await tester.create();
+      tester.testTextInput.enterText('By the sea');
+      await tester.see(find.text('Saved'));
+      final id = (await test.row(tester)).id;
+      // A new entry is only in the journal while it says something.
+      tester.testTextInput.enterText('');
+      await tester.pump();
+      expect(find.text('Saving…'), findsOneWidget);
+      await tester.until(
+        () => find.text('Saving…').evaluate().isEmpty,
+        reason: 'for it to be gone',
+      );
+      expect((await test.row(tester)).deletedHlc, isNotNull);
+      expect(find.text('This has been deleted.'), findsNothing);
+
+      tester.testTextInput.enterText('In the hills');
+      await tester.pump();
+      await test.getFromElsewhere(tester, id, title: 'By the lake');
+      await tester.goBack();
+      expect([
+        for (final row in await test.rows(tester)) row.title,
+      ], unorderedEquals(['In the hills', 'By the lake (conflict copy)']));
+    });
+
     testWidgets('says when it was deleted', (tester) async {
       final test = await openJournal(tester, {'sea': sea});
       await tester.openEntry('By the sea');

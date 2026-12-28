@@ -147,7 +147,7 @@ void main() {
         'source': 'app',
         'source_ref': null,
         'extras': '{}',
-        'base_hlc': null,
+        'made_from': '[]',
       });
     });
 
@@ -227,6 +227,7 @@ void main() {
         "UPDATE entries SET source = 'diaro', source_ref = '12', "
         '''extras = '{"weather":"rain"}' ''',
       );
+      final before = await row('entries', id);
       clock = clock.add(const Duration(minutes: 1));
       await journal.deleteEntry(id);
 
@@ -251,7 +252,7 @@ void main() {
         'source': 'diaro',
         'source_ref': '12',
         'extras': '{}',
-        'base_hlc': null,
+        'made_from': jsonEncode([before['updated_hlc']]),
       });
 
       expect(await titles(), isEmpty);
@@ -842,7 +843,7 @@ void main() {
 
     test('gets a newer stamp and a row in the outbox', () async {
       const tables = {'entry': 'entries', 'folder': 'folders', 'tag': 'tags'};
-      const json = {'tag_ids', 'body_delta', 'extras'};
+      const json = {'tag_ids', 'body_delta', 'extras', 'made_from'};
       final device = await database.readMeta('device_id');
       var lastStamp = (await outbox()).fold('', (last, row) {
         final record = jsonDecode('${row['payload']}') as Map<String, Object?>;
@@ -896,30 +897,47 @@ void main() {
       });
     });
 
-    test('says which version the others know that it was made from', () async {
-      Future<Object?> base() async => (await row('entries', entry))['base_hlc'];
+    test('says which versions the others know that it was made from', () async {
+      Future<Object?> madeFrom() async =>
+          jsonDecode('${(await row('entries', entry))['made_from']}');
       Future<Object?> stamp() async =>
           (await row('entries', entry))['updated_hlc'];
       Future<void> upload() => database.customStatement('DELETE FROM outbox');
 
-      // Nobody has seen any of these.
+      // Nobody has seen any of these. But the first can be a conflict copy, and
+      // then the others have made the same one.
+      expect(await madeFrom(), isEmpty);
+      final first = await stamp();
       for (final title in ['T', 'Te', 'Tea']) {
         await journal.saveEntry(entry, _entry(title));
-        expect(await base(), isNull);
+        expect(await madeFrom(), [first]);
       }
       await upload();
-      final first = await stamp();
-      // The others have the first one, and never see the second.
+      final second = await stamp();
+      // The others have that one, and never see the next.
       for (final title in ['Coffee', 'Cocoa']) {
         await journal.saveEntry(entry, _entry(title));
-        expect(await base(), first);
+        expect(await madeFrom(), [second, first]);
       }
       await journal.deleteEntry(entry);
-      expect(await base(), first);
+      expect(await madeFrom(), [second, first]);
       await upload();
       final gone = await stamp();
       await journal.saveEntry(entry, _entry('Tea again'));
-      expect(await base(), gone);
+      expect(await madeFrom(), [gone, second, first]);
+    });
+
+    test('says so for the last few of them, however many there were', () async {
+      final stamps = <Object?>[];
+      for (var i = 0; i < 25; i++) {
+        stamps.insert(0, (await row('entries', entry))['updated_hlc']);
+        await database.customStatement('DELETE FROM outbox');
+        await journal.saveEntry(entry, _entry('Tea $i'));
+      }
+      expect(
+        jsonDecode('${(await row('entries', entry))['made_from']}'),
+        stamps.take(20),
+      );
     });
 
     test('never gets the number of one that was uploaded', () async {
@@ -986,6 +1004,24 @@ void main() {
         expect([...stamps]..sort(), stamps);
       },
     );
+
+    test('takes no new work while it is being closed', () async {
+      final database = await open();
+      final closing = database.close();
+      for (final work in [
+        () => database.change(() => Journal(database).tagNamed('Late')),
+        () => database.read(() => database.readMeta('device_id')),
+        () => database.writeMeta('late', 'yes'),
+        () => database.deleteMeta('device_id'),
+      ]) {
+        await expectLater(work(), throwsStateError);
+      }
+      await closing;
+      final again = await open();
+      expect(await again.readMeta('late'), isNull);
+      expect(await again.readMeta('device_id'), isNotNull);
+      expect(await again.select(again.tags).get(), isEmpty);
+    });
 
     test('keeps settings that were being written when it was closed', () async {
       var database = await open();

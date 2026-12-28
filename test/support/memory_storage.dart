@@ -10,6 +10,9 @@ import 'package:privatium/sync/storage.dart';
 final class MemoryFolder {
   final files = <MemoryFile>[];
 
+  /// The names of files that have arrived, but aren't listed yet.
+  final hidden = <String>{};
+
   /// What time it is, everywhere but on a device whose clock is wrong. It moves
   /// on with every file that is written.
   DateTime now = DateTime.utc(2026, 12, 28, 9);
@@ -30,6 +33,15 @@ final class MemoryFolder {
   ];
 
   void remove(String name) => files.removeWhere((file) => file.name == name);
+
+  /// Whether that has ever happened to it.
+  bool wasEmptied = false;
+
+  /// Does what removing Privatium from Google Drive does.
+  void empty() {
+    files.clear();
+    wasEmptied = true;
+  }
 }
 
 final class MemoryFile {
@@ -83,6 +95,7 @@ final class MemoryStorage implements SyncStorage {
   Future<List<StoredFile>> list() => _ask('list', () {
     _known = {};
     for (final file in folder.files) {
+      if (folder.hidden.contains(file.name)) continue;
       final other = _known[file.name];
       if (other == null || file.addedAt.isBefore(other.addedAt)) {
         _known[file.name] = file;

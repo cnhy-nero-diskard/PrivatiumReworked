@@ -31,6 +31,11 @@ class Journal {
   late final _changes = Changes(_database, _now);
   late final _merge = Merge(_database, _changes);
 
+  /// By the id of each entry that was saved from here: the stamp of the version
+  /// that someone was changing, and the last one that came of it. The id of the
+  /// device in there doesn't say that, as a copy of this one can have the same.
+  final _saves = <String, ({String from, String to})>{};
+
   /// Makes everything that is being watched read again, as if it had changed.
   void readAgain() => _database.markTablesUpdated(_database.allTables);
 
@@ -127,6 +132,7 @@ class Journal {
         source: old?.source ?? EntrySource.app,
         sourceRef: old?.sourceRef,
         extras: old?.extras ?? '{}',
+        madeFrom: const [],
       ),
       old: old,
       madeFrom: madeFrom,
@@ -138,11 +144,16 @@ class Journal {
   /// entry came from, so that importing it again won't bring it back. If that was
   /// a row of a CSV file, it is a hash of the words.
   ///
-  /// For [madeFrom], see [saveEntry].
-  Future<void> deleteEntry(String id, {String? madeFrom}) =>
+  /// For [madeFrom], see [saveEntry]. Returns the stamp of the tombstone, or null
+  /// if there is no such entry.
+  Future<String?> deleteEntry(String id, {String? madeFrom}) =>
       _database.change(() async {
         final old = await _entryRow(id);
-        if (old == null || old.deletedHlc != null) return;
+        if (old == null) return null;
+        // Another device can have been first. Then there may still be a copy of
+        // what is deleted here.
+        final isCopied = madeFrom != null && madeFrom != old.updatedHlc;
+        if (old.deletedHlc != null && !isCopied) return old.updatedHlc;
         final stamp = await _changes.stamp();
         await _writeEntry(
           EntryRow(
@@ -160,10 +171,12 @@ class Journal {
             source: old.source,
             sourceRef: old.sourceRef,
             extras: '{}',
+            madeFrom: const [],
           ),
           old: old,
           madeFrom: madeFrom,
         );
+        return stamp;
       });
 
   /// Writes [row] in place of [old], and puts it in the outbox.
@@ -172,29 +185,42 @@ class Journal {
     required EntryRow? old,
     required String? madeFrom,
   }) async {
+    // A page can save twice at once. Then it doesn't know yet, the second time,
+    // what has become of the version that it was changing.
+    final last = _saves[row.id];
+    final known = madeFrom == last?.from ? last?.to : madeFrom;
+    if (madeFrom != null) {
+      _saves[row.id] = (from: madeFrom, to: row.updatedHlc);
+    }
+
     final EntryRow version;
-    if (old != null && madeFrom != null && await _isNews(old, madeFrom)) {
-      version = row.copyWith(baseHlc: Value(madeFrom));
-      await _merge.add(EntryRecord(version));
+    if (known != null &&
+        old != null &&
+        old.updatedHlc != known &&
+        old.updatedHlc != madeFrom) {
+      // Whoever has made the one here has seen to all that it was made from.
+      version = row.copyWith(madeFrom: _last({known, ...old.madeFrom}));
+      await _merge.addEntry(version);
+    } else if (old != null) {
+      // What no other device has seen can't be what they know this by. Unless it
+      // is the first version: others can have made the same conflict copy.
+      final isKnown =
+          old.madeFrom.isEmpty ||
+          !await _changes.isWaiting(RecordType.entry, row.id);
+      version = row.copyWith(
+        madeFrom: _last([if (isKnown) old.updatedHlc, ...old.madeFrom]),
+      );
+      await _merge.putEntry(version);
     } else {
-      final base = old == null
-          ? null
-          // What no other device has seen can't be what they know this by.
-          : await _changes.isWaiting(RecordType.entry, row.id)
-          ? old.baseHlc
-          : old.updatedHlc;
-      version = row.copyWith(baseHlc: Value(base));
+      version = row;
       await _merge.putEntry(version);
     }
     await _changes.queue(RecordType.entry, row.id, entryRecord(version));
   }
 
-  /// Whether [here] is a version from another device, that whoever was changing
-  /// the one with the stamp [known] hasn't seen. A page can save twice at once,
-  /// so one from this device is no news.
-  Future<bool> _isNews(EntryRow here, String known) async =>
-      here.updatedHlc != known &&
-      Hlc.parse(here.updatedHlc).deviceId != await _changes.deviceId();
+  /// As many as a version says that it was made from. If a device has missed even
+  /// more of them, it keeps a copy that isn't needed, but loses nothing.
+  static List<String> _last(Iterable<String> stamps) => [...stamps.take(20)];
 
   /// Also if it is a tombstone.
   Future<EntryRow?> _entryRow(String id) => (_database.select(
@@ -498,6 +524,7 @@ class Journal {
           source: imported.source,
           sourceRef: entry.ref,
           extras: jsonEncode(entry.extras),
+          madeFrom: const [],
         ),
       for (final entry in same)
         EntryRow(
@@ -515,6 +542,7 @@ class Journal {
           source: imported.source,
           sourceRef: entry.ref,
           extras: '{}',
+          madeFrom: const [],
         ),
     ];
     // A few at a time, as all of them are copied to the database's isolate.

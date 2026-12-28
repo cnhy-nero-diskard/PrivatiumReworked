@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
 
+import '../vault/keyring.dart';
 import 'hlc.dart';
 import 'journal_sync.dart';
 import 'sealed_file.dart';
@@ -14,7 +15,8 @@ abstract interface class SyncedKeyring {
   Uint8List sharedKeyring();
 
   /// Takes over what another device has changed in [shared], such as the
-  /// password. Throws an [OtherJournal] if that isn't for this journal.
+  /// password. Throws an [OtherJournal] if that isn't for this journal, and a
+  /// [KeyringUnreadable] if it doesn't say which one it is for.
   Future<void> mergeKeyring(Uint8List shared);
 }
 
@@ -88,7 +90,7 @@ final class SyncEngine {
   final SyncedKeyring _keyring;
   final DeviceInfo _device;
 
-  /// Snapshots can take a while, so they wait if someone is leaving.
+  /// Whether someone is leaving, so that there may not be much time.
   final bool _isLeaving;
 
   /// Whether someone has asked for a new snapshot.
@@ -101,6 +103,13 @@ final class SyncEngine {
   /// What is in the shared folder, as of when this has looked, and with what it
   /// has uploaded since.
   late SyncFolder _folder;
+
+  /// Whether this device has never synced with it, or it has been emptied since.
+  late bool _isNewThere;
+
+  /// Snapshots can take a while, so they wait if someone is leaving. But without
+  /// them, no device can find its way back into a folder that was emptied.
+  bool get _leavesSnapshots => _isLeaving && !_isNewThere;
 
   /// What there is to say about each device.
   final _clocks = <String, WrongClock>{};
@@ -122,8 +131,13 @@ final class SyncEngine {
       await _checkName();
       await _meetDevices();
       await _pull();
+      // What is changed here can go on from something that is only in there.
+      final repairs = !_leavesSnapshots && await _needsSnapshot();
+      if (repairs) await _writeSnapshot();
       await _push();
-      if (!_isLeaving) await _writeSnapshot();
+      if (!_leavesSnapshots && !repairs && (_sendsAll || _isDue())) {
+        await _writeSnapshot();
+      }
       return [..._stuck.values, ?_unread, ..._clocks.values];
     } catch (_) {
       // When the journal closes, all kinds of things fail.
@@ -171,7 +185,28 @@ final class SyncEngine {
   Future<void> _mergeKeyring() async {
     final there = _folder.keyring;
     if (there == null || there.md5 == _hash(_keyring.sharedKeyring())) return;
-    await _keyring.mergeKeyring(await _read(SyncFileName.keyring));
+    final file = await _read(SyncFileName.keyring);
+    try {
+      await _keyring.mergeKeyring(file);
+    } on KeyringUnreadable catch (error) {
+      // If it is only damaged, the one from here takes its place.
+      if (error.isNewer || !await _isOurs()) rethrow;
+    }
+  }
+
+  /// Whether the journal in the folder is this one, going by what the devices
+  /// have written about themselves. Each does that before anything else.
+  Future<bool> _isOurs() async {
+    for (final id in _folder.devices.keys) {
+      final file = await _read(SyncFileName.device(id));
+      try {
+        DeviceInfo.open(_sealer, id, file);
+        return true;
+      } on SealedFileException catch (error) {
+        if (error.problem != SealedFileProblem.damaged) return false;
+      }
+    }
+    return true;
   }
 
   static String _hash(Uint8List file) => '${md5.convert(file)}';
@@ -184,21 +219,26 @@ final class SyncEngine {
     final me = await _journal.deviceId();
     final there = _folder.ops[me] ?? const {};
     final last = (await _journal.cursors())[me] ?? 0;
-    var isTaken = there.keys.any((seq) => seq > last);
-    for (final seq in await _journal.uploads()) {
+    _isNewThere = !_folder.devices.containsKey(me);
+    // Another copy may have used the name before the folder was emptied, and
+    // then nothing in there says how far it got. So this always takes a new one.
+    var isTaken = _isNewThere || there.keys.any((seq) => seq > last);
+    for (final seq in (await _journal.uploads()).reversed) {
       final file = there[seq];
       if (file == null) continue;
-      if (file.md5 != _hash(await _journal.uploadFile(seq))) {
-        isTaken = true;
+      if (file.md5 == _hash(await _journal.uploadFile(seq))) {
+        // That upload was only cut off after all of it had arrived. And each is
+        // only sent when those before it have, so if one of them isn't there,
+        // the folder was emptied in between. Then a snapshot makes up for it.
+        await _journal.haveUploaded(seq);
         break;
       }
-      // That upload was only cut off after all of it had arrived.
-      await _journal.haveUploaded(seq);
+      isTaken = true;
     }
     if (isTaken) await _journal.becomeNewDevice(_sealer);
   }
 
-  /// Tells the others what this device calls itself, and learns what they do.
+  /// Tells the others what this device calls itself, and learns who they are.
   Future<void> _meetDevices() async {
     final me = await _journal.deviceId();
     if (!_folder.devices.containsKey(me)) {
@@ -206,6 +246,9 @@ final class SyncEngine {
     }
     final known = await _journal.devices();
     if (!known.containsKey(me)) await _journal.rememberDevice(me, _device);
+    for (final id in known.keys) {
+      if (!_folder.devices.containsKey(id)) await _journal.forgetDevice(id);
+    }
     for (final id in [..._folder.devices.keys]) {
       if (id == me || known.containsKey(id)) continue;
       final file = await _read(SyncFileName.device(id));
@@ -220,9 +263,13 @@ final class SyncEngine {
   // From the other devices
 
   Future<void> _pull() async {
-    // A new device gets everything at once that way.
-    final isNew = (await _journal.cursors()).isEmpty;
-    if (isNew) await _addSnapshot();
+    if (!_leavesSnapshots) {
+      // A new device gets everything at once that way. The others only need what
+      // they can't get from files any more. The files that are there go on from
+      // that, so it comes first.
+      final isNew = _isNewThere || (await _journal.cursors()).isEmpty;
+      await _addSnapshot(onlyWhatIsGone: !isNew);
+    }
     await _pullChanges();
     if (_stuck.values.any((problem) => problem is MissingChanges)) {
       // Someone may be uploading right now, and what is there was listed when
@@ -230,7 +277,8 @@ final class SyncEngine {
       await _look();
       await _pullChanges();
     }
-    if (!isNew && !_isLeaving && await _addSnapshot()) await _pullChanges();
+    // It can also help with a file that is damaged.
+    if (!_leavesSnapshots && await _addSnapshot()) await _pullChanges();
   }
 
   /// Reads the files with changes that come next, as far as that goes, and finds
@@ -262,7 +310,7 @@ final class SyncEngine {
       try {
         final bytes = await _read(file.name);
         final batch = OpsBatch.open(_sealer, bytes, deviceId: id, seq: seq);
-        _checkClock(await _journal.addOps(batch));
+        _checkClock(await _journal.addOps(batch), from: id);
         cursors[id] = seq;
       } on SealedFileException catch (error) {
         _stuck[id] = UnreadableChanges(id, error.problem);
@@ -276,10 +324,13 @@ final class SyncEngine {
     }
   }
 
-  void _checkClock(Hlc? newest) {
+  /// [from] is the device whose file it was in, if that has only its changes.
+  void _checkClock(Hlc? newest, {String? from}) {
     final ahead = newest?.aheadOf(_now()) ?? Duration.zero;
     if (ahead <= Hlc.mostAhead) return;
-    final id = newest!.deviceId;
+    var id = newest!.deviceId;
+    // It may have had another name when it wrote that.
+    if (!_folder.devices.containsKey(id)) id = from ?? id;
     if ((_clocks[id]?.ahead ?? Duration.zero) < ahead) {
       _clocks[id] = WrongClock(id, ahead);
     }
@@ -288,33 +339,40 @@ final class SyncEngine {
   // Snapshots
 
   /// Adds what is in the newest snapshot, if it has changes that this device
-  /// hasn't read. Returns whether it has.
+  /// hasn't read. With [onlyWhatIsGone], only if some of them are in no file.
+  /// Returns whether it has.
   ///
-  /// After [_pullChanges], those are changes that there is no other way to get,
-  /// because a file is missing or damaged. Nothing else may show that: when the
-  /// folder has been emptied, there is no gap where a device has no files left.
-  /// So every new snapshot is looked at once.
-  Future<bool> _addSnapshot() async {
+  /// Nothing else may show that there are such changes: when the folder has been
+  /// emptied, there is no gap where a device has no files left. So every new
+  /// snapshot is looked at once.
+  Future<bool> _addSnapshot({bool onlyWhatIsGone = false}) async {
     final file = _folder.snapshots.firstOrNull;
     if (file == null) return false;
+    Future<bool> hasNews(Map<String, int> covers) async {
+      final cursors = await _journal.cursors();
+      return covers.entries.any((device) {
+        final MapEntry(key: id, value: last) = device;
+        for (var seq = (cursors[id] ?? 0) + 1; seq <= last; seq++) {
+          if (!onlyWhatIsGone || !_folder.hasOps(id, seq)) return true;
+        }
+        return false;
+      });
+    }
+
     final known = await _journal.coversOf(file.name);
-    if (known != null && !await _hasNews(known)) return false;
+    if (known != null && !await hasNews(known)) return false;
     final snapshot = await _readSnapshot(file);
-    if (snapshot == null || !await _hasNews(snapshot.covers)) return false;
+    if (snapshot == null || !await hasNews(snapshot.covers)) return false;
     final me = await _journal.deviceId();
-    if (await _hasNews({me: snapshot.covers[me] ?? 0})) {
+    if ((snapshot.covers[me] ?? 0) > ((await _journal.cursors())[me] ?? 0)) {
       // As in _checkName: the next number for a file is taken.
       await _journal.becomeNewDevice(_sealer);
+      await _meetDevices();
     }
-    _checkClock(await _journal.addSnapshot(snapshot));
-    return true;
-  }
-
-  Future<bool> _hasNews(Map<String, int> covers) async {
-    final cursors = await _journal.cursors();
-    return covers.entries.any(
-      (device) => device.value > (cursors[device.key] ?? 0),
+    _checkClock(
+      await _journal.addSnapshot(snapshot, checkStopped: _checkStopped),
     );
+    return true;
   }
 
   /// Null if it can't be used. Then the files with changes have to do.
@@ -334,12 +392,11 @@ final class SyncEngine {
     return snapshot;
   }
 
-  /// Writes a snapshot if it is time for one, or if files are gone that the last
-  /// one doesn't cover.
   Future<void> _writeSnapshot() async {
-    final isDue = _stuck.isEmpty && _unread == null && _isTimeForSnapshot();
-    if (!isDue && !_sendsAll && !await _needsSnapshot()) return;
-    final (:name, :file, :covers) = await _journal.sealSnapshot(_sealer);
+    final (:name, :file, :covers) = await _journal.sealSnapshot(
+      _sealer,
+      checkStopped: _checkStopped,
+    );
     await _write(name, file);
     await _journal.rememberSnapshot(name, covers);
   }
@@ -367,8 +424,11 @@ final class SyncEngine {
     return covers != null && isLost(covers);
   }
 
-  /// Goes by the times of the service, as the clock here may be wrong.
-  bool _isTimeForSnapshot() {
+  /// Whether it is time for a new snapshot. It goes by the times of the service,
+  /// as the clock here may be wrong.
+  bool _isDue() {
+    // This one wouldn't be complete.
+    if (_stuck.isNotEmpty || _unread != null) return false;
     final last = _folder.snapshots.firstOrNull?.addedAt;
     final since = [
       for (final files in _folder.ops.values)

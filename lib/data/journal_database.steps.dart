@@ -1050,17 +1050,18 @@ class Shape8 extends i0.VersionedTable {
       columnsByName['source_ref']! as i1.GeneratedColumn<String>;
   i1.GeneratedColumn<String> get extras =>
       columnsByName['extras']! as i1.GeneratedColumn<String>;
-  i1.GeneratedColumn<String> get baseHlc =>
-      columnsByName['base_hlc']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<String> get madeFrom =>
+      columnsByName['made_from']! as i1.GeneratedColumn<String>;
 }
 
 i1.GeneratedColumn<String> _column_36(String aliasedName) =>
     i1.GeneratedColumn<String>(
-      'base_hlc',
+      'made_from',
       aliasedName,
-      true,
+      false,
       type: i1.DriftSqlType.string,
-      $customConstraints: '',
+      $customConstraints: 'NOT NULL DEFAULT \'[]\'',
+      defaultValue: const i1.CustomExpression('\'[]\''),
     );
 
 class Shape9 extends i0.VersionedTable {

@@ -143,7 +143,8 @@ class _EntryScreenState extends State<EntryScreen> {
       vault: widget.vault,
       journal: widget.journal,
       id: _id,
-      isNew: widget.id == null,
+      // If this was drawn again, another device has changed it.
+      isNew: widget.id == null && _times == 0,
       content: content,
       stamp: _stamp,
       body: body,
@@ -321,17 +322,14 @@ class _EntryEditorState extends State<_EntryEditor>
   Future<void> _write(EntryContent? content) async {
     _writes++;
     try {
-      if (content == null) {
-        await widget.journal.deleteEntry(widget.id, madeFrom: _stamp);
-        _stamp = null;
-      } else {
-        _stamp = await widget.journal.saveEntry(
-          widget.id,
-          content,
-          newTags: _newTags,
-          madeFrom: _stamp,
-        );
-      }
+      _stamp = content == null
+          ? await widget.journal.deleteEntry(widget.id, madeFrom: _stamp)
+          : await widget.journal.saveEntry(
+              widget.id,
+              content,
+              newTags: _newTags,
+              madeFrom: _stamp,
+            );
       _stored = content;
     } finally {
       _writes--;
@@ -350,9 +348,9 @@ class _EntryEditorState extends State<_EntryEditor>
     } catch (_) {
       return; // Such as when it locks. What is on the page is still right.
     }
-    if (!isBusy() && version?.stamp != _stamp) {
-      widget.onChangedElsewhere(version);
-    }
+    // If it isn't there, that is news only if this page hasn't deleted it.
+    final isNews = version == null ? _stored != null : version.stamp != _stamp;
+    if (!isBusy() && isNews) widget.onChangedElsewhere(version);
   }
 
   @override

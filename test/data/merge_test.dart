@@ -27,7 +27,7 @@ String _at(int minutes, String device) =>
 EntryRecord _entry(
   String text,
   String stamp, {
-  String? from,
+  List<String> from = const [],
   String title = 'Title',
   Mood? mood,
   String id = 'entry1',
@@ -46,17 +46,23 @@ EntryRecord _entry(
     updatedHlc: stamp,
     source: EntrySource.app,
     extras: '{}',
-    baseHlc: from,
+    madeFrom: from,
   ),
 );
 
-EntryRecord _deleted(String stamp, {String? from, String id = 'entry1'}) =>
-    EntryRecord(
-      _entry('', stamp, from: from, title: '', id: id).row.copyWith(
-        bodyDelta: EntryBody.empty.delta,
-        deletedHlc: Value(stamp),
-      ),
-    );
+EntryRecord _deleted(
+  String stamp, {
+  List<String> from = const [],
+  String id = 'entry1',
+}) => EntryRecord(
+  _entry(
+    '',
+    stamp,
+    from: from,
+    title: '',
+    id: id,
+  ).row.copyWith(bodyDelta: EntryBody.empty.delta, deletedHlc: Value(stamp)),
+);
 
 TagRecord _tag(String id, String name, String stamp) => TagRecord(
   TagRow(
@@ -98,11 +104,11 @@ final class _Device {
   late final merge = Merge(database, changes);
   late final journal = Journal(database, now: () => _day);
 
-  Future<void> add(List<SyncRecord> versions, {bool knowsOurs = false}) async {
+  Future<void> add(List<SyncRecord> versions) async {
     for (final version in versions) {
       await database.change(() async {
         await changes.haveSeen(Hlc.parse(version.hlc));
-        await merge.add(version, knowsOurs: knowsOurs);
+        await merge.addAll([version]);
       });
     }
   }
@@ -125,6 +131,21 @@ final class _Device {
 
   Future<List<OutboxRow>> outbox() => database.select(database.outbox).get();
 
+  /// What it has to say, as the others get it.
+  Future<List<SyncRecord>> sent() async => [
+    for (final row in await outbox())
+      SyncRecord.fromJson(
+        jsonDecode(
+          jsonEncode(
+            SyncRecord.toJson(
+              row.recordType,
+              jsonDecode(row.payload) as Map<String, Object?>,
+            ),
+          ),
+        ),
+      ),
+  ];
+
   Future<Map<String, String?>> tags() async => {
     for (final row in await database.select(database.tags).get())
       row.id: row.deletedHlc == null ? row.name : row.mergedInto,
@@ -134,13 +155,10 @@ final class _Device {
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  Future<_Device> having(
-    List<SyncRecord> versions, {
-    bool knowsOurs = false,
-  }) async {
+  Future<_Device> having(List<SyncRecord> versions) async {
     final device = _Device();
     addTearDown(device.database.close);
-    await device.add(versions, knowsOurs: knowsOurs);
+    await device.add(versions);
     return device;
   }
 
@@ -155,13 +173,8 @@ void main() {
       final device = await having(order);
       devices.add(device);
       expect(await device.shown(), shown);
-      for (final row in await device.outbox()) {
-        final sent = SyncRecord.toJson(
-          row.recordType,
-          jsonDecode(row.payload) as Map<String, Object?>,
-        );
-        final record = SyncRecord.fromJson(jsonDecode(jsonEncode(sent)));
-        said['${record.id} ${record.hlc} ${jsonEncode(sent)}'] = record;
+      for (final record in await device.sent()) {
+        said['${record.id} ${record.hlc}'] = record;
       }
     }
     for (final device in devices) {
@@ -175,7 +188,7 @@ void main() {
     final first = _entry('one', _at(0, _a));
 
     test('a version takes the place of the one it was made from', () async {
-      final second = _entry('two', _at(1, _b), from: _at(0, _a));
+      final second = _entry('two', _at(1, _b), from: [_at(0, _a)]);
       final device = await having([first, second]);
       expect(await device.shown(), {'Title: two'});
       expect(await device.outbox(), isEmpty);
@@ -187,14 +200,24 @@ void main() {
     });
 
     test('one that is older than what was made from it is no news', () async {
-      final second = _entry('two', _at(1, _b), from: _at(0, _a));
+      final second = _entry('two', _at(1, _b), from: [_at(0, _a)]);
       final device = await having([second, first]);
       expect(await device.shown(), {'Title: two'});
     });
 
+    test('so does one that is several versions further on', () async {
+      final far = _entry(
+        'four',
+        _at(3, _b),
+        from: [_at(2, _b), _at(1, _a), _at(0, _a)],
+      );
+      await inAnyOrder([first, far], {'Title: four'});
+      expect(await (await having([first, far])).outbox(), isEmpty);
+    });
+
     test('two changes at the same time keep both texts', () async {
-      final here = _entry('from A', _at(5, _a), from: _at(0, _a));
-      final there = _entry('from B', _at(3, _b), from: _at(0, _a));
+      final here = _entry('from A', _at(5, _a), from: [_at(0, _a)]);
+      final there = _entry('from B', _at(3, _b), from: [_at(0, _a)]);
       await inAnyOrder(
         [here, there],
         {'Title: from A', 'Title (conflict copy): from B'},
@@ -203,19 +226,36 @@ void main() {
 
     test('the copy has the same id and stamp everywhere', () async {
       final device = await having([
-        _entry('from A', _at(5, _a), from: _at(0, _a)),
-        _entry('from B', _at(3, _b), from: _at(0, _a), mood: Mood.values.first),
+        _entry('from A', _at(5, _a), from: [_at(0, _a)]),
+        _entry(
+          'from B',
+          _at(3, _b),
+          from: [_at(0, _a)],
+          mood: Mood.values.first,
+        ),
       ]);
       final rows = await device.database.select(device.database.entries).get();
       final copy = rows.singleWhere((row) => row.id != 'entry1');
       // SHA-256 of "conflict entry1 <stamp of B>", as Python has it.
       expect(copy.id, 'd49f956e-f994-8f8e-8f9a-dbbc37fc1d64');
       expect(copy.updatedHlc, _at(3, _b));
-      expect(copy.baseHlc, isNull);
+      expect(copy.madeFrom, isEmpty);
       expect(copy.mood, Mood.values.first);
       // The others may not have it.
       final [waiting] = await device.outbox();
       expect(waiting.recordId, copy.id);
+    });
+
+    test('only one of them has to send it', () async {
+      final both = [
+        _entry('from A', _at(5, _a), from: [_at(0, _a)]),
+        _entry('from B', _at(3, _b), from: [_at(0, _a)]),
+      ];
+      final device = await having(both);
+      final other = await having(both);
+      expect(await device.outbox(), hasLength(1));
+      await device.add(await other.sent());
+      expect(await device.outbox(), isEmpty);
     });
 
     test('there is no copy when both say the same', () async {
@@ -231,22 +271,28 @@ void main() {
     test('nor of one that said nothing', () async {
       await inAnyOrder(
         [
-          _entry('text', _at(5, _a), from: _at(0, _a)),
-          _entry(' ', _at(3, _b), from: _at(0, _a), title: ''),
+          _entry('text', _at(5, _a), from: [_at(0, _a)]),
+          _entry(' ', _at(3, _b), from: [_at(0, _a)], title: ''),
         ],
         {'Title: text'},
       );
     });
 
     test('the later of a change and a deletion counts', () async {
-      final change = _entry('changed', _at(5, _b), from: _at(0, _a));
+      final change = _entry('changed', _at(5, _b), from: [_at(0, _a)]);
       await inAnyOrder(
-        [change, _deleted(_at(3, _a), from: _at(0, _a))],
+        [
+          change,
+          _deleted(_at(3, _a), from: [_at(0, _a)]),
+        ],
         {'Title: changed'},
       );
       // What was written is never lost.
       await inAnyOrder(
-        [change, _deleted(_at(7, _a), from: _at(0, _a))],
+        [
+          change,
+          _deleted(_at(7, _a), from: [_at(0, _a)]),
+        ],
         {'Title (conflict copy): changed'},
       );
     });
@@ -254,9 +300,9 @@ void main() {
     test('three changes at the same time keep three texts', () async {
       await inAnyOrder(
         [
-          _entry('from A', _at(5, _a), from: _at(0, _a)),
-          _entry('from B', _at(3, _b), from: _at(0, _a)),
-          _entry('from C', _at(4, _c), from: _at(0, _a)),
+          _entry('from A', _at(5, _a), from: [_at(0, _a)]),
+          _entry('from B', _at(3, _b), from: [_at(0, _a)]),
+          _entry('from C', _at(4, _c), from: [_at(0, _a)]),
         ],
         {
           'Title: from A',
@@ -267,10 +313,10 @@ void main() {
     });
 
     test('a copy goes when someone has gone on from what it says', () async {
-      final here = _entry('from A', _at(5, _a), from: _at(0, _a));
-      final there = _entry('from B', _at(3, _b), from: _at(0, _a));
+      final here = _entry('from A', _at(5, _a), from: [_at(0, _a)]);
+      final there = _entry('from B', _at(3, _b), from: [_at(0, _a)]);
       // B hadn't heard from A yet, and changed its own version again.
-      final later = _entry('more from B', _at(4, _b), from: _at(3, _b));
+      final later = _entry('more from B', _at(4, _b), from: [_at(3, _b)]);
       final device = await having([here, there]);
       await device.add([later]);
       expect(await device.shown(), {
@@ -280,9 +326,9 @@ void main() {
     });
 
     test('also if that wins', () async {
-      final here = _entry('from A', _at(5, _a), from: _at(0, _a));
-      final there = _entry('from B', _at(3, _b), from: _at(0, _a));
-      final later = _entry('more from B', _at(8, _b), from: _at(3, _b));
+      final here = _entry('from A', _at(5, _a), from: [_at(0, _a)]);
+      final there = _entry('from B', _at(3, _b), from: [_at(0, _a)]);
+      final later = _entry('more from B', _at(8, _b), from: [_at(3, _b)]);
       final device = await having([here, there, later]);
       expect(await device.shown(), {
         'Title: more from B',
@@ -291,8 +337,8 @@ void main() {
     });
 
     test('also if only another device has it', () async {
-      final here = _entry('from A', _at(5, _a), from: _at(0, _a));
-      final there = _entry('from B', _at(3, _b), from: _at(0, _a));
+      final here = _entry('from A', _at(5, _a), from: [_at(0, _a)]);
+      final there = _entry('from B', _at(3, _b), from: [_at(0, _a)]);
       // B goes on before it hears from A, and that never gets sent: when it does
       // hear from A, that wins, and B's words are only in a copy.
       final b = await having([there]);
@@ -314,25 +360,27 @@ void main() {
         'Title: from A',
         'Title (conflict copy): from B',
       });
-      await c.add([
-        for (final row in await b.outbox())
-          SyncRecord.fromJson(
-            jsonDecode(
-              jsonEncode(
-                SyncRecord.toJson(
-                  row.recordType,
-                  jsonDecode(row.payload) as Map<String, Object?>,
-                ),
-              ),
-            ),
-          ),
-      ]);
+      await c.add(await b.sent());
       expect(await c.shown(), await b.shown());
     });
 
+    test('also when only a version in between shows that', () async {
+      final second = _entry('two', _at(1, _a), from: [_at(0, _a)]);
+      // As if there had been many more, and it didn't name all of them.
+      final third = _entry('three', _at(2, _b), from: [_at(1, _a)]);
+      final device = await having([first, third]);
+      expect(await device.shown(), {
+        'Title: three',
+        'Title (conflict copy): one',
+      });
+      // It shows that somebody has replaced the first one on purpose.
+      await device.add([second]);
+      expect(await device.shown(), {'Title: three'});
+    });
+
     test('but not if someone has written in it', () async {
-      final here = _entry('from A', _at(5, _a), from: _at(0, _a));
-      final there = _entry('from B', _at(3, _b), from: _at(0, _a));
+      final here = _entry('from A', _at(5, _a), from: [_at(0, _a)]);
+      final there = _entry('from B', _at(3, _b), from: [_at(0, _a)]);
       final device = await having([here, there]);
       final rows = await device.database.select(device.database.entries).get();
       final copy = rows.singleWhere((row) => row.id != 'entry1');
@@ -345,7 +393,9 @@ void main() {
           body: EntryBody.plain('and longer'),
         ),
       );
-      await device.add([_entry('more from B', _at(4, _b), from: _at(3, _b))]);
+      await device.add([
+        _entry('more from B', _at(4, _b), from: [_at(3, _b)]),
+      ]);
       expect(await device.shown(), {
         'Title: from A',
         'Mine now: and longer',
@@ -356,25 +406,13 @@ void main() {
     test('a copy of a copy still says so once', () async {
       const title = 'Title (conflict copy)';
       final device = await having([
-        _entry('from A', _at(5, _a), from: _at(0, _a), title: title),
-        _entry('from B', _at(3, _b), from: _at(0, _a), title: title),
+        _entry('from A', _at(5, _a), from: [_at(0, _a)], title: title),
+        _entry('from B', _at(3, _b), from: [_at(0, _a)], title: title),
       ]);
       expect(await device.shown(), {'$title: from A', '$title: from B'});
     });
 
-    test('someone who knows what is here is never in conflict', () async {
-      final far = _entry('four', _at(4, _b), from: _at(3, _b));
-      expect(await (await having([first, far])).shown(), {
-        'Title: four',
-        'Title (conflict copy): one',
-      });
-      final device = await having([first]);
-      await device.add([far], knowsOurs: true);
-      expect(await device.shown(), {'Title: four'});
-      expect(await device.outbox(), isEmpty);
-    });
-
-    test('unless it has not been sent yet', () async {
+    test('what has not been sent yet is kept', () async {
       final device = await having([first]);
       await device.journal.saveEntry(
         'entry1',
@@ -386,33 +424,121 @@ void main() {
         ),
       );
       await device.add([
-        _entry('four', _at(4, _b), from: _at(3, _b)),
-      ], knowsOurs: true);
+        _entry('four', _at(4, _b), from: [_at(3, _b), _at(0, _a)]),
+      ]);
       expect(await device.shown(), {
         'Title: four',
         'Title (conflict copy): unsent',
       });
     });
 
-    test('a page that was open keeps what it was changing', () async {
-      final device = await having([first]);
-      final opened = await device.journal.readEntry('entry1');
-      await device.add([_entry('from B', _at(1, _b), from: _at(0, _a))]);
-      await device.journal.saveEntry(
+    group('a page that was open', () {
+      late _Device device;
+      late EntryVersion opened;
+
+      setUp(() async {
+        device = await having([first]);
+        opened = (await device.journal.readEntry('entry1'))!;
+      });
+
+      Future<String> save(String text) => device.journal.saveEntry(
         'entry1',
-        opened!.content.copyWith(body: EntryBody.plain('typed here')),
+        opened.content.copyWith(body: EntryBody.plain(text)),
         madeFrom: opened.stamp,
       );
-      expect(await device.shown(), {
-        'Title: typed here',
-        'Title (conflict copy): from B',
+
+      test('keeps what it was changing', () async {
+        await device.add([
+          _entry('from B', _at(1, _b), from: [_at(0, _a)]),
+        ]);
+        await save('typed here');
+        expect(await device.shown(), {
+          'Title: typed here',
+          'Title (conflict copy): from B',
+        });
+      });
+
+      test('is no conflict for a device that has been away longer', () async {
+        await device.add([
+          _entry('two', _at(1, _a), from: [_at(0, _a)]),
+        ]);
+        opened = (await device.journal.readEntry('entry1'))!;
+        await device.add([
+          _entry('from B', _at(2, _b), from: [_at(1, _a), _at(0, _a)]),
+        ]);
+        await save('typed here');
+        final sent = await device.sent();
+        final saved = sent.singleWhere((record) => record.id == 'entry1');
+        expect((saved as EntryRecord).row.madeFrom, [_at(1, _a), _at(0, _a)]);
+        final other = await having([first]);
+        await other.add(sent);
+        expect(await other.shown(), {
+          'Title: typed here',
+          'Title (conflict copy): from B',
+        });
+      });
+
+      test('does so if a copy of this device has made that', () async {
+        // Until they sync, both of them go by the same id.
+        final me = await device.changes.deviceId();
+        await device.add([
+          _entry('from it', _at(1, me), from: [_at(0, _a)]),
+        ]);
+        await save('typed here');
+        expect(await device.shown(), {
+          'Title: typed here',
+          'Title (conflict copy): from it',
+        });
+      });
+
+      test('is deleted with the copy of what it shows', () async {
+        await save('typed here');
+        opened = (await device.journal.readEntry('entry1'))!;
+        // The other one is hours ahead, so its deletion is the later one.
+        await device.add([
+          _deleted(_at(200, _b), from: [_at(0, _a)]),
+        ]);
+        expect(await device.shown(), {'Title (conflict copy): typed here'});
+        await device.journal.deleteEntry('entry1', madeFrom: opened.stamp);
+        expect(await device.shown(), isEmpty);
+      });
+
+      test('can save twice at once', () async {
+        await Future.wait([save('typed'), save('typed here')]);
+        expect(await device.shown(), {'Title: typed here'});
+      });
+
+      test('can do that while a sync takes the first of these', () async {
+        await Future.wait([
+          save('typed'),
+          device.database.change(
+            () => device.changes.unqueue(RecordType.entry, 'entry1'),
+          ),
+          save('typed here'),
+          save('typed here too'),
+        ]);
+        expect(await device.shown(), {'Title: typed here too'});
+      });
+
+      test('can do that while something else comes in', () async {
+        await Future.wait([
+          save('typed'),
+          device.add([
+            _entry('from B', _at(1, _b), from: [_at(0, _a)]),
+          ]),
+          save('typed here'),
+        ]);
+        expect(await device.shown(), {
+          'Title: typed here',
+          'Title (conflict copy): from B',
+        });
       });
     });
 
     test('a version can be found by search, and the old one can not', () async {
       final device = await having([
         first,
-        _entry('elephants', _at(1, _b), from: _at(0, _a)),
+        _entry('elephants', _at(1, _b), from: [_at(0, _a)]),
       ]);
       Future<int> found(String words) async {
         await device.database.customStatement(
@@ -526,6 +652,58 @@ void main() {
         _tag('tag2', 'garden', _at(9, _a)),
       ]);
       expect(await device.tags(), {'tag1': 'work', 'tag2': 'garden'});
+    });
+
+    test('two that have changed names are not the same', () async {
+      final device = await having([
+        _tag('tag1', 'Work', _at(0, _a)),
+        _tag('tag2', 'Home', _at(1, _a)),
+        _folder('folder1', 'Work', _at(0, _a)),
+        _folder('folder2', 'Home', _at(1, _a)),
+      ]);
+      // Whichever comes first in the file, it has the old name of the other.
+      final versions = [
+        _tag('tag1', 'Home', _at(5, _a)),
+        _tag('tag2', 'Work', _at(4, _a)),
+        _folder('folder1', 'Home', _at(5, _a)),
+        _folder('folder2', 'Work', _at(4, _a)),
+      ];
+      await device.database.change(() => device.merge.addAll(versions));
+      expect(await device.tags(), {'tag1': 'Home', 'tag2': 'Work'});
+      final folders = await device.database
+          .select(device.database.folders)
+          .get();
+      expect(
+        {for (final folder in folders) folder.id: folder.name},
+        {'folder1': 'Home', 'folder2': 'Work'},
+      );
+      expect(await device.outbox(), isEmpty);
+      // An older version of one doesn't bring the old name back.
+      await device.add([_tag('tag1', 'Work', _at(3, _b))]);
+      expect(await device.tags(), {'tag1': 'Home', 'tag2': 'Work'});
+    });
+
+    test('one can have the name that another has given up', () async {
+      final device = await having([_tag('tag1', 'Work', _at(0, _a))]);
+      await device.database.change(
+        () => device.merge.addAll([
+          _tag('tag2', 'Work', _at(2, _a)),
+          _tag('tag1', 'Old work', _at(3, _a)),
+        ]),
+      );
+      expect(await device.tags(), {'tag1': 'Old work', 'tag2': 'Work'});
+      // One that is here and isn't in the file is still the same.
+      await device.database.change(
+        () => device.merge.addAll([
+          _tag('tag3', 'Work', _at(5, _b)),
+          _tag('tag1', 'Older work', _at(6, _a)),
+        ]),
+      );
+      expect(await device.tags(), {
+        'tag1': 'Older work',
+        'tag2': 'Work',
+        'tag3': 'tag2',
+      });
     });
 
     test('one that was deleted leaves its name to others', () async {

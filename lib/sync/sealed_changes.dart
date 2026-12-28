@@ -30,15 +30,8 @@ final class SealedChanges {
   ) async {
     final last = await journal.lastWaiting() ?? 0;
     while (await journal.sealNext(sealer, last: last)) {}
-    final files = <int, Uint8List>{};
-    var size = 0;
-    for (final seq in await journal.uploads()) {
-      final file = files[seq] = await journal.uploadFile(seq);
-      if ((size += file.length) > _most) break;
-    }
-    return files.isEmpty
-        ? null
-        : SealedChanges._(await journal.deviceId(), files);
+    final (:deviceId, :files) = await journal.uploadFiles(most: _most);
+    return files.isEmpty ? null : SealedChanges._(deviceId, files);
   }
 
   /// Throws a [StorageException] if that is as far as it gets.

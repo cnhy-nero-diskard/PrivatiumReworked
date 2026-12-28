@@ -9,10 +9,12 @@ import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/hlc.dart';
+import 'package:privatium/sync/sealed_changes.dart';
 import 'package:privatium/sync/sealed_file.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync_engine.dart';
 import 'package:privatium/sync/sync_files.dart';
+import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 
 import '../support/memory_storage.dart';
@@ -166,6 +168,62 @@ void main() {
       expect(await c.shown(), ['Title: 7']);
       await settle([a, b, c]);
       expect(await a.shown(), ['Title: 7']);
+    });
+
+    test('names can change places before they are sent', () async {
+      final a = device();
+      final b = device();
+      // Each is a folder and a tag, and each of them has an entry of its own.
+      final folders = <String>[];
+      final tags = <String>[];
+      for (final name in ['one', 'two']) {
+        folders.add(await a.journal.createFolder(name: name, color: 1));
+        tags.add(await a.journal.tagNamed(name));
+        await a.write(name, folderId: folders.last, tagIds: [tags.last]);
+      }
+      Future<void> rename(int which, String name) async {
+        folder.pass(const Duration(seconds: 1));
+        await a.journal.changeFolder(folders[which], name: name, color: 1);
+        await a.journal.renameTag(tags[which], name);
+      }
+
+      Future<void> expectNames(SyncDevice device, List<String> names) async {
+        expect(
+          {
+            for (final item in await device.journal.watchFolders().first)
+              item.folder.id: (item.folder.name, item.entryCount),
+          },
+          {folders[0]: (names[0], 1), folders[1]: (names[1], 1)},
+        );
+        expect(
+          {
+            for (final item in await device.journal.watchTags().first)
+              item.tag.id: (item.tag.name, item.entryCount),
+          },
+          {tags[0]: (names[0], 1), tags[1]: (names[1], 1)},
+        );
+      }
+
+      await settle([a, b]);
+      var names = ['one', 'two'];
+      for (final (first, hasBegun) in [
+        (0, false),
+        (1, false),
+        (0, true),
+        (1, true),
+      ]) {
+        final other = 1 - first;
+        await rename(first, 'for now');
+        await rename(other, names[first]);
+        // A sync can have begun by then.
+        final last = hasBegun ? (await a.sync.lastWaiting())! : 0;
+        await rename(first, names[other]);
+        while (await a.sync.sealNext(sealer, last: last)) {}
+        names = [names[1], names[0]];
+        await settle([a, b]);
+        await expectNames(a, names);
+        await expectNames(b, names);
+      }
     });
 
     test('they know what the other one is called', () async {
@@ -545,6 +603,36 @@ void main() {
       expect(folder.snapshots, hasLength(1));
     });
 
+    test('someone can go on writing while it is made', () async {
+      final a = device();
+      final id = await a.write('one');
+      await a.run();
+      folder.pass(const Duration(days: 31));
+      await a.write('something else');
+      Future<void>? saving;
+      a.storage.after = (request) {
+        // Too late for the changes of this sync, but in time for the snapshot.
+        if (request.startsWith('write ops.')) {
+          saving ??= a.write('half a sen', id: id);
+        }
+      };
+      await a.run();
+      a.storage.after = null;
+      expect(folder.snapshots, hasLength(1));
+      await saving;
+      await a.write('half a sentence', id: id);
+      await a.run();
+
+      final b = device();
+      expect(await b.run(), isEmpty);
+      expect(await b.shown(), [
+        'Title: half a sentence',
+        'Title: something else',
+      ]);
+      await settle([a, b]);
+      expect(await b.shown(), hasLength(2));
+    });
+
     test('a damaged one is as good as none', () async {
       final a = device();
       await a.write('one');
@@ -656,6 +744,36 @@ void main() {
       expect(await c.shown(), hasLength(3));
     });
 
+    test('while the last files are sent without the key', () async {
+      final a = device();
+      final b = device();
+      await a.write('one');
+      await settle([a, b]);
+      for (final text in ['two', 'three']) {
+        await a.write(text);
+        final last = await a.sync.lastWaiting();
+        expect(await a.sync.sealNext(sealer, last: last!), isTrue);
+      }
+      final rest = await SealedChanges.of(a.sync, sealer);
+      // Only the second of these is there in the end, and A can't note anything.
+      a.storage.after = (request) {
+        if (!request.startsWith('write ops')) return;
+        folder.files.clear();
+        a.storage.after = null;
+      };
+      await rest!.send(a.storage);
+      expect(folder.names, hasLength(1));
+
+      // Whoever comes first.
+      await b.run();
+      await a.run();
+      await settle([a, b]);
+      final c = device();
+      expect(await c.run(), isEmpty);
+      await settle([a, b, c]);
+      expect(await c.shown(), ['Title: one', 'Title: three', 'Title: two']);
+    });
+
     test('a device that was put back takes no number twice', () async {
       final a = device();
       final b = device();
@@ -687,6 +805,104 @@ void main() {
         'Title: three',
         'Title: two',
       ]);
+    });
+
+    test('nor if it is the first one to come back', () async {
+      final a = device();
+      final b = device();
+      await a.write('one');
+      await a.run();
+      final old = await a.copy();
+      for (final text in ['two', 'three']) {
+        await a.write(text);
+        await a.run();
+      }
+      await b.run();
+      folder.files.clear();
+      // Nothing in there says that B has read three files by its name.
+      await old.write('from before');
+      await old.run();
+      await settle([b, old]);
+      expect(await b.shown(), [
+        'Title: from before',
+        'Title: one',
+        'Title: three',
+        'Title: two',
+      ]);
+    });
+
+    test('each device is only there once', () async {
+      final a = device();
+      final b = device();
+      await a.write('one');
+      await b.write('two');
+      await settle([a, b]);
+      folder.files.clear();
+      await settle([a, b]);
+      final ids = {await a.sync.deviceId(), await b.sync.deviceId()};
+      expect(ids, hasLength(2));
+      expect(folder.names.where((name) => name.startsWith('device.')).toSet(), {
+        for (final id in ids) SyncFileName.device(id),
+      });
+      for (final each in [a, b]) {
+        expect((await each.sync.devices()).keys.toSet(), ids);
+      }
+    });
+
+    group('a new folder is not taken for one that was deleted,', () {
+      late SyncDevice a, b;
+      late String next;
+
+      setUp(() async {
+        a = device();
+        b = device();
+        final trips = await a.journal.createFolder(name: 'Trips', color: 1);
+        await a.write('one', folderId: trips);
+        await settle([a, b]);
+        await a.journal.deleteFolder(trips);
+        await a.run();
+        // B hasn't heard of that, and now there is no file any more to say so.
+        folder.files.clear();
+        folder.pass(const Duration(minutes: 1));
+        next = await a.journal.createFolder(name: 'Trips', color: 2);
+        await a.write('two', folderId: next);
+      });
+
+      Future<void> expectOnlyNext() async {
+        await b.run();
+        await settle([a, b]);
+        for (final each in [a, b]) {
+          final [only] = await each.journal.watchFolders().first;
+          expect((only.folder.id, only.entryCount), (next, 1));
+        }
+      }
+
+      test('by someone who has all of it', () async {
+        await a.run();
+        await expectOnlyNext();
+      });
+
+      test('nor by someone who has come back before', () async {
+        await b.run();
+        await a.run();
+        await expectOnlyNext();
+      });
+
+      test('nor if only a part of it has arrived', () async {
+        a.storage.after = (request) {
+          if (request.contains(RegExp('^write (ops|snap)'))) {
+            throw const StorageException(StorageProblem.offline);
+          }
+        };
+        await expectLater(a.run(), _fails(StorageProblem.offline));
+        a.storage.after = null;
+        await expectOnlyNext();
+      });
+
+      test('nor when it was sent on leaving', () async {
+        await a.engine(isLeaving: true).sync();
+        await expectOnlyNext();
+      });
     });
 
     test('that is so for someone who is leaving too, later', () async {
@@ -723,6 +939,31 @@ void main() {
       expect(await b.shown(), hasLength(4));
     });
 
+    test('also if only a snapshot tells of the other one', () async {
+      final a = device();
+      await a.write('one');
+      await a.run();
+      final old = await a.copy();
+      await a.write('two');
+      await a.run();
+      folder.pass(const Duration(days: 31));
+      await a.write('three');
+      await a.run();
+      expect(folder.snapshots, hasLength(1));
+      // It can take a while until a file is listed.
+      folder.hidden.addAll(folder.ops.skip(1));
+
+      await old.write('four');
+      expect(await old.run(), isEmpty);
+      final id = await old.sync.deviceId();
+      expect(id, isNot(await a.sync.deviceId()));
+      expect(folder.names, contains('device.$id.enc'));
+      folder.hidden.clear();
+      await settle([a, old]);
+      expect(await old.sync.deviceId(), id);
+      expect(await a.shown(), hasLength(4));
+    });
+
     test('even if both have a file by the same number', () async {
       final a = device();
       await a.write('one');
@@ -731,9 +972,6 @@ void main() {
       await a.write('from A');
       await a.run();
       await twin.write('from its twin');
-      twin.storage.before = (request) {
-        if (!request.startsWith('list')) return;
-      };
       await twin.run();
       final b = device();
       await settle([a, twin, b]);
@@ -763,6 +1001,32 @@ void main() {
         'Title: one',
       ]);
     });
+  });
+
+  test('a device that was put back leaves no copies of what it knew', () async {
+    final a = device();
+    final b = device();
+    final id = await a.write('one');
+    await settle([a, b]);
+    final old = await a.copy();
+    old.storage.before = (request) {
+      if (request.startsWith('write ops.')) {
+        throw const StorageException(StorageProblem.offline);
+      }
+    };
+    // Two files that never arrive, and one that isn't sealed yet.
+    for (final text in ['two', 'three']) {
+      await old.write(text, id: id);
+      await expectLater(old.run(), _fails(StorageProblem.offline));
+    }
+    await old.write('four', id: id);
+    old.storage.before = null;
+    await a.write('something else');
+    await a.run();
+    // Its numbers are taken by now, so it goes on as a new device.
+    await old.run();
+    await settle([a, b, old]);
+    expect(await b.shown(), ['Title: four', 'Title: something else']);
   });
 
   group('clocks:', () {
@@ -818,6 +1082,37 @@ void main() {
       expect(utf8.decode(b.keyring.shared), 'a new password');
     });
 
+    test('a damaged one is replaced', () async {
+      final a = device();
+      final b = device();
+      await a.write('one');
+      await a.run();
+      final mine = folder.names.singleWhere((name) => name.contains('device.'));
+      for (final damagesAll in [false, true]) {
+        folder['keyring.enc'].bytes = utf8.encode('damaged');
+        if (damagesAll) folder[mine].bytes = utf8.encode('damaged');
+        await b.run();
+        expect(utf8.decode(folder['keyring.enc'].bytes), 'the keyring');
+        expect(await b.shown(), ['Title: one']);
+      }
+    });
+
+    test('but not that of another journal', () async {
+      final a = device();
+      await a.write('one');
+      await a.run();
+      folder['keyring.enc'].bytes = utf8.encode('damaged');
+      final before = folder.names;
+      final other = SyncDevice(
+        sealerFor(await VaultCrypto.load(), keyId: 2),
+        folder,
+      );
+      await other.write('two');
+      await expectLater(other.run(), throwsA(isA<KeyringUnreadable>()));
+      expect(folder.names, before);
+      expect(utf8.decode(folder['keyring.enc'].bytes), 'damaged');
+    });
+
     test('two at once: the first one counts', () async {
       final a = device();
       final b = device()..keyring.shared = utf8.encode('another');
@@ -830,6 +1125,56 @@ void main() {
       };
       await b.run();
       expect(utf8.decode(b.keyring.shared), 'the keyring');
+    });
+  });
+
+  group('a conflict copy can be used before it is sent:', () {
+    late SyncDevice a, b;
+    late String id;
+    late String copy;
+
+    setUp(() async {
+      a = device();
+      b = device();
+      id = await a.write('one');
+      await settle([a, b]);
+      final page = (await a.journal.readEntry(id))!;
+      await b.write('from B', id: id);
+      await b.run();
+      await a.run();
+      // Someone was writing in it on A when that came in.
+      folder.pass(const Duration(minutes: 1));
+      await a.journal.saveEntry(
+        id,
+        page.content.copyWith(body: EntryBody.plain('from A')),
+        madeFrom: page.stamp,
+      );
+      expect(await a.shown(), [
+        'Title (conflict copy): from B',
+        'Title: from A',
+      ]);
+      copy = (await a.database.select(a.database.entries).get())
+          .singleWhere((row) => row.id != id)
+          .id;
+    });
+
+    test('it stays deleted', () async {
+      await a.delete(copy);
+      await settle([a, b]);
+      expect(await b.shown(), ['Title: from A']);
+    });
+
+    test('it stays changed', () async {
+      await a.write('more', id: copy, title: 'Mine');
+      await a.write('even more', id: copy, title: 'Mine');
+      await settle([a, b]);
+      expect(await b.shown(), ['Mine: even more', 'Title: from A']);
+    });
+
+    test('it stays as it is', () async {
+      await settle([a, b]);
+      expect(await b.shown(), await a.shown());
+      expect(await b.shown(), hasLength(2));
     });
   });
 

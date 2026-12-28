@@ -269,7 +269,14 @@ void main() {
       await write(b, 'Pond');
       await Journal(b.database).deleteEntry('entry Pond');
       await b.setAutoLockAfter(const Duration(minutes: 1));
-      final before = await everythingIn(b.database);
+      // The others know none of the versions that these were made from.
+      final before = [
+        for (final record in await everythingIn(b.database))
+          record.replaceFirst(
+            RegExp(r'"made_from":\[[^\]]+\]'),
+            '"made_from":[]',
+          ),
+      ];
       final device = await b.database.readMeta('device_id');
       final seen = <VaultStatus>[];
       b.addListener(() => seen.add(b.status));
@@ -330,7 +337,7 @@ void main() {
       expect(await again.coversOf('a snapshot'), isNull);
       expect(await again.countWaiting(1 << 32), 3);
       final entries = await b.database.select(b.database.entries).get();
-      expect([for (final row in entries) row.baseHlc], everyElement(isNull));
+      expect([for (final row in entries) row.madeFrom], everyElement(isEmpty));
     });
 
     test('and turns biometric unlock off, which had the old key', () async {

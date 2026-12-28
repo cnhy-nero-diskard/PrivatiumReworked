@@ -218,14 +218,18 @@
             "dsl_features": []
           },
           {
-            "name": "base_hlc",
-            "getter_name": "baseHlc",
+            "name": "made_from",
+            "getter_name": "madeFrom",
             "moor_type": "string",
-            "nullable": true,
-            "customConstraints": "",
-            "default_dart": null,
+            "nullable": false,
+            "customConstraints": "NOT NULL DEFAULT '[]'",
+            "default_dart": "const CustomExpression('\\'[]\\'')",
             "default_client_dart": null,
-            "dsl_features": []
+            "dsl_features": [],
+            "type_converter": {
+              "dart_expr": "const TextListColumn()",
+              "dart_type_name": "List<String>"
+            }
           }
         ],
         "is_virtual": false,
@@ -895,7 +899,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"entries\" (\"local_id\" INTEGER NOT NULL PRIMARY KEY, \"id\" TEXT NOT NULL UNIQUE, \"kind\" TEXT NOT NULL, \"entry_date\" TEXT NOT NULL, \"entry_time\" TEXT, \"title\" TEXT NOT NULL, \"body_delta\" TEXT NOT NULL, \"body_text\" TEXT NOT NULL, \"mood\" INTEGER, \"folder_id\" TEXT, \"tag_ids\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_hlc\" TEXT NOT NULL, \"deleted_hlc\" TEXT, \"source\" TEXT NOT NULL, \"source_ref\" TEXT, \"extras\" TEXT NOT NULL, \"base_hlc\" TEXT);"
+          "sql": "CREATE TABLE IF NOT EXISTS \"entries\" (\"local_id\" INTEGER NOT NULL PRIMARY KEY, \"id\" TEXT NOT NULL UNIQUE, \"kind\" TEXT NOT NULL, \"entry_date\" TEXT NOT NULL, \"entry_time\" TEXT, \"title\" TEXT NOT NULL, \"body_delta\" TEXT NOT NULL, \"body_text\" TEXT NOT NULL, \"mood\" INTEGER, \"folder_id\" TEXT, \"tag_ids\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_hlc\" TEXT NOT NULL, \"deleted_hlc\" TEXT, \"source\" TEXT NOT NULL, \"source_ref\" TEXT, \"extras\" TEXT NOT NULL, \"made_from\" TEXT NOT NULL DEFAULT '[]');"
         }
       ]
     },

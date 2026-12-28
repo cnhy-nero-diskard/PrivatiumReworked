@@ -30,7 +30,7 @@ final _entry = EntryRow(
   source: EntrySource.diaro,
   sourceRef: 'ref',
   extras: '{"weather":{"degrees":21.5}}',
-  baseHlc: _older,
+  madeFrom: const [_older],
 );
 
 final _folder = FolderRow(
@@ -88,7 +88,7 @@ void main() {
         'extras': {
           'weather': {'degrees': 21.5},
         },
-        'base_hlc': _older,
+        'made_from': [_older],
       },
     });
 
@@ -124,12 +124,12 @@ void main() {
 
   test('what was waiting before there was sync can still be read', () {
     Map<String, Object?> before(Map<String, Object?> record) => {...record}
-      ..remove('base_hlc')
+      ..remove('made_from')
       ..remove('merged_into');
     final entry = SyncRecord.fromJson(
       _sent(RecordType.entry, before(entryRecord(_entry))),
     );
-    expect((entry as EntryRecord).row.baseHlc, isNull);
+    expect((entry as EntryRecord).row.madeFrom, isEmpty);
     final tag = SyncRecord.fromJson(
       _sent(RecordType.tag, before(tagRecord(_tag))),
     );
@@ -178,7 +178,7 @@ void main() {
       'deleted_hlc': 'yesterday',
       'source': 'somewhere',
       'extras': '{}',
-      'base_hlc': 'yesterday',
+      'made_from': ['yesterday'],
     }.entries) {
       refuses('$name: $value', (sent, record) {
         record[name] = value;

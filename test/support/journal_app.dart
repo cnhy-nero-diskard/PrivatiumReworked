@@ -102,7 +102,7 @@ extension JournalRows on TestVault {
               bodyText: body?.text,
               updatedHlc: stamp,
               deletedHlc: Value(deleted ? stamp : null),
-              baseHlc: Value(here.updatedHlc),
+              madeFrom: [here.updatedHlc, ...here.madeFrom],
             ),
           ),
         ],

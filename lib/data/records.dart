@@ -37,7 +37,7 @@ Map<String, Object?> entryRecord(EntryRow row) => {
   'source': row.source.id,
   'source_ref': row.sourceRef,
   'extras': jsonDecode(row.extras),
-  'base_hlc': row.baseHlc,
+  'made_from': row.madeFrom,
 };
 
 Map<String, Object?> folderRecord(FolderRow row) => {
@@ -235,7 +235,12 @@ EntryRow _entryRow(_Fields fields) => EntryRow(
   source: const EntrySourceColumn().fromSql(fields.text('source')),
   sourceRef: fields.textOrNull('source_ref'),
   extras: jsonEncode(fields.object('extras')),
-  baseHlc: fields.stampOrNull('base_hlc'),
+  madeFrom: [
+    for (final stamp in fields.listOrNull('made_from') ?? const [])
+      stamp is String
+          ? '${Hlc.parse(stamp)}'
+          : throw const FormatException('Not a stamp'),
+  ],
 );
 
 FolderRow _folderRow(_Fields fields) => FolderRow(
@@ -276,6 +281,7 @@ final class _Fields {
   int whole(String name) => _get(name);
   int? wholeOrNull(String name) => _get(name);
   List<Object?> list(String name) => _get(name);
+  List<Object?>? listOrNull(String name) => _get(name);
   Map<String, Object?> object(String name) => _get(name);
 
   String id(String name) => idOrNull(name) ?? (throw _wrong(name));

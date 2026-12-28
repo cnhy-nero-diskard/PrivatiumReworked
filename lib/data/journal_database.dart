@@ -102,7 +102,7 @@ class JournalDatabase extends _$JournalDatabase {
       );
     },
     from3To4: (migrator, schema) async {
-      await migrator.addColumn(schema.entries, schema.entries.baseHlc);
+      await migrator.addColumn(schema.entries, schema.entries.madeFrom);
       await migrator.addColumn(schema.folders, schema.folders.mergedInto);
       await migrator.create(schema.replacedNames);
       await migrator.createTable(schema.uploads);
@@ -124,20 +124,24 @@ class JournalDatabase extends _$JournalDatabase {
 
   /// Does all of [work] or nothing.
   Future<T> change<T>(Future<T> Function() work) =>
-      _awaited(explained(transaction(work)));
+      _beforeClosing(() => transaction(work));
 
   /// Lets [work] read several things as they are at one moment.
   Future<T> read<T>(Future<T> Function() work) =>
-      _awaited(explained(transaction(work)));
+      _beforeClosing(() => transaction(work));
 
   final _going = <Future<void>>{};
+  bool _isClosing = false;
 
-  /// Lets [close] wait for [work].
-  Future<T> _awaited<T>(Future<T> work) {
-    final done = work.then<void>((_) {}, onError: (_) {});
+  /// Does [work], which [close] waits for. If the file is being closed already,
+  /// nothing is started, as it would only be cut off.
+  Future<T> _beforeClosing<T>(Future<T> Function() work) {
+    if (_isClosing) return Future.error(StateError('The journal is closed.'));
+    final result = explained(work());
+    final done = result.then<void>((_) {}, onError: (_) {});
     _going.add(done);
     done.whenComplete(() => _going.remove(done));
-    return work;
+    return result;
   }
 
   /// Looks for damage in the whole file. Throws a [JournalUnreadable] if there is
@@ -165,6 +169,7 @@ class JournalDatabase extends _$JournalDatabase {
       while (_going.isNotEmpty) {
         await Future.wait(_going);
       }
+      _isClosing = true;
       await super.close();
     } finally {
       if (!_closed.isCompleted) _closed.complete();
@@ -178,14 +183,12 @@ class JournalDatabase extends _$JournalDatabase {
     return row?.value;
   }
 
-  Future<void> writeMeta(String key, String value) => _awaited(
-    explained(
-      into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
-    ),
+  Future<void> writeMeta(String key, String value) => _beforeClosing(
+    () => into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
   );
 
-  Future<void> deleteMeta(String key) => _awaited(
-    explained((delete(meta)..where((row) => row.key.equals(key))).go()),
+  Future<void> deleteMeta(String key) => _beforeClosing(
+    () => (delete(meta)..where((row) => row.key.equals(key))).go(),
   );
 }
 

@@ -103,6 +103,25 @@ final class OpsBatch {
     records._in({'device_id': deviceId, 'seq': seq}),
   );
 
+  /// The same [file] as another device would have made it, or by another number.
+  static Uint8List renamed(
+    FileSealer sealer,
+    Uint8List file, {
+    required ({String deviceId, int seq}) from,
+    required ({String deviceId, int seq}) to,
+  }) {
+    final json = sealer.open(
+      SyncFileName.ops(from.deviceId, from.seq),
+      SealedType.ops,
+      file,
+    );
+    return sealer.seal(SyncFileName.ops(to.deviceId, to.seq), SealedType.ops, {
+      ...json,
+      'device_id': to.deviceId,
+      'seq': to.seq,
+    });
+  }
+
   final String deviceId;
   final int seq;
   final List<SyncRecord> records;

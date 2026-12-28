@@ -18,46 +18,42 @@ final class Merge {
   final JournalDatabase _database;
   final Changes _changes;
 
-  /// Adds a version that another device has made, or that a page here has made
-  /// from an older one than there is by now.
-  ///
-  /// [knowsOurs] says that whoever sent it has seen all that this device had
-  /// uploaded. Then it can't be in conflict with that, even if it is several
-  /// versions further on.
-  Future<void> add(SyncRecord incoming, {bool knowsOurs = false}) =>
-      switch (incoming) {
-        EntryRecord(:final row) => _addEntry(row, knowsOurs: knowsOurs),
-        NameRecord() => _addName(incoming),
-      };
+  /// Adds versions that another device has sent at one time.
+  Future<void> addAll(Iterable<SyncRecord> incoming) async {
+    await _addNames([...incoming.whereType<NameRecord>()]);
+    for (final EntryRecord(:row) in incoming.whereType<EntryRecord>()) {
+      await addEntry(row);
+    }
+  }
 
   // Entries
 
-  Future<void> _addEntry(EntryRow incoming, {required bool knowsOurs}) async {
+  /// Adds a version of an entry that another device has made, or that a page here
+  /// has made from an older one than there is by now.
+  Future<void> addEntry(EntryRow incoming) async {
     final here = await _entry(incoming.id);
-    if (here == null) return putEntry(incoming);
-    if (incoming.updatedHlc == here.updatedHlc) {
+    if (incoming.updatedHlc == here?.updatedHlc) {
       // Another device has made the same, such as the copy below. Now that it is
       // in a file, this one doesn't have to upload it.
       return _changes.unqueue(RecordType.entry, incoming.id);
     }
+    await _dropCopies(incoming, incoming.madeFrom);
+    if (here == null) return putEntry(incoming);
     // What is here was made from it.
-    if (here.baseHlc == incoming.updatedHlc) return;
-    if (incoming.baseHlc == here.updatedHlc) {
-      await putEntry(incoming);
-      return _dropCopy(incoming);
-    }
-    final wins = incoming.updatedHlc.compareTo(here.updatedHlc) > 0;
-    if (knowsOurs && !await _changes.isWaiting(RecordType.entry, here.id)) {
-      return wins ? putEntry(incoming) : null;
-    }
+    if (here.madeFrom.contains(incoming.updatedHlc)) return;
+    if (incoming.madeFrom.contains(here.updatedHlc)) return putEntry(incoming);
 
     // Neither device knew what the other had written.
+    final wins = incoming.updatedHlc.compareTo(here.updatedHlc) > 0;
     if (wins) await putEntry(incoming);
     final (winner, loser) = wins ? (incoming, here) : (here, incoming);
     if (_hasOtherWords(loser, winner)) await _keepCopy(loser);
-    await _dropCopy(incoming);
-    // Some other device may have a copy of what the loser was made from.
-    await _dropCopy(loser, inAdvance: loser.baseHlc != winner.baseHlc);
+    // Some other device may have copies of these, and never get the loser.
+    await _dropCopies(
+      loser,
+      loser.madeFrom.where((stamp) => !winner.madeFrom.contains(stamp)),
+      inAdvance: true,
+    );
   }
 
   /// Whether something would be lost with [loser] that a person has written.
@@ -84,42 +80,51 @@ final class Merge {
         title: title.endsWith(ending) ? title : '$title $ending'.trim(),
         source: EntrySource.app,
         sourceRef: const Value(null),
-        baseHlc: const Value(null),
+        madeFrom: const [],
       ),
     );
   }
 
-  /// Takes the copy away of what [version] was made from. Someone has gone on
-  /// writing from there, so nothing in it is lost.
+  /// Takes away the copies of the versions with [stamps]. Someone has gone on
+  /// writing from there, which led to [version], so nothing in them is lost.
   ///
-  /// With [inAdvance], this also sees to it if there is no copy here, because
-  /// another device may have one.
-  Future<void> _dropCopy(EntryRow version, {bool inAdvance = false}) async {
-    final base = version.baseHlc;
-    if (base == null) return;
-    final id = _copyId(version.id, base);
-    final copy = await _entry(id);
-    // One that somebody has changed is an entry like any other.
-    final isUntouched = copy?.updatedHlc == base && copy?.deletedHlc == null;
-    if (copy == null ? !inAdvance : !isUntouched) return;
-    await _putAndQueue(
-      EntryRow(
-        localId: 0,
-        id: id,
-        kind: EntryKind.entry,
-        entryDate: version.entryDate,
-        title: '',
-        bodyDelta: EntryBody.empty.delta,
-        bodyText: '',
-        tagIds: const [],
-        createdAt: version.createdAt,
-        updatedHlc: version.updatedHlc,
-        deletedHlc: version.updatedHlc,
-        source: EntrySource.app,
-        extras: '{}',
-        baseHlc: base,
-      ),
-    );
+  /// With [inAdvance], this also sees to those that there is no copy of here,
+  /// because another device may have one.
+  Future<void> _dropCopies(
+    EntryRow version,
+    Iterable<String> stamps, {
+    bool inAdvance = false,
+  }) async {
+    final ids = {for (final stamp in stamps) _copyId(version.id, stamp): stamp};
+    if (ids.isEmpty) return;
+    final rows = await (_database.select(
+      _database.entries,
+    )..where((row) => row.id.isIn(ids.keys))).get();
+    final copies = {for (final row in rows) row.id: row};
+    for (final MapEntry(key: id, value: stamp) in ids.entries) {
+      final copy = copies[id];
+      // One that somebody has changed is an entry like any other.
+      final isUntouched = copy?.updatedHlc == stamp && copy?.deletedHlc == null;
+      if (copy == null ? !inAdvance : !isUntouched) continue;
+      await _putAndQueue(
+        EntryRow(
+          localId: 0,
+          id: id,
+          kind: EntryKind.entry,
+          entryDate: version.entryDate,
+          title: '',
+          bodyDelta: EntryBody.empty.delta,
+          bodyText: '',
+          tagIds: const [],
+          createdAt: version.createdAt,
+          updatedHlc: version.updatedHlc,
+          deletedHlc: version.updatedHlc,
+          source: EntrySource.app,
+          extras: '{}',
+          madeFrom: [stamp],
+        ),
+      );
+    }
   }
 
   static String _copyId(String id, String hlc) =>
@@ -151,18 +156,31 @@ final class Merge {
 
   // Folders and tags
 
-  /// The newest version of a folder or tag counts, without any copies. If there
-  /// is another one by the same name, the one with the lower id takes both
-  /// places. Entries go on pointing to the one that went, and replaced_names
-  /// says what to read instead.
-  Future<void> _addName(NameRecord incoming) async {
-    final here = await _nameWithId(incoming);
-    if (here != null && !incoming.replaces(here)) {
-      if (here.hlc == incoming.hlc && here.mergedInto == incoming.mergedInto) {
-        await _changes.unqueue(incoming.type, incoming.id);
+  /// The newest version of a folder or tag counts, without any copies.
+  Future<void> _addNames(List<NameRecord> incoming) async {
+    final news = <NameRecord>[];
+    for (final name in incoming) {
+      final here = await _nameWithId(name);
+      if (here == null || name.replaces(here)) {
+        news.add(name);
+      } else if (here.hlc == name.hlc && here.mergedInto == name.mergedInto) {
+        await _changes.unqueue(name.type, name.id);
       }
-      return;
     }
+    // All that they replace goes first. One of them can have the name that
+    // another one had until now, and that doesn't make them the same.
+    for (final name in news) {
+      await _removeName(name);
+    }
+    for (final name in news) {
+      await _addName(name);
+    }
+  }
+
+  /// If there is another one by the same name, the one with the lower id takes
+  /// both places. Entries go on pointing to the one that went, and
+  /// replaced_names says what to read instead.
+  Future<void> _addName(NameRecord incoming) async {
     final other = incoming.isDeleted ? null : await _sameName(incoming);
     if (other == null) return _putName(incoming);
 
@@ -220,6 +238,15 @@ final class Merge {
         )
         .firstOrNull;
   }
+
+  Future<void> _removeName(NameRecord record) => switch (record) {
+    FolderRecord(:final id) => (_database.delete(
+      _database.folders,
+    )..where((row) => row.id.equals(id))).go(),
+    TagRecord(:final id) => (_database.delete(
+      _database.tags,
+    )..where((row) => row.id.equals(id))).go(),
+  };
 
   Future<void> _putName(NameRecord record) async {
     // Without the false, what is null would stay as it was, such as deleted_hlc.

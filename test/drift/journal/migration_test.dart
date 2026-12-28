@@ -242,7 +242,8 @@ void main() {
             expect(after[table], [
               for (final (at, row) in rows.indexed)
                 {
-                  for (final column in after[table]![at].keys) column: null,
+                  for (final column in after[table]![at].keys)
+                    column: column == 'made_from' ? '[]' : null,
                   ...row,
                 },
             ], reason: table);

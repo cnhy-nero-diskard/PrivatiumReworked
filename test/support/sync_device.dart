@@ -15,6 +15,7 @@ import 'package:privatium/sync/journal_sync.dart';
 import 'package:privatium/sync/sealed_file.dart';
 import 'package:privatium/sync/sync_engine.dart';
 import 'package:privatium/sync/sync_files.dart';
+import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 
 import 'memory_storage.dart';
@@ -27,7 +28,12 @@ final class FixedKeyring implements SyncedKeyring {
   Uint8List sharedKeyring() => shared;
 
   @override
-  Future<void> mergeKeyring(Uint8List shared) async => this.shared = shared;
+  Future<void> mergeKeyring(Uint8List shared) async {
+    if (utf8.decode(shared) == 'damaged') {
+      throw const KeyringUnreadable('damaged');
+    }
+    this.shared = shared;
+  }
 }
 
 /// Seals for one made-up journal.

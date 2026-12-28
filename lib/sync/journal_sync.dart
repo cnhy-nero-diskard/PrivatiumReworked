@@ -73,44 +73,62 @@ final class JournalSync {
   /// From then on, the changes are in that file and not in the outbox. The file
   /// stays the same until it has arrived, so nothing is uploaded in two ways.
   Future<bool> sealNext(FileSealer sealer, {required int last}) =>
-      _database.change(() async {
-        final waiting =
-            await (_database.select(_database.outbox)
-                  ..where((row) => row.seq.isSmallerOrEqualValue(last))
-                  ..orderBy([(row) => OrderingTerm.asc(row.seq)])
-                  ..limit(1000))
-                .get();
-        if (waiting.isEmpty) return false;
-        final records = EncodedRecords();
-        var done = 0;
-        for (final row in waiting) {
-          final fits = records.add(
-            row.recordType,
-            jsonDecode(row.payload) as Map<String, Object?>,
-            // One that is too long for that gets a longer file, by itself.
-            mostBytes: records.isEmpty ? null : FileSealer.mostText,
-          );
-          if (!fits) break;
-          done = row.seq;
-        }
+      _database.change(() => _sealNext(sealer, last: last));
 
-        final deviceId = await _changes.deviceId();
-        final seq = ((await _cursors())[deviceId] ?? 0) + 1;
-        final file = OpsBatch.seal(
-          sealer,
-          deviceId: deviceId,
-          seq: seq,
-          records: records,
-        );
-        await _database
-            .into(_database.uploads)
-            .insert(UploadRow(seq: seq, file: file));
-        await _setCursor(deviceId, seq);
-        await (_database.delete(
-          _database.outbox,
-        )..where((row) => row.seq.isSmallerOrEqualValue(done))).go();
-        return true;
-      });
+  Future<bool> _sealNext(FileSealer sealer, {required int last}) async {
+    final outbox = _database.outbox;
+    final isName = outbox.recordType.isIn([RecordType.folder, RecordType.tag]);
+    Future<List<OutboxRow>> waiting(Expression<bool> which, {int? limit}) {
+      final query = _database.select(outbox)
+        ..where((_) => which)
+        ..orderBy([(row) => OrderingTerm.asc(row.seq)]);
+      if (limit != null) query.limit(limit);
+      return query.get();
+    }
+
+    // Folders and tags go together, however many and however new. One of them
+    // may have the name that another one had before, and whoever gets only the
+    // first of these would take them for the same.
+    final names = await waiting(isName);
+    final entries = await waiting(
+      isName.not() & outbox.seq.isSmallerOrEqualValue(last),
+      limit: 1000,
+    );
+    if (entries.isEmpty && names.every((row) => row.seq > last)) return false;
+
+    final records = EncodedRecords();
+    bool add(OutboxRow row, {int? mostBytes}) => records.add(
+      row.recordType,
+      jsonDecode(row.payload) as Map<String, Object?>,
+      mostBytes: mostBytes,
+    );
+    names.forEach(add);
+    var done = 0;
+    for (final row in entries) {
+      // One that is too long for that gets a longer file, by itself.
+      if (!add(row, mostBytes: records.isEmpty ? null : FileSealer.mostText)) {
+        break;
+      }
+      done = row.seq;
+    }
+
+    final deviceId = await _changes.deviceId();
+    final seq = ((await _cursors())[deviceId] ?? 0) + 1;
+    final file = OpsBatch.seal(
+      sealer,
+      deviceId: deviceId,
+      seq: seq,
+      records: records,
+    );
+    await _database
+        .into(_database.uploads)
+        .insert(UploadRow(seq: seq, file: file));
+    await _setCursor(deviceId, seq);
+    await (_database.delete(
+      outbox,
+    )..where((row) => isName | row.seq.isSmallerOrEqualValue(done))).go();
+    return true;
+  }
 
   /// The numbers of the files that may not have arrived yet, in their order.
   Future<List<int>> uploads() => explained(_uploadNumbers());
@@ -124,6 +142,21 @@ final class JournalSync {
     return row.file;
   }
 
+  /// The files that may not have arrived yet, by their numbers and in their
+  /// order, and the device that they are from. It is only the first few if they
+  /// have more than [most] bytes.
+  Future<({String deviceId, Map<int, Uint8List> files})> uploadFiles({
+    required int most,
+  }) => _database.read(() async {
+    final files = <int, Uint8List>{};
+    var size = 0;
+    for (final seq in await _uploadNumbers()) {
+      final file = files[seq] = await _uploadFile(seq);
+      if ((size += file.length) > most) break;
+    }
+    return (deviceId: await _changes.deviceId(), files: files);
+  });
+
   Future<List<int>> _uploadNumbers() async {
     final uploads = _database.uploads;
     final rows =
@@ -134,11 +167,11 @@ final class JournalSync {
     return [for (final row in rows) row.read(uploads.seq)!];
   }
 
-  /// Forgets the file with number [seq], which has arrived.
+  /// Forgets the files up to number [seq], which have arrived.
   Future<void> haveUploaded(int seq) => _database.change(
     () => (_database.delete(
       _database.uploads,
-    )..where((row) => row.seq.equals(seq))).go(),
+    )..where((row) => row.seq.isSmallerOrEqualValue(seq))).go(),
   );
 
   /// Gives this copy of the journal a new name for the other devices. That is
@@ -147,24 +180,33 @@ final class JournalSync {
   /// from another device, and is read like that.
   Future<void> becomeNewDevice(FileSealer sealer) => _database.change(() async {
     final old = await _changes.deviceId();
+    final id = newDeviceId();
     final numbers = await _uploadNumbers();
-    for (final seq in numbers) {
-      final batch = OpsBatch.open(
+    // The files that haven't arrived go out under the new name, each as it is.
+    // Any of the versions in there can be in a snapshot too, and whoever has it
+    // from that needs to know what came after it.
+    for (final (at, seq) in numbers.indexed) {
+      final file = OpsBatch.renamed(
         sealer,
         await _uploadFile(seq),
-        deviceId: old,
-        seq: seq,
+        from: (deviceId: old, seq: seq),
+        to: (deviceId: id, seq: at + 1),
       );
-      for (final SyncRecord(:type, :id) in batch.records) {
-        if (await _changes.isWaiting(type, id)) continue;
-        await _changes.queue(type, id, await _record(type, id));
+      await (_database.update(_database.uploads)
+            ..where((row) => row.seq.equals(seq)))
+          .write(UploadsCompanion(seq: Value(at + 1), file: Value(file)));
+    }
+    if (numbers case [final first, ...]) {
+      await _setCursor(id, numbers.length);
+      if (first > 1) {
+        await _setCursor(old, first - 1);
+      } else {
+        await (_database.delete(
+          _database.syncCursor,
+        )..where((row) => row.deviceId.equals(old))).go();
       }
     }
-    if (numbers.isNotEmpty) {
-      await _setCursor(old, numbers.first - 1);
-      await _database.delete(_database.uploads).go();
-    }
-    await _database.writeMeta(JournalDatabase.deviceIdRow, newDeviceId());
+    await _database.writeMeta(JournalDatabase.deviceIdRow, id);
   });
 
   /// Forgets all that sync has done, as if no other device had seen any of this
@@ -184,7 +226,7 @@ final class JournalSync {
     await _database.writeMeta(JournalDatabase.deviceIdRow, newDeviceId());
     await _database
         .update(_database.entries)
-        .write(const EntriesCompanion(baseHlc: Value(null)));
+        .write(const EntriesCompanion(madeFrom: Value([])));
 
     Future<void> queueAll(
       String type,
@@ -199,46 +241,22 @@ final class JournalSync {
     await queueAll(RecordType.folder, folders.map(folderRecord));
     final tags = await _database.select(_database.tags).get();
     await queueAll(RecordType.tag, tags.map(tagRecord));
-    await _eachFewEntries(
-      (some) => queueAll(RecordType.entry, some.map(entryRecord)),
-    );
-  });
-
-  /// Calls [use] with every entry, a few at a time, so that the app can draw in
-  /// between.
-  Future<void> _eachFewEntries(
-    FutureOr<void> Function(List<EntryRow> some) use,
-  ) async {
+    // A few at a time, so that the app can draw in between.
     for (var last = 0; ;) {
-      final some =
-          await (_database.select(_database.entries)
-                ..where((row) => row.localId.isBiggerThanValue(last))
-                ..orderBy([(row) => OrderingTerm.asc(row.localId)])
-                ..limit(100))
-              .get();
-      if (some.isEmpty) return;
-      await use(some);
+      final some = await _entriesAfter(last);
+      if (some.isEmpty) break;
+      await queueAll(RecordType.entry, some.map(entryRecord));
       last = some.last.localId;
     }
-  }
+  });
 
-  /// A record as it is now.
-  Future<Map<String, Object?>> _record(String type, String id) async {
-    switch (type) {
-      case RecordType.entry:
-        final entries = _database.select(_database.entries)
-          ..where((row) => row.id.equals(id));
-        return entryRecord(await entries.getSingle());
-      case RecordType.folder:
-        final folders = _database.select(_database.folders)
-          ..where((row) => row.id.equals(id));
-        return folderRecord(await folders.getSingle());
-      default:
-        final tags = _database.select(_database.tags)
-          ..where((row) => row.id.equals(id));
-        return tagRecord(await tags.getSingle());
-    }
-  }
+  /// The next few entries, for going through all of them.
+  Future<List<EntryRow>> _entriesAfter(int localId) =>
+      (_database.select(_database.entries)
+            ..where((row) => row.localId.isBiggerThanValue(localId))
+            ..orderBy([(row) => OrderingTerm.asc(row.localId)])
+            ..limit(100))
+          .get();
 
   // From other devices
 
@@ -248,9 +266,7 @@ final class JournalSync {
     final last = (await _cursors())[batch.deviceId] ?? 0;
     if (batch.seq != last + 1) throw StateError('That is not the next file.');
     await _haveSeen(batch.records);
-    for (final record in batch.records) {
-      await _merge.add(record);
-    }
+    await _merge.addAll(batch.records);
     await _setCursor(batch.deviceId, batch.seq);
     return _newestFromClock(batch.records);
   });
@@ -258,21 +274,24 @@ final class JournalSync {
   /// Adds what is in a snapshot, and goes on from there.
   ///
   /// It can be long, so it is written in parts, and someone can go on writing in
-  /// the meantime. If it is cut off, it starts over the next time, which changes
-  /// nothing about what is there already. Returns the same as [addOps].
-  Future<Hlc?> addSnapshot(Snapshot snapshot) async {
+  /// the meantime. If it is cut off, such as by [checkStopped] before one of the
+  /// parts, it starts over the next time, which changes nothing about what is
+  /// there already. Returns the same as [addOps].
+  Future<Hlc?> addSnapshot(
+    Snapshot snapshot, {
+    void Function()? checkStopped,
+  }) async {
     final Snapshot(:covers, :records) = snapshot;
-    final before = await cursors();
-    final knowsOurs = before.entries.every(
-      (device) => (covers[device.key] ?? 0) >= device.value,
-    );
-    await _database.change(() => _haveSeen(records));
-    for (var done = 0; done < records.length; done += 200) {
-      await _database.change(() async {
-        for (final record in records.skip(done).take(200)) {
-          await _merge.add(record, knowsOurs: knowsOurs);
-        }
-      });
+    await _database.change(() async {
+      await _haveSeen(records);
+      // These belong together: see [_sealNext].
+      await _merge.addAll(records.whereType<NameRecord>());
+    });
+    final entries = [...records.whereType<EntryRecord>()];
+    for (var done = 0; done < entries.length; done += 200) {
+      checkStopped?.call();
+      final some = entries.skip(done).take(200);
+      await _database.change(() => _merge.addAll(some));
     }
     await _database.change(() async {
       final cursors = await _cursors();
@@ -306,37 +325,56 @@ final class JournalSync {
   ///
   /// It is read a bit at a time, as nothing can be saved meanwhile. So there can
   /// be changes in it that came after what it covers. Whoever gets them early
-  /// has them already when their file comes.
+  /// has them already when their file comes. [checkStopped] is called before
+  /// each bit, and can cut it off.
   Future<({String name, Uint8List file, Map<String, int> covers})> sealSnapshot(
-    FileSealer sealer,
-  ) => explained(
-    Future(() async {
+    FileSealer sealer, {
+    void Function()? checkStopped,
+  }) async {
+    final records = EncodedRecords();
+    // All that is in it is in a file with changes too. No other device can have
+    // seen what is still in the outbox, so what someone writes next wouldn't say
+    // that it was made from that, and be in conflict with what is in here.
+    Future<void> sealRest() async {
+      final last = await lastWaiting() ?? 0;
+      while (await _sealNext(sealer, last: last)) {}
+    }
+
+    final covers = await _database.change(() async {
       final covers = await _cursors();
-      final records = EncodedRecords();
+      await sealRest();
       for (final row in await _database.select(_database.folders).get()) {
         records.add(RecordType.folder, folderRecord(row));
       }
       for (final row in await _database.select(_database.tags).get()) {
         records.add(RecordType.tag, tagRecord(row));
       }
-      await _eachFewEntries((some) {
-        for (final row in some) {
-          records.add(RecordType.entry, entryRecord(row));
-        }
+      return covers;
+    });
+    for (var last = 0; ;) {
+      checkStopped?.call();
+      final some = await _database.change(() async {
+        await sealRest();
+        return _entriesAfter(last);
       });
-      // A stamp of its own, so that no two have the same name.
-      final stamp = Hlc.parse(await _database.change(_changes.stamp));
-      final name = SyncFileName.snapshot(stamp.deviceId, stamp);
-      final file = Snapshot.seal(
-        sealer,
-        name,
-        deviceId: stamp.deviceId,
-        covers: covers,
-        records: records,
-      );
-      return (name: name, file: file, covers: covers);
-    }),
-  );
+      if (some.isEmpty) break;
+      for (final row in some) {
+        records.add(RecordType.entry, entryRecord(row));
+      }
+      last = some.last.localId;
+    }
+    // A stamp of its own, so that no two have the same name.
+    final stamp = Hlc.parse(await _database.change(_changes.stamp));
+    final name = SyncFileName.snapshot(stamp.deviceId, stamp);
+    final file = Snapshot.seal(
+      sealer,
+      name,
+      deviceId: stamp.deviceId,
+      covers: covers,
+      records: records,
+    );
+    return (name: name, file: file, covers: covers);
+  }
 
   // What is worth remembering, in rows of the meta table
 
@@ -380,6 +418,9 @@ final class JournalSync {
 
   Future<void> rememberDevice(String id, DeviceInfo device) =>
       _database.writeMeta('$_deviceRow$id', jsonEncode(device.toJson()));
+
+  Future<void> forgetDevice(String id) =>
+      _database.deleteMeta('$_deviceRow$id');
 
   /// What gets into the shared folder without asking anyone. Null while sync is
   /// off.
