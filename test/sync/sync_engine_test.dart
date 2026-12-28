@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/hlc.dart';
 import 'package:privatium/sync/sealed_file.dart';
@@ -830,6 +831,80 @@ void main() {
       await b.run();
       expect(utf8.decode(b.keyring.shared), 'the keyring');
     });
+  });
+
+  group('imports on two devices:', () {
+    late SyncDevice a, b;
+    setUp(() {
+      a = device();
+      b = device();
+    });
+
+    ImportedJournal from(String ref) => ImportedJournal(
+      source: EntrySource.diaro,
+      entries: [
+        ImportedEntry(
+          ref: ref,
+          day: const Day(2025, 6, 8),
+          time: const ClockTime(21, 0),
+          title: 'A walk',
+          text: 'By the river.',
+          folder: 'Walks',
+          tags: const ['river'],
+        ),
+      ],
+    );
+
+    Future<int> import(SyncDevice device, String ref) {
+      folder.pass(const Duration(minutes: 1));
+      return device.journal.addImported(from(ref), colors: const [1]);
+    }
+
+    test('the same file is there once', () async {
+      expect(await import(a, 'a'), 1);
+      expect(await import(b, 'a'), 1);
+      await settle([a, b]);
+      expect(await a.shown(), ['A walk: By the river.']);
+      expect(await a.journal.watchFolders().first, hasLength(1));
+      expect(await a.journal.watchTags().first, hasLength(1));
+      // Nor does it come back with the next import.
+      expect(await import(b, 'a'), 0);
+    });
+
+    test('what somebody has written in one of them is kept', () async {
+      await import(a, 'a');
+      final id = (await a.database.select(a.database.entries).getSingle()).id;
+      await a.write('By the sea.', id: id, title: 'A run');
+      await import(b, 'a');
+      await settle([a, b]);
+      expect(await a.shown(), [
+        'A run (conflict copy): By the sea.',
+        'A walk: By the river.',
+      ]);
+    });
+
+    // The first device has the entry from a CSV file already, so it only notes
+    // that the backup has it too. That must not delete it for the other one.
+    for (final skipsFirst in [true, false]) {
+      final order = skipsFirst ? 'first' : 'last';
+      test('one that is skipped here stays there, synced $order', () async {
+        await import(a, 'csv:1');
+        expect(await import(a, 'a'), 0);
+        expect(await import(b, 'a'), 1);
+        await (skipsFirst ? a : b).run();
+        await settle([a, b]);
+        expect(await a.shown(), hasLength(2));
+
+        // Whoever deletes it means it.
+        final id = (await b.database.select(b.database.entries).get())
+            .firstWhere((row) => row.sourceRef == 'a')
+            .id;
+        await b.delete(id);
+        await settle([a, b]);
+        expect(await a.shown(), ['A walk: By the river.']);
+        expect(await import(a, 'a'), 0);
+      });
+    }
   });
 
   test('a short note and a long entry look the same', () async {

@@ -70,7 +70,7 @@ SyncNotice _notice(SyncProblem problem, String device) => switch (problem) {
   UnreadableChanges(reason: SealedFileProblem.newerVersion) => (
     about: problem,
     title: 'Update Privatium on this device',
-    text: '$device has a newer version, and this one can’t read what it sends.',
+    text: "$device has a newer version, and this one can't read what it sends.",
   ),
   UnreadableChanges() => (
     about: problem,

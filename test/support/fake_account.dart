@@ -9,6 +9,9 @@ final class FakeAccount implements SyncAccount {
 
   MemoryFolder folder;
 
+  /// Another way to the folder than [MemoryStorage], if it is set.
+  SyncStorage Function(MemoryFolder folder)? service;
+
   @override
   bool isAvailable = true;
 
@@ -55,6 +58,7 @@ final class FakeAccount implements SyncAccount {
     if (signIn != secret) {
       throw const StorageException(StorageProblem.signedOut);
     }
+    if (service case final service?) return service(folder);
     final storage = MemoryStorage(folder)
       ..isOffline = _isOffline
       ..wait = (() async => await wait?.call())

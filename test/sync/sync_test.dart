@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:privatium/sync/drive_storage.dart';
+import 'package:privatium/sync/google_client.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_engine.dart';
@@ -16,6 +18,7 @@ import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault.dart';
 
 import '../support/fake_account.dart';
+import '../support/fake_drive.dart';
 import '../support/installed_app.dart';
 import '../support/memory_storage.dart';
 import '../support/sync_device.dart' show shownIn;
@@ -583,6 +586,57 @@ void main() {
       await app.idle();
       expect(app.account.requests, ['list']);
     });
+  });
+
+  test('two devices share a journal through Google Drive', () async {
+    // Everything but Google Drive itself, with a list on several pages.
+    SyncStorage drive(MemoryFolder folder) => DriveStorage(
+      FakeAccess(),
+      client: GoogleClient(FakeDrive(folder)..pageSize = 3),
+    );
+    final a = await InstalledApp.on('Phone', shared);
+    a.account.service = drive;
+    await a.setUp();
+    for (var i = 0; i < 10; i++) {
+      await a.write('Text $i', title: 'Entry $i', tags: ['tag ${i % 3}']);
+    }
+    // So long that it goes up in parts.
+    await a.write('A long day. ' * 60000);
+    expect(await a.sync.connect(), isNull);
+    await a.synced();
+
+    final b = await InstalledApp.on('Mac', shared);
+    b.account.service = drive;
+    final found = await b.sync.connect();
+    await b.sync.joinWithPassword(found!, testPassword);
+    await b.synced();
+    expect(await b.shown(), hasLength(11));
+    expect(await b.everything(), await a.everything());
+
+    for (var i = 0; i < 4; i++) {
+      await b.write('More $i');
+      b.leave();
+      await b.idle();
+      b.comeBack();
+      await b.idle();
+    }
+    await b.write('Last');
+    await b.sync.lock();
+    await b.sync.sent;
+    await a.syncNow();
+    expect(await a.shown(), hasLength(16));
+
+    // Someone has removed the app from their Drive.
+    shared.files.clear();
+    await a.write('After that');
+    await a.syncNow();
+    await b.unlock();
+    await b.syncNow();
+    expect(await b.shown(), hasLength(17));
+    expect(await b.everything(), await a.everything());
+    for (final app in [a, b]) {
+      expect(app.sync.problems, isEmpty);
+    }
   });
 
   test('someone can send everything again', () async {
