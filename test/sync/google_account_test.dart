@@ -239,6 +239,12 @@ void main() {
           expect(response.statusCode, 404);
           expect(response.body, isEmpty);
         }
+        // One that can't even be read.
+        final port = Uri.parse(address.queryParameters['redirect_uri']!).port;
+        final socket = await Socket.connect('127.0.0.1', port);
+        socket.write('GET /?code=%FF HTTP/1.1\r\nHost: localhost\r\n\r\n');
+        expect(ascii.decode(await socket.first), startsWith('HTTP/1.1 404'));
+        socket.destroy();
         await comeBack(address, {'code': 'the code'});
       };
       expect(await account().signIn(), 'refresh');

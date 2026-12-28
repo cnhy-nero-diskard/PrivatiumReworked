@@ -182,12 +182,12 @@ final class DesktopGoogleAccount implements SyncAccount {
     String state,
   ) async {
     await for (final request in server) {
-      final uri = request.uri;
       // Anything on this computer could ask for something here.
+      final answer = _answerIn(request.uri);
       final isIt =
           request.method == 'GET' &&
-          uri.path == '/' &&
-          uri.queryParameters['state'] == state;
+          request.uri.path == '/' &&
+          answer['state'] == state;
       final response = request.response;
       if (isIt) {
         response.headers
@@ -206,9 +206,17 @@ final class DesktopGoogleAccount implements SyncAccount {
       } on IOException {
         // The browser didn't wait for it.
       }
-      if (isIt) return uri.queryParameters;
+      if (isIt) return answer;
     }
     return null;
+  }
+
+  static Map<String, String> _answerIn(Uri uri) {
+    try {
+      return uri.queryParameters;
+    } catch (_) {
+      return const {}; // It isn't from Google if it can't be read.
+    }
   }
 
   static const _page =
