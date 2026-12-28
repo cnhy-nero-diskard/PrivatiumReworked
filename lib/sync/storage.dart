@@ -17,6 +17,10 @@ abstract interface class SyncStorage {
   Future<StoredFile> write(String name, Uint8List bytes);
 
   Future<void> delete(String name);
+
+  /// Ends whatever is still going on, which then fails. Nothing can be done with
+  /// this afterwards.
+  void close();
 }
 
 /// A file in a [SyncStorage].

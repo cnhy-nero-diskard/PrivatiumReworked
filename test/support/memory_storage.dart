@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
@@ -49,6 +50,11 @@ final class MemoryStorage implements SyncStorage {
   Map<String, MemoryFile> _known = {};
 
   bool isOffline = false;
+  bool isClosed = false;
+
+  /// How long an answer takes. Null is as quick as it gets.
+  Future<void> Function()? wait;
+  final _closed = Completer<void>();
 
   /// All that was asked, such as "write keyring.enc".
   final requests = <String>[];
@@ -62,7 +68,10 @@ final class MemoryStorage implements SyncStorage {
   Future<T> _ask<T>(String request, T Function() answer) async {
     // Never at once, or a test wouldn't notice what happens in the meantime.
     await Future<void>.delayed(Duration.zero);
-    if (isOffline) throw const StorageException(StorageProblem.offline);
+    if (wait case final wait?) await Future.any([wait(), _closed.future]);
+    if (isOffline || isClosed) {
+      throw const StorageException(StorageProblem.offline);
+    }
     requests.add(request);
     before?.call(request);
     final result = answer();
@@ -120,4 +129,10 @@ final class MemoryStorage implements SyncStorage {
   Future<void> delete(String name) => _ask('delete $name', () {
     folder.files.remove(_known.remove(name));
   });
+
+  @override
+  void close() {
+    isClosed = true;
+    if (!_closed.isCompleted) _closed.complete();
+  }
 }

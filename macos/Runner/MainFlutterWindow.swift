@@ -17,6 +17,10 @@ class MainFlutterWindow: NSWindow {
     let messenger = flutterViewController.engine.binaryMessenger
     BiometricSeal.register(with: messenger)
     ImportFile.register(with: messenger, window: self)
+    GoogleAccount.register(with: messenger)
+    // The Dart side is thisDevice in lib/sync/this_device.dart.
+    FlutterMethodChannel(name: "privatium/device", binaryMessenger: messenger)
+      .setMethodCallHandler { _, result in result(Host.current().localizedName) }
 
     super.awakeFromNib()
   }

@@ -1,7 +1,9 @@
 package io.github.cnhynerodiskard.privatium
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -10,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var lockAlarm: LockAlarm? = null
     private val importFile = ImportFile(this)
+    private val googleAccount = GoogleAccount(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots and screen recording of every screen, and blanks the
@@ -24,6 +27,13 @@ class MainActivity : FlutterActivity() {
         BiometricSeal(this).register(messenger)
         lockAlarm = LockAlarm(applicationContext, messenger)
         importFile.register(messenger)
+        googleAccount.register(messenger)
+        // The Dart side is thisDevice in lib/sync/this_device.dart.
+        MethodChannel(messenger, "privatium/device").setMethodCallHandler { _, result ->
+            // What someone has called it, or else what it was sold as.
+            val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+            result.success(name ?: Build.MODEL)
+        }
         // The Dart side is keepScreenOn in lib/widgets/screen.dart.
         MethodChannel(messenger, "privatium/screen").setMethodCallHandler { call, result ->
             if (call.arguments == true) {
@@ -38,6 +48,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         importFile.onActivityResult(requestCode, data)
+        googleAccount.onActivityResult(requestCode, data)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
