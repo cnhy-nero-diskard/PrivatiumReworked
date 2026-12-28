@@ -95,6 +95,38 @@ final class VaultCrypto {
     ),
   );
 
+  /// Like [seal], for a message that isn't a key.
+  Uint8List encrypt(
+    Uint8List message, {
+    required SecureKey key,
+    required Uint8List nonce,
+    required Uint8List associatedData,
+  }) => _sodium.crypto.aeadXChaCha20Poly1305IETF.encrypt(
+    message: message,
+    nonce: nonce,
+    key: key,
+    additionalData: associatedData,
+  );
+
+  /// Undoes [encrypt]. Returns null if anything at all doesn't match.
+  Uint8List? decrypt(
+    Uint8List encrypted, {
+    required SecureKey key,
+    required Uint8List nonce,
+    required Uint8List associatedData,
+  }) {
+    try {
+      return _sodium.crypto.aeadXChaCha20Poly1305IETF.decrypt(
+        cipherText: encrypted,
+        nonce: nonce,
+        key: key,
+        additionalData: associatedData,
+      );
+    } on SodiumException {
+      return null;
+    }
+  }
+
   /// Undoes [seal]. Returns null if anything at all doesn't match.
   SecureKey? unseal(
     Uint8List sealed, {
