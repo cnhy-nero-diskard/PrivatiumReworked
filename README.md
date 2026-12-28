@@ -33,7 +33,7 @@ Every plugin supports Swift Package Manager, so the macOS build doesn't need Coc
 
 ## Set up Google Drive
 
-Sync needs a Google Cloud project of your own, with the Google Drive API turned on and two OAuth clients in it:
+Sync needs a Google Cloud project of your own. Set it up in Personal mode: then only the account that made it can sign in, Google doesn't have to verify the app, and a sign-in doesn't end after 7 days. Turn on the Google Drive API in it, and make two OAuth clients:
 
 - One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with. Google knows the app by these two, so there is nothing to build in.
 - One of the type **Desktop app**, for macOS. Put what it gives you in a file named `.env.google` in the root of this repository. Git ignores that file.
