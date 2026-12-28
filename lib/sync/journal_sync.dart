@@ -51,6 +51,10 @@ final class JournalSync {
     return row.read(last);
   }
 
+  /// Whether anything still has to be uploaded.
+  Future<bool> hasChanges() async =>
+      await lastWaiting() != null || (await uploads()).isNotEmpty;
+
   /// How many changes up to number [last] are waiting to be sealed.
   Future<int> countWaiting(int last) async {
     final count = _database.outbox.seq.count();
@@ -174,10 +178,9 @@ final class JournalSync {
     ]) {
       await _database.delete(table).go();
     }
-    await (_database.delete(_database.meta)..where(
-          (row) => row.key.equals(_snapshotRow) | row.key.like('$_deviceRow%'),
-        ))
-        .go();
+    await (_database.delete(
+      _database.meta,
+    )..where((row) => row.key.like('$_rows%'))).go();
     await _database.writeMeta(JournalDatabase.deviceIdRow, newDeviceId());
     await _database
         .update(_database.entries)
@@ -335,10 +338,14 @@ final class JournalSync {
     }),
   );
 
-  // What is worth remembering of files that were read
+  // What is worth remembering, in rows of the meta table
 
-  static const _snapshotRow = 'newest_snapshot';
-  static const _deviceRow = 'device.';
+  static const _rows = 'sync.';
+  static const _snapshotRow = '${_rows}snapshot';
+  static const _deviceRow = '${_rows}device.';
+  static const _signInRow = '${_rows}sign_in';
+  static const _lastRow = '${_rows}last';
+  static const _clocksRow = '${_rows}clocks';
 
   /// What the snapshot called [name] covers, if it is the last one that was read
   /// or written here.
@@ -373,4 +380,40 @@ final class JournalSync {
 
   Future<void> rememberDevice(String id, DeviceInfo device) =>
       _database.writeMeta('$_deviceRow$id', jsonEncode(device.toJson()));
+
+  /// What gets into the shared folder without asking anyone. Null while sync is
+  /// off.
+  Future<String?> signIn() => _database.readMeta(_signInRow);
+
+  Future<void> rememberSignIn(String? signIn) => signIn == null
+      ? _database.deleteMeta(_signInRow)
+      : _database.writeMeta(_signInRow, signIn);
+
+  /// When the last sync was done, or null if there never was one.
+  Future<DateTime?> lastDone() async =>
+      switch (await _database.readMeta(_lastRow)) {
+        null => null,
+        final time => DateTime.parse(time),
+      };
+
+  Future<void> rememberDone(DateTime time) =>
+      _database.writeMeta(_lastRow, time.toUtc().toIso8601String());
+
+  /// The devices whose clock was wrong, and by how much, until someone has seen
+  /// that.
+  Future<Map<String, Duration>> wrongClocks() async => {
+    if (await _database.readMeta(_clocksRow) case final known?)
+      for (final MapEntry(:key, :value)
+          in (jsonDecode(known) as Map<String, Object?>).entries)
+        key: Duration(milliseconds: value! as int),
+  };
+
+  Future<void> rememberWrongClocks(Map<String, Duration> clocks) =>
+      _database.writeMeta(
+        _clocksRow,
+        jsonEncode({
+          for (final MapEntry(:key, :value) in clocks.entries)
+            key: value.inMilliseconds,
+        }),
+      );
 }

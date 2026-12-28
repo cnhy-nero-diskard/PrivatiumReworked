@@ -183,6 +183,10 @@ class JournalDatabase extends _$JournalDatabase {
       into(meta).insertOnConflictUpdate(MetaRow(key: key, value: value)),
     ),
   );
+
+  Future<void> deleteMeta(String key) => _awaited(
+    explained((delete(meta)..where((row) => row.key.equals(key))).go()),
+  );
 }
 
 /// The journal's file doesn't open with this key, or is damaged.

@@ -221,6 +221,17 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
 
   // Together with other devices
 
+  /// Whether [keyring] is for the journal that is open.
+  bool isFor(Keyring keyring) =>
+      _status == VaultStatus.unlocked &&
+      listEquals(keyring.keyId, _keyring!.keyId);
+
+  int _keyringChanges = 0;
+
+  /// Goes up when the password or the recovery code was changed here, which the
+  /// other devices have to hear about.
+  int get keyringChanges => _keyringChanges;
+
   @override
   Uint8List sharedKeyring() {
     final dataKey = _dataKey ?? (throw StateError('The journal is locked.'));
@@ -237,7 +248,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       if (error.isNewer) rethrow;
       return; // The one from here takes its place.
     }
-    if (!listEquals(there.keyId, _keyring!.keyId)) throw const OtherJournal();
+    if (!isFor(there)) throw const OtherJournal();
     // Also if someone has tampered with it.
     if (!there.isGenuine(_crypto, dataKey)) return;
     final merged = _keyring!.mergedWith(there, _crypto, dataKey);
@@ -461,7 +472,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     final dataKey = _dataKey!.copy();
     return _inTurn(() async {
       try {
-        await _replaceKeyring(
+        await _changeKeyring(
           _keyring!.withRecoveryCode(
             _crypto,
             dataKey: dataKey,
@@ -593,7 +604,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   Future<void> _setPassword(String password, SecureKey dataKey) =>
       _inTurn(() async {
         try {
-          await _replaceKeyring(
+          await _changeKeyring(
             await _keyring!.withPassword(
               _crypto,
               dataKey: dataKey,
@@ -605,6 +616,12 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
           dataKey.dispose();
         }
       });
+
+  Future<void> _changeKeyring(Keyring keyring) async {
+    await _replaceKeyring(keyring);
+    _keyringChanges++;
+    notifyListeners();
+  }
 
   Future<void> _replaceKeyring(Keyring keyring) async {
     await _keyringFile.write(keyring);

@@ -72,6 +72,7 @@ final class SyncEngine {
     required this._keyring,
     required this._device,
     this._isLeaving = false,
+    this._sendsAll = false,
     this._onProgress,
     this._now = DateTime.now,
   });
@@ -89,6 +90,9 @@ final class SyncEngine {
 
   /// Snapshots can take a while, so they wait if someone is leaving.
   final bool _isLeaving;
+
+  /// Whether someone has asked for a new snapshot.
+  final bool _sendsAll;
   final void Function(SyncProgress progress)? _onProgress;
   final DateTime Function() _now;
 
@@ -334,7 +338,7 @@ final class SyncEngine {
   /// one doesn't cover.
   Future<void> _writeSnapshot() async {
     final isDue = _stuck.isEmpty && _unread == null && _isTimeForSnapshot();
-    if (!isDue && !await _needsSnapshot()) return;
+    if (!isDue && !_sendsAll && !await _needsSnapshot()) return;
     final (:name, :file, :covers) = await _journal.sealSnapshot(_sealer);
     await _write(name, file);
     await _journal.rememberSnapshot(name, covers);
