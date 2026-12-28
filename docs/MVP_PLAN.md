@@ -293,10 +293,15 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 ### M5. Drive sync
 
 - [ ] Google sign-in with only the drive.appdata scope on both platforms; the token is kept in the secure store
-- [ ] A storage adapter interface (list, read, write, delete by name) with a Drive version and an in-memory version for tests
-- [ ] File format, HLC, merge rule, conflict copies, snapshots and sync timing exactly as in File and sync format
-- [ ] A second device can join with the password or recovery code and end up with the same journal
+  - Built: on Android, Google Play services ask which account to use and remember the permission. The app gets a token for an hour at a time, and keeps nothing. On macOS the browser asks, and comes back to an address on the Mac itself. The token that it brings back is kept in the encrypted journal, not in the Keychain. Without an Apple signing identity the newer Keychain fails (error -34018), and the older one only lets in the very build that wrote it. So nothing needs flutter\_secure\_storage any more, and it is gone from the app. The app connects to oauth2.googleapis.com and www.googleapis.com, and its client refuses any other host. Google’s library for Android also tells Google Play services on the phone how long its calls take. Turning sync off only makes the device forget the account. It doesn’t take the permission back at Google, as that could delete the app folder. Tried with made-up answers, up to Google’s own page and back in an emulator, and on the Mac up to Google’s answer to a made-up code. What is left is to sign in on the phone and on the Mac, and to see that both find the same folder.
+- [x] A storage adapter interface (list, read, write, delete by name) with a Drive version and an in-memory version for tests
+  - Built: the list also says how long each file is, its MD5 hash, and when Drive got it. Drive allows two files by the same name, such as when the answer to an upload got lost. Every device then takes the older one. Both versions have to pass the same tests, the Drive one with a stand-in that answers as Google’s documentation says.
+- [x] File format, HLC, merge rule, conflict copies, snapshots and sync timing exactly as in File and sync format
+  - Built: what turned out to be needed on the way was added to that section, with the merge rule as the biggest change. The app syncs when the journal is unlocked and whenever someone comes back to it. When they leave, it sends what is waiting, and what is saved after that, until the journal locks. Lock and Quit seal what is waiting first, and then send it without the key. Quitting waits 5 seconds for that at most. A new password goes out at once. On Android the Sync button is at the top, as the bar at the bottom has no room for it, and pulling the list down does the same. Besides the tests of each rule, there are made-up histories of two or three devices that write, delete, rename and lose their connection at random. All of them have to end up the same, without a text lost or there twice. The tests go through 60 of them, and thousands more have been tried.
+- [x] A second device can join with the password or recovery code and end up with the same journal
+  - Built: in setup, or in the settings if the device has a journal of its own, which is then added to the first (see Flows). Tried with whole copies of the app that share a folder in memory, also by way of Drive’s own requests, and in an emulator with a journal that M4 had made.
 - [ ] The two-device test plan below passes
+  - Built: all 14 cases pass automatically, in `test/sync/two_devices_test.dart`. What is left is to go through it by hand, on the phone and the Mac with a real Drive.
 
 ### M6. Release for personal use
 
@@ -331,7 +336,7 @@ Every case runs twice: automatically, with two app instances sharing the in-memo
 - [ ] **Recovery code:** assumed yes (24 words, shown once). Confirm.
 - [x] **Sync timing:** on open, on leaving the app, and a Sync button.
 - [x] **Google sign-in setup:** the user has created a Google Cloud project in Personal mode, with an OAuth client for Android and one of the type Desktop app for macOS. In Personal mode only the account that made the project can sign in. It needs no verification, shows no warning, and sign-in doesn’t expire after 7 days. It can’t be changed later: to share the app, it takes another project, whose app folder starts out empty.
-- [ ] **Sign-in method:** the google\_sign\_in package on both platforms, or a system browser on Android and a loopback redirect on macOS. Pick in M5 by testing which keeps only the drive.appdata scope.
+- [x] **Sign-in method:** Google Play services on Android, and the browser with a loopback redirect on macOS. Both ask for nothing but drive.appdata. The google\_sign\_in package needs an Apple signing identity on macOS, and Google doesn’t allow the browser way on Android any more.
 - [ ] **Auto-lock default:** 5 minutes assumed.
 - [x] **Conflict copies:** the losing text is kept as a “(conflict copy)” entry.
 - [ ] **macOS signing:** an unsigned or self-signed build runs on the user’s own Mac. Notarizing needs a paid Apple Developer account, so leave it out unless the app is shared.
