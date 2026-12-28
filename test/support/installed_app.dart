@@ -132,15 +132,17 @@ final class InstalledApp {
 
   /// Waits for a sync that should be running or about to.
   Future<void> synced() async {
+    await until(() => sync.isOn);
     await idle();
-    expect(sync.isOn, isTrue);
     expect(sync.failure, isNull);
   }
 
   /// Waits until nothing is going on.
   Future<void> idle() async {
-    // The journal's answers take a moment.
     for (var quiet = 0; quiet < 10; quiet++) {
+      // Before a sync starts, it asks the journal a few things. It has its answer
+      // to each of them before this, however busy the computer is.
+      if (vault.status == VaultStatus.unlocked) await database.readMeta('');
       await Future<void>.delayed(const Duration(milliseconds: 1));
       if (sync.isRunning) quiet = 0;
     }
