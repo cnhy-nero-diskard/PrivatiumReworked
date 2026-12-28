@@ -1,9 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../data/journal_database.dart';
+import '../sync/journal_sync.dart';
+import '../sync/sealed_file.dart';
+import '../sync/sync_engine.dart' show OtherJournal, SyncedKeyring;
 import 'biometric_seal.dart';
+import 'joined_files.dart';
 import 'keyring.dart';
 import 'recovery_code.dart';
 import 'vault_crypto.dart';
@@ -18,6 +23,10 @@ enum VaultStatus {
   /// The journal is open.
   unlocked,
 
+  /// The journal is becoming part of another one. That takes a moment, in which
+  /// it can't be used.
+  joining,
+
   /// There is a journal, but keyring.enc is missing or can't be read. Setting
   /// up a new one now would make the old entries unreadable for good.
   damaged,
@@ -27,11 +36,12 @@ enum UnlockedWith { setup, password, recoveryCode, biometrics }
 
 /// Guards the journal: holds its key while it is open, and nothing when it is
 /// locked.
-class Vault extends ChangeNotifier {
+class Vault extends ChangeNotifier implements SyncedKeyring {
   Vault._(this._crypto, this._biometrics, this._settings, Directory folder)
     : _keyringFile = KeyringFile(folder),
       _journalFile = File('${folder.path}/journal.db'),
-      _biometricFile = File('${folder.path}/biometric.key');
+      _biometricFile = File('${folder.path}/biometric.key'),
+      _joinedFiles = JoinedFiles(folder);
 
   /// Looks at what is in [folder], which holds everything the app stores.
   static Future<Vault> open({
@@ -68,6 +78,8 @@ class Vault extends ChangeNotifier {
   /// biometric unlock is on.
   final File _biometricFile;
 
+  final JoinedFiles _joinedFiles;
+
   VaultStatus _status = VaultStatus.empty;
   VaultStatus get status => _status;
 
@@ -76,6 +88,13 @@ class Vault extends ChangeNotifier {
 
   Keyring? _keyring;
   SecureKey? _dataKey;
+
+  FileSealer? _sealer;
+
+  /// Seals what the journal's devices send each other. It can only be used while
+  /// the journal is open.
+  FileSealer get sealer =>
+      _sealer ?? (throw StateError('The journal is locked.'));
 
   NewJournal? _newJournal;
 
@@ -89,7 +108,10 @@ class Vault extends ChangeNotifier {
 
   /// Whether there is a key in memory, so that the app shouldn't be left alone
   /// for long.
-  bool get holdsKey => _status == VaultStatus.unlocked || _newJournal != null;
+  bool get holdsKey =>
+      _status == VaultStatus.unlocked ||
+      _status == VaultStatus.joining ||
+      _newJournal != null;
 
   JournalDatabase? _database;
   JournalDatabase get database =>
@@ -114,6 +136,8 @@ class Vault extends ChangeNotifier {
   bool get biometricsOn => _biometricsOn;
 
   Future<void> reload() async {
+    await _joinedFiles.drop();
+    await _joinedFiles.finish();
     _biometricsOn = _biometricFile.existsSync();
     if (_keyringFile.exists) {
       try {
@@ -166,15 +190,26 @@ class Vault extends ChangeNotifier {
   Future<void> create() => _inTurn(() async {
     final journal = _newJournal;
     if (journal == null) throw StateError('There is no new journal.');
+    await _begin(journal._keyring, journal._dataKey.copy(), UnlockedWith.setup);
+    _dropNewJournal();
+  });
+
+  /// Writes keyring.enc and opens a journal with nothing in it.
+  Future<void> _begin(
+    Keyring keyring,
+    SecureKey dataKey,
+    UnlockedWith how,
+  ) async {
     if (_status != VaultStatus.empty ||
         _keyringFile.exists ||
         _journalFile.existsSync()) {
+      dataKey.dispose();
       throw StateError('There is already a journal here.');
     }
-    await _keyringFile.write(journal._keyring);
-    _keyring = journal._keyring;
+    await _keyringFile.write(keyring);
+    _keyring = keyring;
     try {
-      await _open(journal._dataKey.copy(), UnlockedWith.setup);
+      await _open(dataKey, how);
     } catch (_) {
       // Such as a full disk. Nothing has been written in the journal yet, so
       // take these files away again and let setup have another try.
@@ -182,8 +217,154 @@ class Vault extends ChangeNotifier {
       if (_journalFile.existsSync()) await _journalFile.delete();
       rethrow;
     }
-    _dropNewJournal();
+  }
+
+  // Together with other devices
+
+  @override
+  Uint8List sharedKeyring() {
+    final dataKey = _dataKey ?? (throw StateError('The journal is locked.'));
+    return utf8.encode(_keyring!.signed(_crypto, dataKey).encode());
+  }
+
+  @override
+  Future<void> mergeKeyring(Uint8List shared) => _inTurn(() async {
+    final dataKey = _dataKey ?? (throw StateError('The journal is locked.'));
+    final Keyring there;
+    try {
+      there = Keyring.decode(utf8.decode(shared, allowMalformed: true));
+    } on KeyringUnreadable catch (error) {
+      if (error.isNewer) rethrow;
+      return; // The one from here takes its place.
+    }
+    if (!listEquals(there.keyId, _keyring!.keyId)) throw const OtherJournal();
+    // Also if someone has tampered with it.
+    if (!there.isGenuine(_crypto, dataKey)) return;
+    final merged = _keyring!.mergedWith(there, _crypto, dataKey);
+    if (merged.encode() != _keyring!.encode()) await _replaceKeyring(merged);
   });
+
+  /// Opens the journal that [keyring] is for, which another device has made. Its
+  /// entries come with the next sync.
+  ///
+  /// If there is a journal on this device already, that becomes part of the other
+  /// one. From then on it opens like that one, and no longer with its own
+  /// password or recovery code.
+  ///
+  /// Throws [WrongPassword] if it isn't the other journal's password.
+  Future<void> joinWithPassword(Keyring keyring, String password) async =>
+      _join(
+        keyring,
+        await keyring.openWithPassword(_crypto, password),
+        UnlockedWith.password,
+      );
+
+  /// Like [joinWithPassword], but throws [WrongRecoveryCode].
+  Future<void> joinWithRecoveryCode(Keyring keyring, RecoveryCode code) async =>
+      _join(
+        keyring,
+        keyring.openWithRecoveryCode(_crypto, code),
+        UnlockedWith.recoveryCode,
+      );
+
+  Future<void> _join(
+    Keyring keyring,
+    SecureKey dataKey,
+    UnlockedWith how,
+  ) async {
+    if (!keyring.isGenuine(_crypto, dataKey)) {
+      dataKey.dispose();
+      throw const KeyringUnreadable('its check is wrong');
+    }
+    if (_status != VaultStatus.unlocked) {
+      return _inTurn(() => _begin(keyring, dataKey, how));
+    }
+    final database = _database!;
+    final oldKey = _dataKey!.copy();
+    final openedWith = _unlockedWith!;
+    _close(VaultStatus.joining);
+    await _inTurn(() async {
+      try {
+        // After whatever was still being written.
+        await database.close();
+        await _prepareJoined(keyring, oldKey, dataKey);
+        await _joinedFiles.use();
+      } catch (_) {
+        // The journal is still as it was, so go on with that.
+        dataKey.dispose();
+        await _joinedFiles.drop();
+        await _reopen(oldKey, openedWith);
+        rethrow;
+      }
+      oldKey.dispose();
+      try {
+        // Its key is the one of the journal that was here.
+        await turnOffBiometrics();
+        await _joinedFiles.finish();
+      } catch (_) {
+        // Both files are there, but not where they belong. Trying again gets
+        // them there, and so does the next start.
+        dataKey.dispose();
+        _status = VaultStatus.damaged;
+        notifyListeners();
+        rethrow;
+      }
+      _keyring = keyring;
+      await _reopen(dataKey, how);
+    });
+  }
+
+  /// Opens the journal that [_join] has closed. If that fails, it is locked.
+  Future<void> _reopen(SecureKey dataKey, UnlockedWith how) async {
+    _status = VaultStatus.locked;
+    try {
+      await _open(dataKey, how);
+    } catch (_) {
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Makes a copy of the journal that has the key of the one it is joining, and
+  /// in which every record is new to the others.
+  Future<void> _prepareJoined(
+    Keyring keyring,
+    SecureKey oldKey,
+    SecureKey newKey,
+  ) async {
+    await _joinedFiles.prepare(keyring);
+    final key = _journalKey(oldKey);
+    final next = _journalKey(newKey);
+    try {
+      final database = await key.runUnlockedAsync(
+        (key) => next.runUnlockedAsync(
+          (next) => JournalDatabase.openWithNewKey(
+            _joinedFiles.journal,
+            key: key,
+            newKey: next,
+          ),
+        ),
+      );
+      try {
+        await JournalSync(database).startOver();
+        await database.writeMeta(_dataKeyIdRow, _idOf(keyring));
+      } finally {
+        await database.close();
+      }
+      // This is about to replace the only copy of what someone wrote.
+      final again = await next.runUnlockedAsync(
+        (next) => JournalDatabase.open(_joinedFiles.journal, key: next),
+      );
+      try {
+        await again.check();
+      } finally {
+        await again.close();
+      }
+    } finally {
+      key.dispose();
+      next.dispose();
+    }
+  }
 
   /// Throws [WrongPassword] if it isn't the password.
   Future<void> unlockWithPassword(String password) async => _unlock(
@@ -223,16 +404,26 @@ class Vault extends ChangeNotifier {
         startOver();
       });
     }
+    // That ends with a journal that is open.
+    if (_status == VaultStatus.joining) await _inTurn(() async {});
     if (_status != VaultStatus.unlocked) return;
     final database = _database!;
+    _lockedByHand = byHand;
+    _close(VaultStatus.locked);
+    await _inTurn(database.close);
+  }
+
+  /// Drops everything that is there while the journal is open, except for its
+  /// file. That still has to be closed.
+  void _close(VaultStatus status) {
+    _sealer!.close();
+    _sealer = null;
     _dataKey!.dispose();
     _dataKey = null;
     _database = null;
     _unlockedWith = null;
-    _lockedByHand = byHand;
-    _status = VaultStatus.locked;
+    _status = status;
     notifyListeners();
-    await _inTurn(database.close);
   }
 
   /// Throws [WrongPassword] if [current] isn't the password.
@@ -346,9 +537,7 @@ class Vault extends ChangeNotifier {
   Future<void> _open(SecureKey dataKey, UnlockedWith how) async {
     final JournalDatabase database;
     try {
-      final key = dataKey.runUnlockedSync(
-        (bytes) => _crypto.deriveKey(bytes, purpose: _journalKeyPurpose),
-      );
+      final key = _journalKey(dataKey);
       try {
         database = await key.runUnlockedAsync(
           (bytes) => JournalDatabase.open(_journalFile, key: bytes),
@@ -367,6 +556,7 @@ class Vault extends ChangeNotifier {
       rethrow;
     }
     _dataKey = dataKey;
+    _sealer = FileSealer(_crypto, dataKey, _keyring!.keyId);
     _database = database;
     _unlockedWith = how;
     _lockedByHand = false;
@@ -374,13 +564,19 @@ class Vault extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The key that SQLCipher gets.
+  SecureKey _journalKey(SecureKey dataKey) => dataKey.runUnlockedSync(
+    (bytes) => _crypto.deriveKey(bytes, purpose: _journalKeyPurpose),
+  );
+
+  /// The key id of [keyring] in hex.
+  static String _idOf(Keyring keyring) =>
+      [for (final byte in keyring.keyId) byte.toRadixString(16).padLeft(2, '0')]
+          .join();
+
   Future<void> _readSettings(JournalDatabase database) async {
     if (await database.readMeta(_dataKeyIdRow) == null) {
-      final id = [
-        for (final byte in _keyring!.keyId)
-          byte.toRadixString(16).padLeft(2, '0'),
-      ];
-      await database.writeMeta(_dataKeyIdRow, id.join());
+      await database.writeMeta(_dataKeyIdRow, _idOf(_keyring!));
     }
     final minutes = int.tryParse(await database.readMeta(_autoLockRow) ?? '');
     _autoLockAfter = autoLockChoices.firstWhere(

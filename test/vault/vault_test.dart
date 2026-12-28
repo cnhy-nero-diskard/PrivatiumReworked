@@ -242,7 +242,8 @@ void main() {
           final journal = Journal(next.database);
           for (final MapEntry(key: id, value: content) in entries.entries) {
             await read(
-              () async => expect(await journal.readEntry(id), content),
+              () async =>
+                  expect((await journal.readEntry(id))?.content, content),
             );
           }
           Future<List<String>> excerpts(EntryFilter filter) async => [
@@ -275,7 +276,7 @@ void main() {
       file('journal.db').writeAsBytesSync(good);
       await vault.unlockWithPassword(testPassword);
       for (final MapEntry(key: id, value: content) in entries.entries) {
-        expect(await Journal(vault.database).readEntry(id), content);
+        expect((await Journal(vault.database).readEntry(id))?.content, content);
       }
     });
   });
