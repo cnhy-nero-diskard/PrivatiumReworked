@@ -19,6 +19,7 @@ class EntryList extends StatefulWidget {
     required this.focus,
     required this.onOpen,
     required this.onClear,
+    required this.empty,
     this.above = const [],
   });
 
@@ -30,6 +31,9 @@ class EntryList extends StatefulWidget {
 
   /// Takes the filter away. Offered when nothing gets through it.
   final VoidCallback onClear;
+
+  /// What to say when there are no entries at all.
+  final Widget empty;
 
   /// Slivers that scroll away with the entries.
   final List<Widget> above;
@@ -128,10 +132,7 @@ class _EntryListState extends State<EntryList> {
       'Try again',
       widget.browser.tryAgain,
     ),
-    EntryBrowser(months: [], shown: EntryFilter(isEmpty: true)) => const Text(
-      'Your journal is open, and still empty.',
-      textAlign: TextAlign.center,
-    ),
+    EntryBrowser(months: [], shown: EntryFilter(isEmpty: true)) => widget.empty,
     EntryBrowser(months: []) => _withButton(
       const Text('Nothing found.'),
       'Show everything',

@@ -1,0 +1,482 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+import 'package:privatium/sync/storage.dart';
+import 'package:privatium/vault/vault.dart';
+
+import '../support/fake_account.dart';
+import '../support/installed_app.dart';
+import '../support/sync_device.dart' show shownIn;
+import '../support/test_vault.dart';
+
+const _mac = TargetPlatformVariant({TargetPlatform.macOS});
+final _connect = find.widgetWithText(FilledButton, 'Connect Google Drive');
+
+extension on WidgetTester {
+  /// Writes an entry behind the app's back.
+  Future<void> write(TestVault test, String title) => finish(
+    () => test.journal.saveEntry(
+      title,
+      EntryContent(
+        kind: EntryKind.entry,
+        day: Day.of(DateTime.now()),
+        title: title,
+      ),
+    ),
+  );
+
+  Future<void> openSettings() async {
+    await tap(find.byTooltip(RegExp('^Settings')));
+    await see(find.text('Lock automatically'));
+    await pump(const Duration(seconds: 1));
+  }
+
+  Future<void> openSync() async {
+    await openSettings();
+    final sync = find.widgetWithText(ListTile, 'Sync');
+    await scrollUntilVisible(
+      sync,
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await scrollAndTap(sync);
+    await pump(const Duration(seconds: 1));
+  }
+
+  /// Turns sync on without the pages.
+  Future<void> connect(TestVault test) async {
+    await finish(test.sync.connect);
+    await synced(test);
+  }
+
+  Future<void> synced(TestVault test) => until(
+    () => !test.sync.isRunning && test.sync.lastDone != null,
+    reason: 'for a sync',
+  );
+
+  /// What there is on another device, which syncs with the same account.
+  Future<InstalledApp> otherDevice(
+    TestVault test, {
+    String text = 'From the phone',
+  }) async => (await runAsync(() async {
+    final other = await InstalledApp.withJournal(
+      'The other one',
+      test.account.folder,
+    );
+    await other.write(text);
+    await other.syncNow();
+    return other;
+  }))!;
+}
+
+void main() {
+  group('in Settings', () {
+    testWidgets('sync is turned on, and off again', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.write(test, 'Something');
+      await tester.openSettings();
+      expect(find.widgetWithText(ListTile, 'Off'), findsOneWidget);
+      await tester.scrollAndTap(find.text('Sync'));
+      await tester.see(_connect);
+      await tester.tap(_connect);
+      await tester.see(find.widgetWithText(FilledButton, 'Sync now'));
+      expect(find.textContaining(RegExp('^Synced at ')), findsOneWidget);
+      expect(find.text('This device'), findsOneWidget);
+      expect(test.account.folder.ops, hasLength(1));
+
+      await tester.scrollAndTap(find.text('Stop syncing this device'));
+      await tester.see(find.text('Stop'));
+      await tester.tap(find.text('Stop'));
+      await tester.see(_connect);
+      expect(test.sync.isOn, isFalse);
+      expect(test.account.folder.ops, hasLength(1));
+    });
+
+    testWidgets('it says what is wrong with the account', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.openSync();
+      for (final (problem, reason, text) in [
+        (StorageProblem.offline, null, "Google Drive can't be reached"),
+        (StorageProblem.signedOut, null, 'needs your permission'),
+        (StorageProblem.full, null, 'no room left'),
+        (StorageProblem.refused, '403 accessNotConfigured', "isn't turned on"),
+        (StorageProblem.refused, 'DEVELOPER_ERROR 10: ', 'SHA-1'),
+        (StorageProblem.refused, 'invalid_client', '(invalid_client)'),
+      ]) {
+        test.account.answer = () async =>
+            throw StorageException(problem, reason);
+        await tester.tap(_connect);
+        await tester.see(find.textContaining(text));
+        expect(test.sync.isOn, isFalse);
+      }
+    });
+
+    testWidgets('a computer waits for the browser', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      await tester.openSync();
+      const waiting = 'Sign in to Google in your browser, then come back.';
+      final answers = <Completer<String?>>[];
+      test.account.answer = () {
+        answers.add(Completer());
+        return answers.last.future;
+      };
+      expect(find.text(waiting), findsNothing);
+      await tester.tap(_connect);
+      await tester.see(find.text(waiting));
+      expect(test.account.wasCancelled, isFalse);
+      await tester.tap(find.text('Cancel'));
+      expect(test.account.wasCancelled, isTrue);
+      answers.last.complete(null);
+      await tester.see(_connect);
+      expect(find.text(waiting), findsNothing);
+
+      // Leaving the page is the same.
+      test.account.wasCancelled = false;
+      await tester.tap(_connect);
+      await tester.see(find.text(waiting));
+      await tester.tap(find.byType(BackButton).last);
+      await tester.pumpAndSettle();
+      expect(test.account.wasCancelled, isTrue);
+    }, variant: _mac);
+
+    testWidgets('a copy that cannot sign in says so', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      test.account.isAvailable = false;
+      await tester.pumpApp(test);
+      await tester.openSync();
+      expect(find.textContaining('was built without'), findsOneWidget);
+      expect(_connect, findsNothing);
+    });
+  });
+
+  group('another device', () {
+    testWidgets('gets the journal by its password', (tester) async {
+      final test = await TestVault.empty(tester);
+      await tester.pumpApp(test);
+      await tester.scrollAndTap(
+        find.text('I have a journal on another device'),
+      );
+      await tester.see(_connect);
+      await tester.pumpAndSettle();
+      await tester.tap(_connect);
+      await tester.see(find.textContaining('There is no journal in that'));
+
+      await tester.otherDevice(test);
+      await tester.tap(_connect);
+      await tester.see(find.text('Your journal is in your Google Drive'));
+      await tester.pumpAndSettle();
+      await tester.type('Password', 'a guess');
+      await tester.tap(find.widgetWithText(FilledButton, 'Open'));
+      await tester.see(find.text("That isn't the password."));
+      await tester.type('Password', testPassword);
+      await tester.tap(find.widgetWithText(FilledButton, 'Open'));
+      await tester.see(find.text('Privatium'));
+      await tester.see(find.text('From the phone'));
+      await tester.synced(test);
+      expect(find.textContaining(RegExp('^Synced at ')), findsOneWidget);
+    });
+
+    testWidgets('gets it by its recovery code', (tester) async {
+      final test = await TestVault.empty(tester);
+      final other = await tester.otherDevice(test);
+      await tester.pumpApp(test);
+      await tester.scrollAndTap(
+        find.text('I have a journal on another device'),
+      );
+      await tester.see(_connect);
+      await tester.pumpAndSettle();
+      await tester.tap(_connect);
+      await tester.see(find.text('Your journal is in your Google Drive'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forgot your password?'));
+      await tester.pump();
+      await tester.type('Recovery code', other.recoveryCode.words.join(' '));
+      await tester.tap(find.widgetWithText(FilledButton, 'Open'));
+      await tester.see(find.text('From the phone'));
+      // It is the same as when it was unlocked that way.
+      expect(find.text('Forgot your password?'), findsOneWidget);
+    });
+
+    testWidgets('puts its own journal together with it', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.otherDevice(test);
+      await tester.pumpApp(test);
+      await tester.write(test, 'From here');
+      await tester.openSync();
+      await tester.tap(_connect);
+      await tester.see(
+        find.text('There is another journal in your Google Drive'),
+      );
+      await tester.pumpAndSettle();
+      await tester.type('Password', testPassword);
+      await tester.tap(find.widgetWithText(FilledButton, 'Put them together'));
+      await tester.see(find.text('From the phone'));
+      expect(find.text('From here'), findsOneWidget);
+      await tester.synced(test);
+      expect(test.account.folder.ops, hasLength(2));
+    });
+
+    testWidgets('says why that did not work', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.otherDevice(test);
+      await tester.pumpApp(test);
+      await tester.write(test, 'From here');
+      final found = await tester.finish(test.sync.connect);
+      final obstacle = test.file('joining')..createSync();
+      await tester.failure(
+        () => test.sync.joinWithPassword(found!, testPassword),
+      );
+      obstacle.deleteSync();
+      await tester.see(find.text("Couldn't put your journals together"));
+      await tester.see(find.text('From here'));
+      expect(test.vault.status, VaultStatus.unlocked);
+    });
+  });
+
+  group('on the home page', () {
+    testWidgets('there is a button for it once it is on', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      expect(find.byTooltip('Sync'), findsNothing);
+      await tester.connect(test);
+      await tester.pump();
+      final requests = test.account.requests..clear();
+      await tester.tap(find.byTooltip('Sync'));
+      await tester.pump();
+      expect(find.text('Syncing…'), findsOneWidget);
+      await tester.synced(test);
+      expect(requests, ['list']);
+
+      test.account.isOffline = true;
+      await tester.tap(find.byTooltip('Sync'));
+      await tester.see(
+        find.textContaining(
+          RegExp(r"^Google Drive can't be reached\. Synced at "),
+        ),
+      );
+      expect(find.byIcon(Icons.sync_problem), findsOneWidget);
+      // That passes by itself.
+      expect(find.text("Couldn't sync"), findsNothing);
+    });
+
+    testWidgets('pulling the list down does the same', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.write(test, 'One');
+      await tester.see(find.text('One'));
+      Future<void> pull() async {
+        await tester.fling(find.text('One'), const Offset(0, 400), 1000);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      await pull();
+      expect(find.byType(RefreshProgressIndicator), findsNothing);
+      await tester.connect(test);
+      await tester.write(test, 'Two');
+      final requests = test.account.requests..clear();
+      await pull();
+      await tester.until(() => test.account.folder.ops.length == 2);
+      expect(requests, ['list', startsWith('write ops.')]);
+      await tester.synced(test);
+      await tester.pumpAndSettle();
+      expect(find.byType(RefreshProgressIndicator), findsNothing);
+    });
+
+    testWidgets('a computer has keys for it', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      expect(find.text('Sync'), findsNothing);
+      await tester.connect(test);
+      await tester.pump();
+      expect(find.widgetWithText(ListTile, 'Sync'), findsOneWidget);
+      expect(find.byTooltip('Sync (⌘R)'), findsOneWidget);
+      final requests = test.account.requests..clear();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      expect(find.text('Syncing…'), findsOneWidget);
+      await tester.synced(test);
+      expect(requests, ['list']);
+      await tester.tap(find.widgetWithText(ListTile, 'Sync'));
+      await tester.pump();
+      await tester.synced(test);
+      expect(requests, ['list', 'list']);
+    }, variant: _mac);
+
+    testWidgets('someone hears of a wrong clock, once', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      await tester.runAsync(() async {
+        final other = await InstalledApp.joined('The Mac', test.account.folder);
+        other.ahead = const Duration(hours: 2);
+        await other.write('Later');
+        await other.syncNow();
+      });
+      await tester.finish(test.sync.sync);
+      await tester.see(find.text('Check your clocks'));
+      expect(
+        find.textContaining('The one of The Mac was 2 hours ahead'),
+        findsOneWidget,
+      );
+      expect(find.text('Later'), findsOneWidget);
+      await tester.tap(find.text('Check your clocks'));
+      await tester.see(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Check your clocks'), findsNothing);
+    });
+
+    testWidgets('someone who has to sign in again can do so', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      test.account.before = (_) =>
+          throw const StorageException(StorageProblem.signedOut);
+      await tester.finish(test.sync.sync);
+      await tester.see(find.text("Couldn't sync"));
+      await tester.tap(find.text("Couldn't sync"));
+      await tester.see(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      test.account.before = null;
+      await tester.tap(find.text('Sign in'));
+      await tester.until(() => test.sync.failure == null);
+      await tester.synced(test);
+      await tester.pump();
+      expect(find.text('Sign in'), findsNothing);
+      expect(test.account.asked, 2);
+    });
+
+    testWidgets('a damaged file is no secret', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      final other = (await tester.runAsync(() async {
+        final other = await InstalledApp.joined('Mac', test.account.folder);
+        await other.write('Something');
+        await other.syncNow();
+        return other;
+      }))!;
+      final shared = test.account.folder;
+      shared[shared.ops.single].bytes[100] ^= 1;
+      await tester.finish(test.sync.sync);
+      await tester.see(find.text('Some changes are damaged'));
+      expect(find.text('Something'), findsNothing);
+      await tester.runAsync(other.sync.sendEverything);
+      await tester.finish(test.sync.sync);
+      await tester.see(find.text('Something'));
+      await tester.pump();
+      expect(find.text('Some changes are damaged'), findsNothing);
+    });
+  });
+
+  group('what was written last still gets out', () {
+    testWidgets('when someone presses Lock', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      await tester.write(test, 'Something');
+      await tester.tap(find.byTooltip('Lock'));
+      await tester.see(find.text('Your journal is locked'));
+      await tester.until(() => test.account.folder.ops.length == 1);
+    });
+
+    testWidgets('when someone quits', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      await tester.write(test, 'Something');
+      await tester.quit(test);
+      expect(test.account.folder.ops, hasLength(1));
+    });
+
+    testWidgets('but quitting does not wait for long', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      await tester.write(test, 'Something');
+      final never = Completer<void>();
+      test.account.wait = () => never.future;
+      final vault = await tester.quit(test);
+      expect(test.account.folder.ops, isEmpty);
+      test.account.wait = null;
+      never.complete();
+      // It is still there for the next time.
+      await tester.runAsync(() async {
+        await vault.unlockWithPassword(testPassword);
+        expect(await shownIn(vault.database), ['Something: ']);
+        await vault.lock();
+      });
+    });
+  });
+
+  testWidgets('large text fits on a small screen', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpApp(test);
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.openSync();
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+    await tester.connect(test);
+    final shared = test.account.folder;
+    await tester.runAsync(() async {
+      final other = await InstalledApp.joined('The other one', shared);
+      other.ahead = const Duration(days: 3);
+      await other.write('Later');
+      await other.syncNow();
+      shared[shared.ops.last].bytes[100] ^= 1;
+      await other.write('Even later');
+      await other.syncNow();
+    });
+    await tester.finish(test.sync.sync);
+    await tester.see(find.text('Some changes are damaged'));
+    for (final guideline in [
+      androidTapTargetGuideline,
+      labeledTapTargetGuideline,
+      textContrastGuideline,
+    ]) {
+      await expectLater(tester, meetsGuideline(guideline));
+    }
+    // Down to the end of the page.
+    await tester.scrollUntilVisible(
+      find.text('Stop syncing this device'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Sync'), findsOneWidget);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+  });
+
+  testWidgets('nothing of the account is on any page', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    await tester.pumpApp(test);
+    await tester.connect(test);
+    await tester.openSync();
+    expect(find.textContaining(FakeAccount.secret), findsNothing);
+  });
+}

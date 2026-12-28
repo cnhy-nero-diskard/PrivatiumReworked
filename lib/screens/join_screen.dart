@@ -1,0 +1,69 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../sync/sync.dart';
+import '../vault/recovery_code.dart';
+import '../vault/vault.dart';
+import '../widgets/action_state.dart';
+import '../widgets/narrow_page.dart';
+import '../widgets/password_or_code.dart';
+
+/// Opens the journal that is in someone's Google Drive already. If there is one
+/// on this device too, the two become one.
+class JoinScreen extends StatefulWidget {
+  const JoinScreen({
+    super.key,
+    required this.vault,
+    required this.sync,
+    required this.found,
+  });
+
+  final Vault vault;
+  final Sync sync;
+  final FoundJournal found;
+
+  @override
+  State<JoinScreen> createState() => _JoinScreenState();
+}
+
+class _JoinScreenState extends State<JoinScreen>
+    with ActionState, PasswordOrCode {
+  /// Not asked again while the page moves out of sight.
+  late final _hasOwn = widget.vault.status != VaultStatus.empty;
+
+  @override
+  Future<void> openWithPassword(String password) =>
+      widget.sync.joinWithPassword(widget.found, password);
+
+  @override
+  Future<void> openWithRecoveryCode(RecoveryCode code) =>
+      widget.sync.joinWithRecoveryCode(widget.found, code);
+
+  @override
+  Widget build(BuildContext context) => NarrowPage(
+    appBar: AppBar(),
+    title: _hasOwn
+        ? 'There is another journal in your Google Drive'
+        : 'Your journal is in your Google Drive',
+    text: _hasOwn
+        ? 'You can put the two together. Every entry is then on all your '
+              'devices.\n\n'
+              'The password and the recovery code of the one in Google Drive '
+              'open both from then on. Those of the one on this device stop '
+              'working.'
+        : 'Open it with its password, the one from your other device.',
+    children: [
+      if (forgotPassword)
+        const Text('Type the 24 words of its recovery code, in order.')
+      else if (_hasOwn)
+        const Text('Type the password of the one in Google Drive.'),
+      secretField(),
+      if (problem case final problem?) ProblemText(problem),
+      ActionButton(
+        label: _hasOwn ? 'Put them together' : 'Open',
+        busy: busy,
+        onPressed: open,
+      ),
+      switchButton,
+    ],
+  );
+}

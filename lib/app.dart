@@ -11,6 +11,7 @@ import 'screens/home_screen.dart';
 import 'screens/joining_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
+import 'sync/sync.dart';
 import 'vault/vault.dart';
 import 'widgets/lock_cover.dart';
 import 'widgets/page_keys.dart';
@@ -21,9 +22,15 @@ const _seedColor = Color(0xFF3B6A62);
 /// The root of the app: its name, its themes, and the screen that goes with the
 /// state of the vault.
 class PrivatiumApp extends StatefulWidget {
-  const PrivatiumApp({super.key, required this.vault, this.end = _end});
+  const PrivatiumApp({
+    super.key,
+    required this.vault,
+    required this.sync,
+    this.end = _end,
+  });
 
   final Vault vault;
+  final Sync sync;
 
   /// Ends the app without asking anyone. A test does something else here.
   final Future<void> Function() end;
@@ -37,6 +44,10 @@ class PrivatiumApp extends StatefulWidget {
 
 class _PrivatiumAppState extends State<PrivatiumApp>
     with WidgetsBindingObserver {
+  /// Quitting doesn't wait longer than this for what is on its way to the other
+  /// devices. The rest goes the next time.
+  static const _sendWithin = Duration(seconds: 5);
+
   /// Done once the journal that was open last has closed.
   Future<void>? _closed;
 
@@ -113,11 +124,12 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   /// password. To quit, this also waits for that if it was locking already.
   Future<void> _finish(Goal goal) async {
     // By hand, or the unlock screen would ask for a fingerprint right away.
-    if (goal == Goal.lock) return widget.vault.lock(byHand: true);
+    if (goal == Goal.lock) return widget.sync.lock();
     setState(() => _leaving?.problem = null);
     try {
-      await widget.vault.lock(byHand: true).timeout(patience);
+      await widget.sync.lock().timeout(patience);
       await _closed?.timeout(patience);
+      await widget.sync.sent.timeout(_sendWithin);
     } catch (error, stack) {
       debugPrint('${error.runtimeType}\n$stack');
     }
@@ -151,9 +163,13 @@ class _PrivatiumAppState extends State<PrivatiumApp>
           ),
         ),
         home: switch (vault.status) {
-          VaultStatus.empty => SetupScreen(vault: vault),
+          VaultStatus.empty => SetupScreen(vault: vault, sync: widget.sync),
           VaultStatus.locked => UnlockScreen(vault: vault),
-          VaultStatus.unlocked => HomeScreen(vault: vault),
+          VaultStatus.unlocked => HomeScreen(
+            vault: vault,
+            sync: widget.sync,
+            onLock: _lock,
+          ),
           VaultStatus.joining => const JoiningScreen(),
           VaultStatus.damaged => DamagedScreen(vault: vault),
         },

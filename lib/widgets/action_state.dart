@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/imported.dart';
 import '../data/journal.dart';
 import '../data/journal_database.dart';
+import '../sync/storage.dart';
+import '../sync/sync.dart';
+import '../sync/sync_engine.dart';
 import '../vault/biometric_seal.dart';
 import '../vault/keyring.dart';
 import '../vault/recovery_code.dart';
@@ -45,8 +48,9 @@ mixin ActionState<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// What to tell someone about [error], or null if they already know.
-String? explain(Object error, StackTrace stack) {
+/// What to tell someone about [error], or null if they already know. If it is a
+/// surprise, the log gets the [stack].
+String? explain(Object error, [StackTrace? stack]) {
   switch (error) {
     case WrongPassword():
       return "That isn't the password.";
@@ -57,7 +61,7 @@ String? explain(Object error, StackTrace stack) {
     case JournalUnreadable():
       return "The journal file on this device is damaged, so this can't be "
           'read.';
-    case JournalTooNew():
+    case JournalTooNew() || KeyringUnreadable(isNewer: true):
       return 'A newer version of Privatium has changed this journal. Update '
           'the app on this device to open it.';
     case ImportException(:final message):
@@ -79,13 +83,52 @@ String? explain(Object error, StackTrace stack) {
               'off. That happens when the fingerprints or faces on this device '
               'change. You can turn it on again in Settings.',
       };
+    case StorageException(:final problem, :final reason):
+      return switch (problem) {
+        StorageProblem.offline =>
+          "Google Drive can't be reached right now. Check your connection, and "
+              'try again.',
+        StorageProblem.signedOut =>
+          'Privatium needs your permission for its folder in Google Drive. '
+              'Sign in, and allow that.',
+        StorageProblem.full =>
+          'Your Google account has no room left. Until it does, what you write '
+              'stays on this device.',
+        StorageProblem.missing =>
+          'Something in Google Drive has changed at the same time. Try again.',
+        StorageProblem.refused => _refusal(reason ?? 'no reason'),
+      };
+    case OtherJournal():
+      return 'There is another journal in your Google Drive now. Open it to put '
+          'the two together.';
+    case NoJournalFound():
+      return 'There is no journal in that Google Drive yet. On the device that '
+          'has yours, go to Settings > Sync first.';
+    case KeyringUnreadable():
+      return 'The journal in your Google Drive is damaged. Sync once more on a '
+          'device that has it, and then try again.';
     case FileSystemException():
       return "Couldn't use this device's storage. It may be full.";
     default:
       // Without the error's message, which could quote what was typed.
-      debugPrint('${error.runtimeType}\n$stack');
+      if (stack != null) debugPrint('${error.runtimeType}\n$stack');
       return 'Something went wrong. Try again.';
   }
+}
+
+/// These two are about how the app was set up with Google, which the README
+/// describes.
+String _refusal(String reason) {
+  if (reason.contains('accessNotConfigured')) {
+    return "The Google Drive API isn't turned on in the Google Cloud project of "
+        'this app.';
+  }
+  if (reason.contains('DEVELOPER_ERROR')) {
+    return "Google doesn't know this copy of the app. Its Google Cloud project "
+        'needs an Android client with the package name of the app and the '
+        'SHA-1 of the key that it is signed with.';
+  }
+  return 'Google said no ($reason).';
 }
 
 /// The main button of a page with [ActionState].
