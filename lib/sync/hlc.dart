@@ -18,9 +18,8 @@ final class Hlc implements Comparable<Hlc> {
   }) {
     final wall = max(0, now.millisecondsSinceEpoch);
     if (last == null || wall > last.milliseconds) return Hlc(wall, 0, deviceId);
-    return last.counter < _maxCounter
-        ? Hlc(last.milliseconds, last.counter + 1, deviceId)
-        : Hlc(last.milliseconds + 1, 0, deviceId);
+    final tick = last.tick;
+    return Hlc(tick.milliseconds, tick.counter, deviceId);
   }
 
   /// Throws a [FormatException] unless [text] is exactly how a stamp is written.
@@ -40,9 +39,22 @@ final class Hlc implements Comparable<Hlc> {
   );
   static const _maxCounter = 0xffff;
 
+  /// A clock that is further ahead than this is wrong.
+  static const mostAhead = Duration(minutes: 5);
+
   final int milliseconds;
   final int counter;
   final String deviceId;
+
+  /// The first stamp after this one, by the same device.
+  Hlc get tick => counter < _maxCounter
+      ? Hlc(milliseconds, counter + 1, deviceId)
+      : Hlc(milliseconds + 1, 0, deviceId);
+
+  /// How far the clock that this stamp is from was ahead of one that says [now].
+  /// It is less than nothing for a stamp of the past.
+  Duration aheadOf(DateTime now) =>
+      Duration(milliseconds: milliseconds - now.millisecondsSinceEpoch);
 
   @override
   int compareTo(Hlc other) => '$this'.compareTo('$other');

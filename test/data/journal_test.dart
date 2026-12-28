@@ -147,6 +147,7 @@ void main() {
         'source': 'app',
         'source_ref': null,
         'extras': '{}',
+        'base_hlc': null,
       });
     });
 
@@ -166,7 +167,7 @@ void main() {
       );
       final id = await save(content);
 
-      expect(await journal.readEntry(id), content);
+      expect((await journal.readEntry(id))?.content, content);
       expect(await journal.readEntry(newRecordId()), isNull);
     });
 
@@ -250,6 +251,7 @@ void main() {
         'source': 'diaro',
         'source_ref': '12',
         'extras': '{}',
+        'base_hlc': null,
       });
 
       expect(await titles(), isEmpty);
@@ -296,7 +298,10 @@ void main() {
 
       expect((await row('entries', note))['kind'], 'quick_note');
       expect((await row('entries', entry))['kind'], 'entry');
-      expect((await journal.readEntry(note))!.kind, EntryKind.quickNote);
+      expect(
+        (await journal.readEntry(note))!.content.kind,
+        EntryKind.quickNote,
+      );
 
       // A note can grow into an entry.
       await journal.saveEntry(note, _entry('Call home', text: 'We talked'));
@@ -308,7 +313,7 @@ void main() {
       for (final mood in [...Mood.values, null]) {
         final id = await save(_entry('Tea', mood: mood));
         expect((await row('entries', id))['mood'], mood?.number);
-        expect((await journal.readEntry(id))!.mood, mood);
+        expect((await journal.readEntry(id))!.content.mood, mood);
       }
     });
 
@@ -436,6 +441,7 @@ void main() {
         'created_at': clock.millisecondsSinceEpoch,
         'updated_hlc': isA<String>(),
         'deleted_hlc': null,
+        'merged_into': null,
       });
       expect(await row('folders', work), containsPair('sort_order', 1));
       expect(await row('folders', work), containsPair('color', '#00000f'));
@@ -505,7 +511,7 @@ void main() {
       expect(tombstone['deleted_hlc'], isNotNull);
 
       expect(await row('entries', id), before);
-      expect((await journal.readEntry(id))!.folderId, isNull);
+      expect((await journal.readEntry(id))!.content.folderId, isNull);
       final item = (await watchAll().first).single;
       expect(item.folderName, isNull);
       expect(item.folderColor, isNull);
@@ -564,7 +570,7 @@ void main() {
       await journal.saveEntry(id, tea, newTags: names);
 
       // The name of b was taken, so the entry got the tag that has it.
-      expect((await journal.readEntry(id))!.tagIds, ['a', sea]);
+      expect((await journal.readEntry(id))!.content.tagIds, ['a', sea]);
       expect(await tagCounts(), {'Deep Water': 1, 'Sea': 1});
       final waiting = await outbox();
       expect([for (final row in waiting) row['record_id']], [sea, 'a', id]);
@@ -662,7 +668,7 @@ void main() {
 
       expect(await tagCounts(), {'Ocean': 1, 'wind': 0});
       expect(await row('tags', sea), containsPair('name_key', 'ocean'));
-      expect((await journal.readEntry(id))!.tagIds, [sea]);
+      expect((await journal.readEntry(id))!.content.tagIds, [sea]);
       expect(await journal.tagNamed('sea'), isNot(sea));
     });
 
@@ -680,7 +686,7 @@ void main() {
       expect(tombstone['deleted_hlc'], isNotNull);
 
       expect(await row('entries', id), before);
-      expect((await journal.readEntry(id))!.tagIds, [wind]);
+      expect((await journal.readEntry(id))!.content.tagIds, [wind]);
       expect((await watchAll().first).single.tagNames, ['wind']);
 
       // Two tombstones have the same empty name, and a new one is a new tag.
@@ -890,6 +896,32 @@ void main() {
       });
     });
 
+    test('says which version the others know that it was made from', () async {
+      Future<Object?> base() async => (await row('entries', entry))['base_hlc'];
+      Future<Object?> stamp() async =>
+          (await row('entries', entry))['updated_hlc'];
+      Future<void> upload() => database.customStatement('DELETE FROM outbox');
+
+      // Nobody has seen any of these.
+      for (final title in ['T', 'Te', 'Tea']) {
+        await journal.saveEntry(entry, _entry(title));
+        expect(await base(), isNull);
+      }
+      await upload();
+      final first = await stamp();
+      // The others have the first one, and never see the second.
+      for (final title in ['Coffee', 'Cocoa']) {
+        await journal.saveEntry(entry, _entry(title));
+        expect(await base(), first);
+      }
+      await journal.deleteEntry(entry);
+      expect(await base(), first);
+      await upload();
+      final gone = await stamp();
+      await journal.saveEntry(entry, _entry('Tea again'));
+      expect(await base(), gone);
+    });
+
     test('never gets the number of one that was uploaded', () async {
       final uploaded = (await outbox()).last['seq']! as int;
       await database.customStatement('DELETE FROM outbox');
@@ -981,7 +1013,7 @@ void main() {
 
       final again = Journal(await open());
       for (final id in ids) {
-        expect((await again.readEntry(id))!.title, id);
+        expect((await again.readEntry(id))!.content.title, id);
       }
     });
 
@@ -1004,11 +1036,11 @@ void main() {
           journal.saveEntry(id, long),
           throwsA(isA<JournalUnavailable>()),
         );
-        expect((await journal.readEntry(id))!.title, 'short');
+        expect((await journal.readEntry(id))!.content.title, 'short');
 
         await database.customSelect('PRAGMA max_page_count = 100000').get();
         await journal.saveEntry(id, long);
-        expect((await journal.readEntry(id))!.title, 'long');
+        expect((await journal.readEntry(id))!.content.title, 'long');
       },
     );
   });

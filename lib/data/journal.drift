@@ -34,7 +34,11 @@ CREATE TABLE entries (
   deleted_hlc TEXT,
   source TEXT NOT NULL MAPPED BY `const EntrySourceColumn()`,
   source_ref TEXT,
-  extras TEXT NOT NULL
+  extras TEXT NOT NULL,
+  -- The stamp of the version that this one was made from, as the other devices
+  -- know it, or null for the first one. When two versions meet, it tells whether
+  -- one follows from the other. If not, both have words that nobody replaced.
+  base_hlc TEXT
 ) AS EntryRow;
 
 CREATE TABLE folders (
@@ -44,7 +48,9 @@ CREATE TABLE folders (
   sort_order INTEGER NOT NULL,
   created_at INTEGER NOT NULL MAPPED BY `const MomentColumn()`,
   updated_hlc TEXT NOT NULL,
-  deleted_hlc TEXT
+  deleted_hlc TEXT,
+  -- The folder that took this one's place, when two devices had made the same.
+  merged_into TEXT
 ) AS FolderRow;
 
 CREATE TABLE tags (
@@ -60,6 +66,24 @@ CREATE TABLE tags (
 ) AS TagRow;
 
 CREATE UNIQUE INDEX tags_by_name ON tags (name_key) WHERE deleted_hlc IS NULL;
+
+-- Which folder or tag to read instead of one that another took the place of. The
+-- entries that had it still do, so whoever reads them has to look here.
+CREATE VIEW replaced_names AS
+WITH RECURSIVE
+merged (id, target) AS (
+  SELECT id, merged_into FROM folders WHERE merged_into IS NOT NULL
+  UNION ALL
+  SELECT id, merged_into FROM tags WHERE merged_into IS NOT NULL
+),
+-- With three devices, the one that took its place can have been replaced too.
+followed (id, target) AS (
+  SELECT id, target FROM merged
+  UNION
+  SELECT followed.id, merged.target
+  FROM followed JOIN merged ON merged.id = followed.target
+)
+SELECT id, target FROM followed WHERE target NOT IN (SELECT id FROM merged);
 
 -- Which live entry has which tag, for counts and filters. It follows
 -- entries.tag_ids, and is never written by hand.
@@ -140,14 +164,15 @@ CREATE TRIGGER entry_search_delete AFTER DELETE ON entries BEGIN
     VALUES ('delete', old.local_id, old.title, old.body_text);
 END;
 
--- Up to where each other device's changes have been read. Used from M5 on.
+-- Up to where each device's changes have been read. For this one, it is the
+-- number of the last file that it has sealed.
 CREATE TABLE sync_cursor (
   device_id TEXT NOT NULL PRIMARY KEY,
   last_seq_applied INTEGER NOT NULL
 ) AS SyncCursorRow;
 
--- Changes on this device that haven't been uploaded. A number is never used
--- twice, so clearing what was uploaded can't take a newer change with it.
+-- Changes on this device that aren't in a file for the others yet, in the order
+-- they were made. A record is in it once at most, as only its last version counts.
 CREATE TABLE outbox (
   seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
   record_type TEXT NOT NULL,
@@ -158,6 +183,14 @@ CREATE TABLE outbox (
 ) AS OutboxRow;
 
 CREATE INDEX outbox_by_record ON outbox (record_type, record_id);
+
+-- Files with changes that have their number, but may not be in Drive yet. If an
+-- upload is cut off, the same file is sent again, and never another one under
+-- its name.
+CREATE TABLE uploads (
+  seq INTEGER NOT NULL PRIMARY KEY,
+  file BLOB NOT NULL
+) AS UploadRow;
 
 -- The newest entries that get through every filter, up to a limit. Within a day,
 -- entries without a time come after the others.
@@ -186,17 +219,26 @@ matching AS MATERIALIZED (
   FROM entries AS entry
   WHERE entry.deleted_hlc IS NULL
     AND (:kind IS NULL OR entry.kind = :kind)
-    AND (:folder_id IS NULL OR entry.folder_id = :folder_id)
+    AND (
+      :folder_id IS NULL
+      OR entry.folder_id = :folder_id
+      OR entry.folder_id IN (
+        SELECT id FROM replaced_names WHERE target = :folder_id
+      )
+    )
     AND (:first_day IS NULL OR entry.entry_date >= :first_day)
     AND (:last_day IS NULL OR entry.entry_date <= :last_day)
     AND (:mood_count = 0 OR entry.mood IN :moods)
     AND (
       :tag_count = 0
       OR entry.id IN (
-        SELECT link.entry_id FROM entry_tags AS link
-        WHERE link.tag_id IN :tag_ids
+        SELECT link.entry_id
+        FROM entry_tags AS link
+        LEFT JOIN replaced_names AS replaced ON replaced.id = link.tag_id
+        WHERE coalesce(replaced.target, link.tag_id) IN :tag_ids
         GROUP BY link.entry_id
-        HAVING count(*) = :tag_count
+        HAVING count(DISTINCT coalesce(replaced.target, link.tag_id))
+          = :tag_count
       )
     )
     AND (
@@ -227,7 +269,8 @@ marks AS MATERIALIZED (
   FROM entries_fts
   WHERE entries_fts MATCH coalesce(:words, '""')
     AND +rowid IN (SELECT local_id FROM shown)
-)
+),
+replaced AS MATERIALIZED (SELECT id, target FROM replaced_names)
 SELECT
   entry.id,
   entry.kind,
@@ -240,9 +283,12 @@ SELECT
   folder.color AS folder_color,
   (
     SELECT json_group_array(name) FROM (
-      SELECT tag.name AS name
+      SELECT DISTINCT tag.name AS name
       FROM entry_tags AS link
-      JOIN tags AS tag ON tag.id = link.tag_id AND tag.deleted_hlc IS NULL
+      LEFT JOIN replaced ON replaced.id = link.tag_id
+      JOIN tags AS tag
+        ON tag.id = coalesce(replaced.target, link.tag_id)
+        AND tag.deleted_hlc IS NULL
       WHERE link.entry_id = entry.id
       ORDER BY tag.name_key
     )
@@ -255,8 +301,10 @@ FROM shown
 JOIN entries AS entry ON entry.local_id = shown.local_id
 JOIN months ON months.month = substr(entry.entry_date, 1, 7)
 LEFT JOIN marks ON marks.local_id = entry.local_id
+LEFT JOIN replaced ON replaced.id = entry.folder_id
 LEFT JOIN folders AS folder
-  ON folder.id = entry.folder_id AND folder.deleted_hlc IS NULL
+  ON folder.id = coalesce(replaced.target, entry.folder_id)
+  AND folder.deleted_hlc IS NULL
 ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC,
   entry.id DESC;
 
@@ -265,7 +313,12 @@ SELECT
   folder.**,
   (
     SELECT count(*) FROM entries AS entry
-    WHERE entry.folder_id = folder.id AND entry.deleted_hlc IS NULL
+    WHERE entry.deleted_hlc IS NULL
+      AND entry.folder_id IN (
+        SELECT folder.id
+        UNION ALL
+        SELECT id FROM replaced_names WHERE target = folder.id
+      )
   ) AS entry_count
 FROM folders AS folder
 WHERE folder.deleted_hlc IS NULL
@@ -274,8 +327,15 @@ ORDER BY folder.sort_order, folder.name, folder.id;
 tagList AS TagWithCount:
 SELECT
   tag.**,
-  (SELECT count(*) FROM entry_tags AS link WHERE link.tag_id = tag.id)
-    AS entry_count
+  (
+    -- An entry can have two tags that have become one.
+    SELECT count(DISTINCT link.entry_id) FROM entry_tags AS link
+    WHERE link.tag_id IN (
+      SELECT tag.id
+      UNION ALL
+      SELECT id FROM replaced_names WHERE target = tag.id
+    )
+  ) AS entry_count
 FROM tags AS tag
 WHERE tag.deleted_hlc IS NULL
 ORDER BY tag.name_key;

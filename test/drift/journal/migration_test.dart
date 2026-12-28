@@ -213,150 +213,173 @@ void main() {
       });
     });
 
-    group('from M2', () {
-      /// Everything in it that someone wrote, or that sync will need.
-      Map<String, List<Object?>> contents() => raw(
-        (database) => {
-          for (final table in [
-            'entries',
-            'folders',
-            'tags',
-            'entry_tags',
-            'sync_cursor',
-            'outbox',
-            'meta',
-          ])
-            table: [
-              for (final row in database.select('SELECT * FROM $table'))
-                row.values,
-            ],
-        },
-      );
-
-      /// The titles of what search finds with [words].
-      Future<List<String>> found(JournalDatabase database, String words) async {
-        final entries = await Journal(database)
-            .watchEntries(EntryFilter(words: words), limit: 1000)
-            .first;
-        return [
-          for (final entry in entries)
-            entry.title.replaceAll(RegExp('[\x02\x03]'), ''),
-        ];
-      }
-
-      setUp(() async {
-        // The tables as M2 made them, from their snapshot.
-        final old = GeneratedHelper().databaseForVersion(
-          NativeDatabase(file, setup: useKey(Uint8List.fromList(key))),
-          2,
+    // M4 is the last one before there was sync.
+    for (final (milestone, from) in [('M2', 2), ('M4', 3)]) {
+      group('from $milestone', () {
+        /// Everything in it that someone wrote, or that sync will need.
+        Map<String, List<Map<String, Object?>>> contents() => raw(
+          (database) => {
+            for (final table in [
+              'entries',
+              'folders',
+              'tags',
+              'entry_tags',
+              'sync_cursor',
+              'outbox',
+              'meta',
+            ])
+              table: [
+                for (final row in database.select('SELECT * FROM $table'))
+                  {...row},
+              ],
+          },
         );
-        await fillJournal(old, count: 300);
-        for (final (id, title, text, deleted) in [
-          ('a', 'Piña colada', 'By the sea', null),
-          ('b', '', '', 'when it was deleted'),
-        ]) {
+
+        /// Whether it has all of [before], and nothing in the columns that are new.
+        void expectKept(Map<String, List<Map<String, Object?>>> before) {
+          final after = contents();
+          for (final MapEntry(key: table, value: rows) in before.entries) {
+            expect(after[table], [
+              for (final (at, row) in rows.indexed)
+                {
+                  for (final column in after[table]![at].keys) column: null,
+                  ...row,
+                },
+            ], reason: table);
+          }
+        }
+
+        /// The titles of what search finds with [words].
+        Future<List<String>> found(
+          JournalDatabase database,
+          String words,
+        ) async {
+          final entries = await Journal(database)
+              .watchEntries(EntryFilter(words: words), limit: 1000)
+              .first;
+          return [
+            for (final entry in entries)
+              entry.title.replaceAll(RegExp('[\x02\x03]'), ''),
+          ];
+        }
+
+        setUp(() async {
+          // The tables as they were made then, from their snapshot.
+          final old = GeneratedHelper().databaseForVersion(
+            NativeDatabase(file, setup: useKey(Uint8List.fromList(key))),
+            from,
+          );
+          await fillJournal(old, count: 300);
+          for (final (id, title, text, deleted) in [
+            ('a', 'Piña colada', 'By the sea', null),
+            ('b', '', '', 'when it was deleted'),
+          ]) {
+            await old.customStatement(
+              'INSERT INTO entries (id, kind, entry_date, title, body_delta, '
+              'body_text, tag_ids, created_at, updated_hlc, deleted_hlc, source, '
+              "extras) VALUES (?, 'entry', '2026-12-26', ?, '[]', ?, "
+              "'[\"tag1\"]', 0, '', ?, 'app', '{}')",
+              [id, title, text, deleted],
+            );
+          }
           await old.customStatement(
-            'INSERT INTO entries (id, kind, entry_date, title, body_delta, '
-            'body_text, tag_ids, created_at, updated_hlc, deleted_hlc, source, '
-            "extras) VALUES (?, 'entry', '2026-12-26', ?, '[]', ?, "
-            "'[\"tag1\"]', 0, '', ?, 'app', '{}')",
-            [id, title, text, deleted],
+            'INSERT INTO meta VALUES '
+            "('device_id', '01234567-89ab-4cde-8f01-23456789abcd')",
           );
-        }
-        await old.customStatement(
-          'INSERT INTO meta VALUES '
-          "('device_id', '01234567-89ab-4cde-8f01-23456789abcd')",
-        );
-        await old.customStatement(
-          'INSERT INTO outbox (record_type, record_id, payload, written_at) '
-          "VALUES ('entry', 'a', '{}', 0)",
-        );
-        await old.close();
-        expect(version(), 2);
-      });
-
-      test('keeps all it had, and finds it', () async {
-        final before = contents();
-        final database = await open();
-        for (final words in ['pina', 's', 'se', 'sea', 'by the sea']) {
-          expect(
-            await found(database, words),
-            contains('Piña colada'),
-            reason: words,
+          await old.customStatement(
+            'INSERT INTO outbox (record_type, record_id, payload, written_at) '
+            "VALUES ('entry', 'a', '{}', 0)",
           );
-        }
-        // The index has what the entries say, no more and no less.
-        await database.customStatement(
-          'INSERT INTO entries_fts (entries_fts, rank) '
-          "VALUES ('integrity-check', 1)",
-        );
-        await database.close();
+          await old.close();
+          expect(version(), from);
+        });
 
-        expect(version(), database.schemaVersion);
-        expect(contents(), before);
+        test('keeps all it had, and finds it', () async {
+          final before = contents();
+          final database = await open();
+          for (final words in ['pina', 's', 'se', 'sea', 'by the sea']) {
+            expect(
+              await found(database, words),
+              contains('Piña colada'),
+              reason: words,
+            );
+          }
+          // The index has what the entries say, no more and no less.
+          await database.customStatement(
+            'INSERT INTO entries_fts (entries_fts, rank) '
+            "VALUES ('integrity-check', 1)",
+          );
+          await database.close();
+
+          expect(version(), database.schemaVersion);
+          expectKept(before);
+        });
+
+        test('goes on from there', () async {
+          final database = await open();
+          final journal = Journal(database);
+          final content = (await journal.readEntry('a'))!.content;
+          await journal.saveEntry('a', content.copyWith(title: 'Jazz'));
+          await journal.saveEntry('c', content.copyWith(title: 'Quiz'));
+
+          // No made-up word has these letters.
+          expect(await found(database, 'j'), ['Jazz']);
+          expect(await found(database, 'q'), ['Quiz']);
+          expect(await found(database, 'colada'), isEmpty);
+          await journal.deleteEntry('a');
+          expect(await found(database, 'j'), isEmpty);
+          await database.close();
+        });
+
+        test(
+          'is then the same as a new one, down to the last trigger',
+          () async {
+            await (await open()).close();
+            await expectLikeNew();
+          },
+        );
+
+        test('is as it was when there is no room for the upgrade', () async {
+          // Leaves no space in the file that the upgrade could use.
+          raw(
+            (database) => database
+              ..execute(
+                "INSERT INTO entries_fts (entries_fts) VALUES ('optimize')",
+              )
+              ..execute('VACUUM'),
+          );
+          final (namesBefore, before) = (names(), contents());
+          final pages = raw(
+            (database) => database.select('PRAGMA page_count').single.values,
+          );
+          // Enough for all but the step that fills the search index.
+          final room = (pages.single! as int) + 20;
+          final full = JournalDatabase(
+            NativeDatabase(
+              file,
+              setup: (database) {
+                useKey(Uint8List.fromList(key))(database);
+                database.execute('PRAGMA max_page_count = $room');
+              },
+            ),
+          );
+          await expectLater(
+            full.readMeta('device_id'),
+            throwsA(isA<JournalUnavailable>()),
+          );
+          await full.close();
+
+          expect(version(), from);
+          expect(names(), namesBefore);
+          expect(contents(), before);
+
+          final database = await open();
+          expect(await found(database, 'pina'), ['Piña colada']);
+          await database.close();
+          expect(version(), database.schemaVersion);
+        }, skip: from > 2 ? 'It takes next to none from there' : false);
       });
-
-      test('goes on from there', () async {
-        final database = await open();
-        final journal = Journal(database);
-        final content = (await journal.readEntry('a'))!;
-        await journal.saveEntry('a', content.copyWith(title: 'Jazz'));
-        await journal.saveEntry('c', content.copyWith(title: 'Quiz'));
-
-        // No made-up word has these letters.
-        expect(await found(database, 'j'), ['Jazz']);
-        expect(await found(database, 'q'), ['Quiz']);
-        expect(await found(database, 'colada'), isEmpty);
-        await journal.deleteEntry('a');
-        expect(await found(database, 'j'), isEmpty);
-        await database.close();
-      });
-
-      test('is then the same as a new one, down to the last trigger', () async {
-        await (await open()).close();
-        await expectLikeNew();
-      });
-
-      test('is as it was when there is no room for the upgrade', () async {
-        // Leaves no space in the file that the upgrade could use.
-        raw(
-          (database) => database
-            ..execute(
-              "INSERT INTO entries_fts (entries_fts) VALUES ('optimize')",
-            )
-            ..execute('VACUUM'),
-        );
-        final (namesBefore, before) = (names(), contents());
-        final pages = raw(
-          (database) => database.select('PRAGMA page_count').single.values,
-        );
-        // Enough for all but the last step, which fills the search index.
-        final room = (pages.single! as int) + 20;
-        final full = JournalDatabase(
-          NativeDatabase(
-            file,
-            setup: (database) {
-              useKey(Uint8List.fromList(key))(database);
-              database.execute('PRAGMA max_page_count = $room');
-            },
-          ),
-        );
-        await expectLater(
-          full.readMeta('device_id'),
-          throwsA(isA<JournalUnavailable>()),
-        );
-        await full.close();
-
-        expect(version(), 2);
-        expect(names(), namesBefore);
-        expect(contents(), before);
-
-        final database = await open();
-        expect(await found(database, 'pina'), ['Piña colada']);
-        await database.close();
-        expect(version(), database.schemaVersion);
-      });
-    });
+    }
   });
 
   test('the version number is written together with the tables', () async {

@@ -175,6 +175,17 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL',
   );
+  static const VerificationMeta _baseHlcMeta = const VerificationMeta(
+    'baseHlc',
+  );
+  late final GeneratedColumn<String> baseHlc = GeneratedColumn<String>(
+    'base_hlc',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localId,
@@ -194,6 +205,7 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
     source,
     sourceRef,
     extras,
+    baseHlc,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -275,6 +287,12 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
       );
     } else if (isInserting) {
       context.missing(_extrasMeta);
+    }
+    if (data.containsKey('base_hlc')) {
+      context.handle(
+        _baseHlcMeta,
+        baseHlc.isAcceptableOrUnknown(data['base_hlc']!, _baseHlcMeta),
+      );
     }
     return context;
   }
@@ -367,6 +385,10 @@ class Entries extends Table with TableInfo<Entries, EntryRow> {
         DriftSqlType.string,
         data['${effectivePrefix}extras'],
       )!,
+      baseHlc: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}base_hlc'],
+      ),
     );
   }
 
@@ -423,6 +445,11 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
   final EntrySource source;
   final String? sourceRef;
   final String extras;
+
+  /// The stamp of the version that this one was made from, as the other devices
+  /// know it, or null for the first one. When two versions meet, it tells whether
+  /// one follows from the other. If not, both have words that nobody replaced.
+  final String? baseHlc;
   const EntryRow({
     required this.localId,
     required this.id,
@@ -441,6 +468,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     required this.source,
     this.sourceRef,
     required this.extras,
+    this.baseHlc,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -488,6 +516,9 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       map['source_ref'] = Variable<String>(sourceRef);
     }
     map['extras'] = Variable<String>(extras);
+    if (!nullToAbsent || baseHlc != null) {
+      map['base_hlc'] = Variable<String>(baseHlc);
+    }
     return map;
   }
 
@@ -518,6 +549,9 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ? const Value.absent()
           : Value(sourceRef),
       extras: Value(extras),
+      baseHlc: baseHlc == null && nullToAbsent
+          ? const Value.absent()
+          : Value(baseHlc),
     );
   }
 
@@ -544,6 +578,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       source: serializer.fromJson<EntrySource>(json['source']),
       sourceRef: serializer.fromJson<String?>(json['source_ref']),
       extras: serializer.fromJson<String>(json['extras']),
+      baseHlc: serializer.fromJson<String?>(json['base_hlc']),
     );
   }
   @override
@@ -567,6 +602,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       'source': serializer.toJson<EntrySource>(source),
       'source_ref': serializer.toJson<String?>(sourceRef),
       'extras': serializer.toJson<String>(extras),
+      'base_hlc': serializer.toJson<String?>(baseHlc),
     };
   }
 
@@ -588,6 +624,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     EntrySource? source,
     Value<String?> sourceRef = const Value.absent(),
     String? extras,
+    Value<String?> baseHlc = const Value.absent(),
   }) => EntryRow(
     localId: localId ?? this.localId,
     id: id ?? this.id,
@@ -606,6 +643,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     source: source ?? this.source,
     sourceRef: sourceRef.present ? sourceRef.value : this.sourceRef,
     extras: extras ?? this.extras,
+    baseHlc: baseHlc.present ? baseHlc.value : this.baseHlc,
   );
   EntryRow copyWithCompanion(EntriesCompanion data) {
     return EntryRow(
@@ -630,6 +668,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       source: data.source.present ? data.source.value : this.source,
       sourceRef: data.sourceRef.present ? data.sourceRef.value : this.sourceRef,
       extras: data.extras.present ? data.extras.value : this.extras,
+      baseHlc: data.baseHlc.present ? data.baseHlc.value : this.baseHlc,
     );
   }
 
@@ -652,7 +691,8 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ..write('deletedHlc: $deletedHlc, ')
           ..write('source: $source, ')
           ..write('sourceRef: $sourceRef, ')
-          ..write('extras: $extras')
+          ..write('extras: $extras, ')
+          ..write('baseHlc: $baseHlc')
           ..write(')'))
         .toString();
   }
@@ -676,6 +716,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     source,
     sourceRef,
     extras,
+    baseHlc,
   );
   @override
   bool operator ==(Object other) =>
@@ -697,7 +738,8 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           other.deletedHlc == this.deletedHlc &&
           other.source == this.source &&
           other.sourceRef == this.sourceRef &&
-          other.extras == this.extras);
+          other.extras == this.extras &&
+          other.baseHlc == this.baseHlc);
 }
 
 class EntriesCompanion extends UpdateCompanion<EntryRow> {
@@ -718,6 +760,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
   final Value<EntrySource> source;
   final Value<String?> sourceRef;
   final Value<String> extras;
+  final Value<String?> baseHlc;
   const EntriesCompanion({
     this.localId = const Value.absent(),
     this.id = const Value.absent(),
@@ -736,6 +779,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     this.source = const Value.absent(),
     this.sourceRef = const Value.absent(),
     this.extras = const Value.absent(),
+    this.baseHlc = const Value.absent(),
   });
   EntriesCompanion.insert({
     this.localId = const Value.absent(),
@@ -755,6 +799,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     required EntrySource source,
     this.sourceRef = const Value.absent(),
     required String extras,
+    this.baseHlc = const Value.absent(),
   }) : id = Value(id),
        kind = Value(kind),
        entryDate = Value(entryDate),
@@ -784,6 +829,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Expression<String>? source,
     Expression<String>? sourceRef,
     Expression<String>? extras,
+    Expression<String>? baseHlc,
   }) {
     return RawValuesInsertable({
       if (localId != null) 'local_id': localId,
@@ -803,6 +849,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       if (source != null) 'source': source,
       if (sourceRef != null) 'source_ref': sourceRef,
       if (extras != null) 'extras': extras,
+      if (baseHlc != null) 'base_hlc': baseHlc,
     });
   }
 
@@ -824,6 +871,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Value<EntrySource>? source,
     Value<String?>? sourceRef,
     Value<String>? extras,
+    Value<String?>? baseHlc,
   }) {
     return EntriesCompanion(
       localId: localId ?? this.localId,
@@ -843,6 +891,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       source: source ?? this.source,
       sourceRef: sourceRef ?? this.sourceRef,
       extras: extras ?? this.extras,
+      baseHlc: baseHlc ?? this.baseHlc,
     );
   }
 
@@ -910,6 +959,9 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     if (extras.present) {
       map['extras'] = Variable<String>(extras.value);
     }
+    if (baseHlc.present) {
+      map['base_hlc'] = Variable<String>(baseHlc.value);
+    }
     return map;
   }
 
@@ -932,7 +984,8 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
           ..write('deletedHlc: $deletedHlc, ')
           ..write('source: $source, ')
           ..write('sourceRef: $sourceRef, ')
-          ..write('extras: $extras')
+          ..write('extras: $extras, ')
+          ..write('baseHlc: $baseHlc')
           ..write(')'))
         .toString();
   }
@@ -1012,6 +1065,17 @@ class Folders extends Table with TableInfo<Folders, FolderRow> {
     requiredDuringInsert: false,
     $customConstraints: '',
   );
+  static const VerificationMeta _mergedIntoMeta = const VerificationMeta(
+    'mergedInto',
+  );
+  late final GeneratedColumn<String> mergedInto = GeneratedColumn<String>(
+    'merged_into',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1021,6 +1085,7 @@ class Folders extends Table with TableInfo<Folders, FolderRow> {
     createdAt,
     updatedHlc,
     deletedHlc,
+    mergedInto,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1069,6 +1134,12 @@ class Folders extends Table with TableInfo<Folders, FolderRow> {
         deletedHlc.isAcceptableOrUnknown(data['deleted_hlc']!, _deletedHlcMeta),
       );
     }
+    if (data.containsKey('merged_into')) {
+      context.handle(
+        _mergedIntoMeta,
+        mergedInto.isAcceptableOrUnknown(data['merged_into']!, _mergedIntoMeta),
+      );
+    }
     return context;
   }
 
@@ -1110,6 +1181,10 @@ class Folders extends Table with TableInfo<Folders, FolderRow> {
         DriftSqlType.string,
         data['${effectivePrefix}deleted_hlc'],
       ),
+      mergedInto: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}merged_into'],
+      ),
     );
   }
 
@@ -1133,6 +1208,9 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
   final DateTime createdAt;
   final String updatedHlc;
   final String? deletedHlc;
+
+  /// The folder that took this one's place, when two devices had made the same.
+  final String? mergedInto;
   const FolderRow({
     required this.id,
     required this.name,
@@ -1141,6 +1219,7 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
     required this.createdAt,
     required this.updatedHlc,
     this.deletedHlc,
+    this.mergedInto,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1160,6 +1239,9 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
     if (!nullToAbsent || deletedHlc != null) {
       map['deleted_hlc'] = Variable<String>(deletedHlc);
     }
+    if (!nullToAbsent || mergedInto != null) {
+      map['merged_into'] = Variable<String>(mergedInto);
+    }
     return map;
   }
 
@@ -1174,6 +1256,9 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
       deletedHlc: deletedHlc == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedHlc),
+      mergedInto: mergedInto == null && nullToAbsent
+          ? const Value.absent()
+          : Value(mergedInto),
     );
   }
 
@@ -1190,6 +1275,7 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
       createdAt: serializer.fromJson<DateTime>(json['created_at']),
       updatedHlc: serializer.fromJson<String>(json['updated_hlc']),
       deletedHlc: serializer.fromJson<String?>(json['deleted_hlc']),
+      mergedInto: serializer.fromJson<String?>(json['merged_into']),
     );
   }
   @override
@@ -1203,6 +1289,7 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
       'created_at': serializer.toJson<DateTime>(createdAt),
       'updated_hlc': serializer.toJson<String>(updatedHlc),
       'deleted_hlc': serializer.toJson<String?>(deletedHlc),
+      'merged_into': serializer.toJson<String?>(mergedInto),
     };
   }
 
@@ -1214,6 +1301,7 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
     DateTime? createdAt,
     String? updatedHlc,
     Value<String?> deletedHlc = const Value.absent(),
+    Value<String?> mergedInto = const Value.absent(),
   }) => FolderRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1222,6 +1310,7 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
     createdAt: createdAt ?? this.createdAt,
     updatedHlc: updatedHlc ?? this.updatedHlc,
     deletedHlc: deletedHlc.present ? deletedHlc.value : this.deletedHlc,
+    mergedInto: mergedInto.present ? mergedInto.value : this.mergedInto,
   );
   FolderRow copyWithCompanion(FoldersCompanion data) {
     return FolderRow(
@@ -1236,6 +1325,9 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
       deletedHlc: data.deletedHlc.present
           ? data.deletedHlc.value
           : this.deletedHlc,
+      mergedInto: data.mergedInto.present
+          ? data.mergedInto.value
+          : this.mergedInto,
     );
   }
 
@@ -1248,7 +1340,8 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedHlc: $updatedHlc, ')
-          ..write('deletedHlc: $deletedHlc')
+          ..write('deletedHlc: $deletedHlc, ')
+          ..write('mergedInto: $mergedInto')
           ..write(')'))
         .toString();
   }
@@ -1262,6 +1355,7 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
     createdAt,
     updatedHlc,
     deletedHlc,
+    mergedInto,
   );
   @override
   bool operator ==(Object other) =>
@@ -1273,7 +1367,8 @@ class FolderRow extends DataClass implements Insertable<FolderRow> {
           other.sortOrder == this.sortOrder &&
           other.createdAt == this.createdAt &&
           other.updatedHlc == this.updatedHlc &&
-          other.deletedHlc == this.deletedHlc);
+          other.deletedHlc == this.deletedHlc &&
+          other.mergedInto == this.mergedInto);
 }
 
 class FoldersCompanion extends UpdateCompanion<FolderRow> {
@@ -1284,6 +1379,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
   final Value<DateTime> createdAt;
   final Value<String> updatedHlc;
   final Value<String?> deletedHlc;
+  final Value<String?> mergedInto;
   final Value<int> rowid;
   const FoldersCompanion({
     this.id = const Value.absent(),
@@ -1293,6 +1389,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
     this.createdAt = const Value.absent(),
     this.updatedHlc = const Value.absent(),
     this.deletedHlc = const Value.absent(),
+    this.mergedInto = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   FoldersCompanion.insert({
@@ -1303,6 +1400,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
     required DateTime createdAt,
     required String updatedHlc,
     this.deletedHlc = const Value.absent(),
+    this.mergedInto = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -1318,6 +1416,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
     Expression<int>? createdAt,
     Expression<String>? updatedHlc,
     Expression<String>? deletedHlc,
+    Expression<String>? mergedInto,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1328,6 +1427,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
       if (createdAt != null) 'created_at': createdAt,
       if (updatedHlc != null) 'updated_hlc': updatedHlc,
       if (deletedHlc != null) 'deleted_hlc': deletedHlc,
+      if (mergedInto != null) 'merged_into': mergedInto,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1340,6 +1440,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
     Value<DateTime>? createdAt,
     Value<String>? updatedHlc,
     Value<String?>? deletedHlc,
+    Value<String?>? mergedInto,
     Value<int>? rowid,
   }) {
     return FoldersCompanion(
@@ -1350,6 +1451,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
       createdAt: createdAt ?? this.createdAt,
       updatedHlc: updatedHlc ?? this.updatedHlc,
       deletedHlc: deletedHlc ?? this.deletedHlc,
+      mergedInto: mergedInto ?? this.mergedInto,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1382,6 +1484,9 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
     if (deletedHlc.present) {
       map['deleted_hlc'] = Variable<String>(deletedHlc.value);
     }
+    if (mergedInto.present) {
+      map['merged_into'] = Variable<String>(mergedInto.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1398,6 +1503,7 @@ class FoldersCompanion extends UpdateCompanion<FolderRow> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedHlc: $updatedHlc, ')
           ..write('deletedHlc: $deletedHlc, ')
+          ..write('mergedInto: $mergedInto, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1878,6 +1984,111 @@ class TagsCompanion extends UpdateCompanion<TagRow> {
           ..write(')'))
         .toString();
   }
+}
+
+class ReplacedName extends DataClass {
+  final String id;
+  final String? target;
+  const ReplacedName({required this.id, this.target});
+  factory ReplacedName.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReplacedName(
+      id: serializer.fromJson<String>(json['id']),
+      target: serializer.fromJson<String?>(json['target']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'target': serializer.toJson<String?>(target),
+    };
+  }
+
+  ReplacedName copyWith({
+    String? id,
+    Value<String?> target = const Value.absent(),
+  }) => ReplacedName(
+    id: id ?? this.id,
+    target: target.present ? target.value : this.target,
+  );
+  @override
+  String toString() {
+    return (StringBuffer('ReplacedName(')
+          ..write('id: $id, ')
+          ..write('target: $target')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, target);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReplacedName &&
+          other.id == this.id &&
+          other.target == this.target);
+}
+
+class ReplacedNames extends ViewInfo<ReplacedNames, ReplacedName>
+    implements HasResultSet {
+  final String? _alias;
+  @override
+  final _$JournalDatabase attachedDatabase;
+  ReplacedNames(this.attachedDatabase, [this._alias]);
+  @override
+  List<GeneratedColumn> get $columns => [id, target];
+  @override
+  String get aliasedName => _alias ?? entityName;
+  @override
+  String get entityName => 'replaced_names';
+  @override
+  Map<SqlDialect, String> get createViewStatements => {
+    SqlDialect.sqlite: 'CREATE VIEW replaced_names AS WITH RECURSIVE merged (id, target) AS (SELECT id, merged_into FROM folders WHERE merged_into IS NOT NULL UNION ALL SELECT id, merged_into FROM tags WHERE merged_into IS NOT NULL), followed (id, target) AS (SELECT id, target FROM merged UNION SELECT followed.id, merged.target FROM followed JOIN merged ON merged.id = followed.target) SELECT id, target FROM followed WHERE target NOT IN (SELECT id FROM merged)',
+  };
+  @override
+  ReplacedNames get asDslTable => this;
+  @override
+  ReplacedName map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReplacedName(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      target: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target'],
+      ),
+    );
+  }
+
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+  );
+  late final GeneratedColumn<String> target = GeneratedColumn<String>(
+    'target',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+  );
+  @override
+  ReplacedNames createAlias(String alias) {
+    return ReplacedNames(attachedDatabase, alias);
+  }
+
+  @override
+  Query? get query => null;
+  @override
+  Set<String> get readTables => const {'folders', 'tags'};
 }
 
 class EntryTags extends Table with TableInfo<EntryTags, EntryTagRow> {
@@ -2886,6 +3097,196 @@ class OutboxCompanion extends UpdateCompanion<OutboxRow> {
   }
 }
 
+class Uploads extends Table with TableInfo<Uploads, UploadRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  Uploads(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _seqMeta = const VerificationMeta('seq');
+  late final GeneratedColumn<int> seq = GeneratedColumn<int>(
+    'seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL PRIMARY KEY',
+  );
+  static const VerificationMeta _fileMeta = const VerificationMeta('file');
+  late final GeneratedColumn<Uint8List> file = GeneratedColumn<Uint8List>(
+    'file',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [seq, file];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'uploads';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<UploadRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('seq')) {
+      context.handle(
+        _seqMeta,
+        seq.isAcceptableOrUnknown(data['seq']!, _seqMeta),
+      );
+    }
+    if (data.containsKey('file')) {
+      context.handle(
+        _fileMeta,
+        file.isAcceptableOrUnknown(data['file']!, _fileMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {seq};
+  @override
+  UploadRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return UploadRow(
+      seq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}seq'],
+      )!,
+      file: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}file'],
+      )!,
+    );
+  }
+
+  @override
+  Uploads createAlias(String alias) {
+    return Uploads(attachedDatabase, alias);
+  }
+
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class UploadRow extends DataClass implements Insertable<UploadRow> {
+  final int seq;
+  final Uint8List file;
+  const UploadRow({required this.seq, required this.file});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['seq'] = Variable<int>(seq);
+    map['file'] = Variable<Uint8List>(file);
+    return map;
+  }
+
+  UploadsCompanion toCompanion(bool nullToAbsent) {
+    return UploadsCompanion(seq: Value(seq), file: Value(file));
+  }
+
+  factory UploadRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return UploadRow(
+      seq: serializer.fromJson<int>(json['seq']),
+      file: serializer.fromJson<Uint8List>(json['file']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'seq': serializer.toJson<int>(seq),
+      'file': serializer.toJson<Uint8List>(file),
+    };
+  }
+
+  UploadRow copyWith({int? seq, Uint8List? file}) =>
+      UploadRow(seq: seq ?? this.seq, file: file ?? this.file);
+  UploadRow copyWithCompanion(UploadsCompanion data) {
+    return UploadRow(
+      seq: data.seq.present ? data.seq.value : this.seq,
+      file: data.file.present ? data.file.value : this.file,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UploadRow(')
+          ..write('seq: $seq, ')
+          ..write('file: $file')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(seq, $driftBlobEquality.hash(file));
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is UploadRow &&
+          other.seq == this.seq &&
+          $driftBlobEquality.equals(other.file, this.file));
+}
+
+class UploadsCompanion extends UpdateCompanion<UploadRow> {
+  final Value<int> seq;
+  final Value<Uint8List> file;
+  const UploadsCompanion({
+    this.seq = const Value.absent(),
+    this.file = const Value.absent(),
+  });
+  UploadsCompanion.insert({
+    this.seq = const Value.absent(),
+    required Uint8List file,
+  }) : file = Value(file);
+  static Insertable<UploadRow> custom({
+    Expression<int>? seq,
+    Expression<Uint8List>? file,
+  }) {
+    return RawValuesInsertable({
+      if (seq != null) 'seq': seq,
+      if (file != null) 'file': file,
+    });
+  }
+
+  UploadsCompanion copyWith({Value<int>? seq, Value<Uint8List>? file}) {
+    return UploadsCompanion(seq: seq ?? this.seq, file: file ?? this.file);
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (seq.present) {
+      map['seq'] = Variable<int>(seq.value);
+    }
+    if (file.present) {
+      map['file'] = Variable<Uint8List>(file.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UploadsCompanion(')
+          ..write('seq: $seq, ')
+          ..write('file: $file')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $MetaTable extends Meta with TableInfo<$MetaTable, MetaRow> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -3101,6 +3502,7 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     'tags_by_name',
     'CREATE UNIQUE INDEX tags_by_name ON tags (name_key) WHERE deleted_hlc IS NULL',
   );
+  late final ReplacedNames replacedNames = ReplacedNames(this);
   late final EntryTags entryTags = EntryTags(this);
   late final Index entryTagsByTag = Index(
     'entry_tags_by_tag',
@@ -3145,6 +3547,7 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     'outbox_by_record',
     'CREATE INDEX outbox_by_record ON outbox (record_type, record_id)',
   );
+  late final Uploads uploads = Uploads(this);
   late final $MetaTable meta = $MetaTable(this);
   Selectable<EntryListItem> entryList(
     String? kind,
@@ -3164,7 +3567,7 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     final expandedtagIds = $expandVar($arrayStartIndex, tagIds.length);
     $arrayStartIndex += tagIds.length;
     return customSelect(
-      'WITH matching AS MATERIALIZED (SELECT entry.local_id, entry.entry_date, entry.entry_time, entry.created_at, entry.id FROM entries AS entry WHERE entry.deleted_hlc IS NULL AND (?1 IS NULL OR entry.kind = ?1) AND (?2 IS NULL OR entry.folder_id = ?2) AND (?3 IS NULL OR entry.entry_date >= ?3) AND (?4 IS NULL OR entry.entry_date <= ?4) AND (?5 = 0 OR entry.mood IN ($expandedmoods)) AND (?6 = 0 OR entry.id IN (SELECT link.entry_id FROM entry_tags AS link WHERE link.tag_id IN ($expandedtagIds) GROUP BY link.entry_id HAVING count(*) = ?6)) AND (?7 IS NULL OR entry.local_id IN (SELECT "rowid" FROM entries_fts WHERE entries_fts MATCH ?7))), months AS MATERIALIZED (SELECT substr(entry_date, 1, 7) AS month, count(*) AS size FROM matching GROUP BY month), shown AS MATERIALIZED (SELECT local_id FROM matching ORDER BY entry_date DESC, entry_time DESC, created_at DESC, id DESC LIMIT ?8), marks AS MATERIALIZED (SELECT "rowid" AS local_id, snippet(entries_fts, 0, char(2), char(3), \'…\', 24) AS title, substr(snippet(entries_fts, 1, char(2), char(3), \'…\', 24), 1, 300) AS excerpt FROM entries_fts WHERE entries_fts MATCH coalesce(?7, \'""\') AND +"rowid" IN (SELECT local_id FROM shown)) SELECT entry.id, entry.kind, entry.entry_date, entry.entry_time, coalesce(marks.title, entry.title) AS title, coalesce(marks.excerpt, substr(entry.body_text, 1, 200)) AS excerpt, entry.mood, folder.name AS folder_name, folder.color AS folder_color, (SELECT json_group_array(name) FROM (SELECT tag.name AS name FROM entry_tags AS link JOIN tags AS tag ON tag.id = link.tag_id AND tag.deleted_hlc IS NULL WHERE link.entry_id = entry.id ORDER BY tag.name_key)) AS tag_names, entry.source, months.size AS month_size, (SELECT count(*) FROM matching) AS total FROM shown JOIN entries AS entry ON entry.local_id = shown.local_id JOIN months ON months.month = substr(entry.entry_date, 1, 7) LEFT JOIN marks ON marks.local_id = entry.local_id LEFT JOIN folders AS folder ON folder.id = entry.folder_id AND folder.deleted_hlc IS NULL ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC, entry.id DESC',
+      'WITH matching AS MATERIALIZED (SELECT entry.local_id, entry.entry_date, entry.entry_time, entry.created_at, entry.id FROM entries AS entry WHERE entry.deleted_hlc IS NULL AND (?1 IS NULL OR entry.kind = ?1) AND (?2 IS NULL OR entry.folder_id = ?2 OR entry.folder_id IN (SELECT id FROM replaced_names WHERE target = ?2)) AND (?3 IS NULL OR entry.entry_date >= ?3) AND (?4 IS NULL OR entry.entry_date <= ?4) AND (?5 = 0 OR entry.mood IN ($expandedmoods)) AND (?6 = 0 OR entry.id IN (SELECT link.entry_id FROM entry_tags AS link LEFT JOIN replaced_names AS replaced ON replaced.id = link.tag_id WHERE coalesce(replaced.target, link.tag_id) IN ($expandedtagIds) GROUP BY link.entry_id HAVING count(DISTINCT coalesce(replaced.target, link.tag_id)) = ?6)) AND (?7 IS NULL OR entry.local_id IN (SELECT "rowid" FROM entries_fts WHERE entries_fts MATCH ?7))), months AS MATERIALIZED (SELECT substr(entry_date, 1, 7) AS month, count(*) AS size FROM matching GROUP BY month), shown AS MATERIALIZED (SELECT local_id FROM matching ORDER BY entry_date DESC, entry_time DESC, created_at DESC, id DESC LIMIT ?8), marks AS MATERIALIZED (SELECT "rowid" AS local_id, snippet(entries_fts, 0, char(2), char(3), \'…\', 24) AS title, substr(snippet(entries_fts, 1, char(2), char(3), \'…\', 24), 1, 300) AS excerpt FROM entries_fts WHERE entries_fts MATCH coalesce(?7, \'""\') AND +"rowid" IN (SELECT local_id FROM shown)), replaced AS MATERIALIZED (SELECT id, target FROM replaced_names) SELECT entry.id, entry.kind, entry.entry_date, entry.entry_time, coalesce(marks.title, entry.title) AS title, coalesce(marks.excerpt, substr(entry.body_text, 1, 200)) AS excerpt, entry.mood, folder.name AS folder_name, folder.color AS folder_color, (SELECT json_group_array(name) FROM (SELECT DISTINCT tag.name AS name FROM entry_tags AS link LEFT JOIN replaced ON replaced.id = link.tag_id JOIN tags AS tag ON tag.id = coalesce(replaced.target, link.tag_id) AND tag.deleted_hlc IS NULL WHERE link.entry_id = entry.id ORDER BY tag.name_key)) AS tag_names, entry.source, months.size AS month_size, (SELECT count(*) FROM matching) AS total FROM shown JOIN entries AS entry ON entry.local_id = shown.local_id JOIN months ON months.month = substr(entry.entry_date, 1, 7) LEFT JOIN marks ON marks.local_id = entry.local_id LEFT JOIN replaced ON replaced.id = entry.folder_id LEFT JOIN folders AS folder ON folder.id = coalesce(replaced.target, entry.folder_id) AND folder.deleted_hlc IS NULL ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC, entry.id DESC',
       variables: [
         Variable<String>(kind),
         Variable<String>(folderId),
@@ -3216,9 +3619,9 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
 
   Selectable<FolderWithCount> folderList() {
     return customSelect(
-      'SELECT"folder"."id" AS "nested_0.id", "folder"."name" AS "nested_0.name", "folder"."color" AS "nested_0.color", "folder"."sort_order" AS "nested_0.sort_order", "folder"."created_at" AS "nested_0.created_at", "folder"."updated_hlc" AS "nested_0.updated_hlc", "folder"."deleted_hlc" AS "nested_0.deleted_hlc", (SELECT count(*) FROM entries AS entry WHERE entry.folder_id = folder.id AND entry.deleted_hlc IS NULL) AS entry_count FROM folders AS folder WHERE folder.deleted_hlc IS NULL ORDER BY folder.sort_order, folder.name, folder.id',
+      'SELECT"folder"."id" AS "nested_0.id", "folder"."name" AS "nested_0.name", "folder"."color" AS "nested_0.color", "folder"."sort_order" AS "nested_0.sort_order", "folder"."created_at" AS "nested_0.created_at", "folder"."updated_hlc" AS "nested_0.updated_hlc", "folder"."deleted_hlc" AS "nested_0.deleted_hlc", "folder"."merged_into" AS "nested_0.merged_into", (SELECT count(*) FROM entries AS entry WHERE entry.deleted_hlc IS NULL AND entry.folder_id IN (SELECT folder.id UNION ALL SELECT id FROM replaced_names WHERE target = folder.id)) AS entry_count FROM folders AS folder WHERE folder.deleted_hlc IS NULL ORDER BY folder.sort_order, folder.name, folder.id',
       variables: [],
-      readsFrom: {this.entries, this.folders},
+      readsFrom: {this.entries, this.folders, this.tags},
     ).asyncMap(
       (QueryRow row) async => FolderWithCount(
         folder: await this.folders.mapFromRow(row, tablePrefix: 'nested_0'),
@@ -3229,9 +3632,9 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
 
   Selectable<TagWithCount> tagList() {
     return customSelect(
-      'SELECT"tag"."id" AS "nested_0.id", "tag"."name" AS "nested_0.name", "tag"."name_key" AS "nested_0.name_key", "tag"."created_at" AS "nested_0.created_at", "tag"."updated_hlc" AS "nested_0.updated_hlc", "tag"."deleted_hlc" AS "nested_0.deleted_hlc", "tag"."merged_into" AS "nested_0.merged_into", (SELECT count(*) FROM entry_tags AS link WHERE link.tag_id = tag.id) AS entry_count FROM tags AS tag WHERE tag.deleted_hlc IS NULL ORDER BY tag.name_key',
+      'SELECT"tag"."id" AS "nested_0.id", "tag"."name" AS "nested_0.name", "tag"."name_key" AS "nested_0.name_key", "tag"."created_at" AS "nested_0.created_at", "tag"."updated_hlc" AS "nested_0.updated_hlc", "tag"."deleted_hlc" AS "nested_0.deleted_hlc", "tag"."merged_into" AS "nested_0.merged_into", (SELECT count(DISTINCT link.entry_id) FROM entry_tags AS link WHERE link.tag_id IN (SELECT tag.id UNION ALL SELECT id FROM replaced_names WHERE target = tag.id)) AS entry_count FROM tags AS tag WHERE tag.deleted_hlc IS NULL ORDER BY tag.name_key',
       variables: [],
-      readsFrom: {this.entryTags, this.tags},
+      readsFrom: {this.entryTags, this.tags, this.folders},
     ).asyncMap(
       (QueryRow row) async => TagWithCount(
         tag: await this.tags.mapFromRow(row, tablePrefix: 'nested_0'),
@@ -3249,6 +3652,7 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     folders,
     tags,
     tagsByName,
+    replacedNames,
     entryTags,
     entryTagsByTag,
     entriesByFolder,
@@ -3263,6 +3667,7 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     syncCursor,
     outbox,
     outboxByRecord,
+    uploads,
     meta,
   ];
   @override
@@ -3333,6 +3738,7 @@ typedef $EntriesCreateCompanionBuilder = EntriesCompanion Function({
   required EntrySource source,
   Value<String?> sourceRef,
   required String extras,
+  Value<String?> baseHlc,
 });
 typedef $EntriesUpdateCompanionBuilder = EntriesCompanion Function({
   Value<int> localId,
@@ -3352,6 +3758,7 @@ typedef $EntriesUpdateCompanionBuilder = EntriesCompanion Function({
   Value<EntrySource> source,
   Value<String?> sourceRef,
   Value<String> extras,
+  Value<String?> baseHlc,
 });
 
 class $EntriesFilterComposer extends Composer<_$JournalDatabase, Entries> {
@@ -3453,6 +3860,11 @@ class $EntriesFilterComposer extends Composer<_$JournalDatabase, Entries> {
     column: $table.extras,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get baseHlc => $composableBuilder(
+    column: $table.baseHlc,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $EntriesOrderingComposer extends Composer<_$JournalDatabase, Entries> {
@@ -3547,6 +3959,11 @@ class $EntriesOrderingComposer extends Composer<_$JournalDatabase, Entries> {
     column: $table.extras,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get baseHlc => $composableBuilder(
+    column: $table.baseHlc,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $EntriesAnnotationComposer extends Composer<_$JournalDatabase, Entries> {
@@ -3611,6 +4028,9 @@ class $EntriesAnnotationComposer extends Composer<_$JournalDatabase, Entries> {
 
   GeneratedColumn<String> get extras =>
       $composableBuilder(column: $table.extras, builder: (column) => column);
+
+  GeneratedColumn<String> get baseHlc =>
+      $composableBuilder(column: $table.baseHlc, builder: (column) => column);
 }
 
 class $EntriesTableManager
@@ -3658,6 +4078,7 @@ class $EntriesTableManager
                 Value<EntrySource> source = const Value.absent(),
                 Value<String?> sourceRef = const Value.absent(),
                 Value<String> extras = const Value.absent(),
+                Value<String?> baseHlc = const Value.absent(),
               }) => EntriesCompanion(
                 localId: localId,
                 id: id,
@@ -3676,6 +4097,7 @@ class $EntriesTableManager
                 source: source,
                 sourceRef: sourceRef,
                 extras: extras,
+                baseHlc: baseHlc,
               ),
           createCompanionCallback:
               ({
@@ -3696,6 +4118,7 @@ class $EntriesTableManager
                 required EntrySource source,
                 Value<String?> sourceRef = const Value.absent(),
                 required String extras,
+                Value<String?> baseHlc = const Value.absent(),
               }) => EntriesCompanion.insert(
                 localId: localId,
                 id: id,
@@ -3714,6 +4137,7 @@ class $EntriesTableManager
                 source: source,
                 sourceRef: sourceRef,
                 extras: extras,
+                baseHlc: baseHlc,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -3754,6 +4178,7 @@ typedef $FoldersCreateCompanionBuilder = FoldersCompanion Function({
   required DateTime createdAt,
   required String updatedHlc,
   Value<String?> deletedHlc,
+  Value<String?> mergedInto,
   Value<int> rowid,
 });
 typedef $FoldersUpdateCompanionBuilder = FoldersCompanion Function({
@@ -3764,6 +4189,7 @@ typedef $FoldersUpdateCompanionBuilder = FoldersCompanion Function({
   Value<DateTime> createdAt,
   Value<String> updatedHlc,
   Value<String?> deletedHlc,
+  Value<String?> mergedInto,
   Value<int> rowid,
 });
 
@@ -3811,6 +4237,11 @@ class $FoldersFilterComposer extends Composer<_$JournalDatabase, Folders> {
     column: $table.deletedHlc,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get mergedInto => $composableBuilder(
+    column: $table.mergedInto,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $FoldersOrderingComposer extends Composer<_$JournalDatabase, Folders> {
@@ -3855,6 +4286,11 @@ class $FoldersOrderingComposer extends Composer<_$JournalDatabase, Folders> {
     column: $table.deletedHlc,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get mergedInto => $composableBuilder(
+    column: $table.mergedInto,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $FoldersAnnotationComposer extends Composer<_$JournalDatabase, Folders> {
@@ -3887,6 +4323,11 @@ class $FoldersAnnotationComposer extends Composer<_$JournalDatabase, Folders> {
 
   GeneratedColumn<String> get deletedHlc => $composableBuilder(
     column: $table.deletedHlc,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mergedInto => $composableBuilder(
+    column: $table.mergedInto,
     builder: (column) => column,
   );
 }
@@ -3926,6 +4367,7 @@ class $FoldersTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<String> updatedHlc = const Value.absent(),
                 Value<String?> deletedHlc = const Value.absent(),
+                Value<String?> mergedInto = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => FoldersCompanion(
                 id: id,
@@ -3935,6 +4377,7 @@ class $FoldersTableManager
                 createdAt: createdAt,
                 updatedHlc: updatedHlc,
                 deletedHlc: deletedHlc,
+                mergedInto: mergedInto,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3946,6 +4389,7 @@ class $FoldersTableManager
                 required DateTime createdAt,
                 required String updatedHlc,
                 Value<String?> deletedHlc = const Value.absent(),
+                Value<String?> mergedInto = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => FoldersCompanion.insert(
                 id: id,
@@ -3955,6 +4399,7 @@ class $FoldersTableManager
                 createdAt: createdAt,
                 updatedHlc: updatedHlc,
                 deletedHlc: deletedHlc,
+                mergedInto: mergedInto,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4850,6 +5295,133 @@ typedef $OutboxProcessedTableManager =
       OutboxRow,
       PrefetchHooks Function()
     >;
+typedef $UploadsCreateCompanionBuilder = UploadsCompanion Function({
+  Value<int> seq,
+  required Uint8List file,
+});
+typedef $UploadsUpdateCompanionBuilder = UploadsCompanion Function({
+  Value<int> seq,
+  Value<Uint8List> file,
+});
+
+class $UploadsFilterComposer extends Composer<_$JournalDatabase, Uploads> {
+  $UploadsFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get seq => $composableBuilder(
+    column: $table.seq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get file => $composableBuilder(
+    column: $table.file,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $UploadsOrderingComposer extends Composer<_$JournalDatabase, Uploads> {
+  $UploadsOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get seq => $composableBuilder(
+    column: $table.seq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get file => $composableBuilder(
+    column: $table.file,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $UploadsAnnotationComposer extends Composer<_$JournalDatabase, Uploads> {
+  $UploadsAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get seq =>
+      $composableBuilder(column: $table.seq, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get file =>
+      $composableBuilder(column: $table.file, builder: (column) => column);
+}
+
+class $UploadsTableManager
+    extends
+        RootTableManager<
+          _$JournalDatabase,
+          Uploads,
+          UploadRow,
+          $UploadsFilterComposer,
+          $UploadsOrderingComposer,
+          $UploadsAnnotationComposer,
+          $UploadsCreateCompanionBuilder,
+          $UploadsUpdateCompanionBuilder,
+          (UploadRow, BaseReferences<_$JournalDatabase, Uploads, UploadRow>),
+          UploadRow,
+          PrefetchHooks Function()
+        > {
+  $UploadsTableManager(_$JournalDatabase db, Uploads table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $UploadsFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $UploadsOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $UploadsAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> seq = const Value.absent(),
+            Value<Uint8List> file = const Value.absent(),
+          }) => UploadsCompanion(seq: seq, file: file),
+          createCompanionCallback: ({
+            Value<int> seq = const Value.absent(),
+            required Uint8List file,
+          }) => UploadsCompanion.insert(seq: seq, file: file),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<Uploads, UploadRow>(table),
+                  BaseReferences<_$JournalDatabase, Uploads, UploadRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $UploadsProcessedTableManager =
+    ProcessedTableManager<
+      _$JournalDatabase,
+      Uploads,
+      UploadRow,
+      $UploadsFilterComposer,
+      $UploadsOrderingComposer,
+      $UploadsAnnotationComposer,
+      $UploadsCreateCompanionBuilder,
+      $UploadsUpdateCompanionBuilder,
+      (UploadRow, BaseReferences<_$JournalDatabase, Uploads, UploadRow>),
+      UploadRow,
+      PrefetchHooks Function()
+    >;
 typedef $$MetaTableCreateCompanionBuilder = MetaCompanion Function({
   required String key,
   required String value,
@@ -4998,6 +5570,7 @@ class $JournalDatabaseManager {
   $SyncCursorTableManager get syncCursor =>
       $SyncCursorTableManager(_db, _db.syncCursor);
   $OutboxTableManager get outbox => $OutboxTableManager(_db, _db.outbox);
+  $UploadsTableManager get uploads => $UploadsTableManager(_db, _db.uploads);
   $$MetaTableTableManager get meta => $$MetaTableTableManager(_db, _db.meta);
 }
 

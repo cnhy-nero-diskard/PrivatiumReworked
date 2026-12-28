@@ -27,13 +27,26 @@ DatabaseSetup useKey(Uint8List key) => (database) {
   }
 };
 
+/// Opens the file with [key], as [useKey] does, and encrypts all of it again with
+/// [newKey]. From then on, only that one opens it.
+DatabaseSetup changeKey(Uint8List key, Uint8List newKey) => (database) {
+  useKey(key)(database);
+  try {
+    // SQLCipher only looks at the old key when something is read.
+    database.select('SELECT count(*) FROM sqlite_master');
+    _setKey(database, newKey, pragma: 'rekey');
+  } finally {
+    newKey.fillRange(0, newKey.length, 0);
+  }
+};
+
 /// SQLCipher only takes a raw key as text, inside a statement. A Dart string
 /// can't be wiped and could stay in memory long after the journal is locked, so
 /// this writes the statement in memory that can.
-void _setKey(Database database, Uint8List key) {
+void _setKey(Database database, Uint8List key, {String pragma = 'key'}) {
   // The x'...' form is a raw key: SQLCipher uses it as it is, without its own
   // slow step for turning a password into one.
-  const start = 'PRAGMA key = "x\'';
+  final start = 'PRAGMA $pragma = "x\'';
   const end = '\'"\x00';
   const digits = '0123456789abcdef';
 

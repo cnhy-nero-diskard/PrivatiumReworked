@@ -337,7 +337,7 @@ void main() {
     test('leaves an entry alone that was changed since', () async {
       await add(_from([_entry('a')]));
       final id = (await row()).id;
-      final content = (await journal.readEntry(id))!;
+      final content = (await journal.readEntry(id))!.content;
       await journal.saveEntry(id, content.copyWith(title: 'A long walk'));
       expect(await add(_from([_entry('a')])), 0);
       expect((await row()).title, 'A long walk');

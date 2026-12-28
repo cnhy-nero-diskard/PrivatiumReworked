@@ -38,12 +38,20 @@ class JournalDatabase extends _$JournalDatabase {
   /// Throws [JournalUnreadable] if the key is wrong or the file is damaged,
   /// [JournalUnavailable] if the file can't be used right now, and
   /// [JournalTooNew] if a newer version of the app has changed its tables.
-  static Future<JournalDatabase> open(
+  static Future<JournalDatabase> open(File file, {required Uint8List key}) =>
+      _open(file, useKey(key));
+
+  /// Like [open], and encrypts all of [file] again with [newKey]. If that is cut
+  /// off, it still has the old key.
+  static Future<JournalDatabase> openWithNewKey(
     File file, {
     required Uint8List key,
-  }) async {
+    required Uint8List newKey,
+  }) => _open(file, changeKey(key, newKey));
+
+  static Future<JournalDatabase> _open(File file, DatabaseSetup setup) async {
     final database = JournalDatabase(
-      NativeDatabase.createInBackground(file, setup: useKey(key)),
+      NativeDatabase.createInBackground(file, setup: setup),
     );
     try {
       // The file is only opened, and the key only tried, by the first query.
@@ -61,7 +69,7 @@ class JournalDatabase extends _$JournalDatabase {
   static const deviceIdRow = 'device_id';
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -93,6 +101,12 @@ class JournalDatabase extends _$JournalDatabase {
         "INSERT INTO entries_fts (entries_fts) VALUES ('rebuild')",
       );
     },
+    from3To4: (migrator, schema) async {
+      await migrator.addColumn(schema.entries, schema.entries.baseHlc);
+      await migrator.addColumn(schema.folders, schema.folders.mergedInto);
+      await migrator.create(schema.replacedNames);
+      await migrator.createTable(schema.uploads);
+    },
   );
 
   /// Does all of [work] or nothing, the version number included. Drift writes
@@ -112,14 +126,30 @@ class JournalDatabase extends _$JournalDatabase {
   Future<T> change<T>(Future<T> Function() work) =>
       _awaited(explained(transaction(work)));
 
-  final _changes = <Future<void>>{};
+  /// Lets [work] read several things as they are at one moment.
+  Future<T> read<T>(Future<T> Function() work) =>
+      _awaited(explained(transaction(work)));
 
-  /// Lets [close] wait for [change].
-  Future<T> _awaited<T>(Future<T> change) {
-    final done = change.then<void>((_) {}, onError: (_) {});
-    _changes.add(done);
-    done.whenComplete(() => _changes.remove(done));
-    return change;
+  final _going = <Future<void>>{};
+
+  /// Lets [close] wait for [work].
+  Future<T> _awaited<T>(Future<T> work) {
+    final done = work.then<void>((_) {}, onError: (_) {});
+    _going.add(done);
+    done.whenComplete(() => _going.remove(done));
+    return work;
+  }
+
+  /// Looks for damage in the whole file. Throws a [JournalUnreadable] if there is
+  /// any.
+  Future<void> check() async {
+    for (final pragma in ['cipher_integrity_check', 'integrity_check']) {
+      final found = await explained(customSelect('PRAGMA $pragma').get());
+      // SQLCipher says nothing if all is well, and SQLite says "ok".
+      if (found.any((row) => row.data.values.single != 'ok')) {
+        throw const JournalUnreadable.value();
+      }
+    }
   }
 
   final _closed = Completer<void>();
@@ -132,8 +162,8 @@ class JournalDatabase extends _$JournalDatabase {
   @override
   Future<void> close() async {
     try {
-      while (_changes.isNotEmpty) {
-        await Future.wait(_changes);
+      while (_going.isNotEmpty) {
+        await Future.wait(_going);
       }
       await super.close();
     } finally {
