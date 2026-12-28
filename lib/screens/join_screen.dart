@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../sync/sync.dart';
+import '../vault/keyring.dart';
 import '../vault/recovery_code.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/password_or_code.dart';
+import '../widgets/private_text_field.dart';
 
 /// Opens the journal that is in someone's Google Drive already. If there is one
 /// on this device too, the two become one.
@@ -30,13 +32,28 @@ class _JoinScreenState extends State<JoinScreen>
   /// Not asked again while the page moves out of sight.
   late final _hasOwn = widget.vault.status != VaultStatus.empty;
 
-  @override
-  Future<void> openWithPassword(String password) =>
-      widget.sync.joinWithPassword(widget.found, password);
+  /// Of the journal on this device, if there is one.
+  final _ownPassword = TextEditingController();
 
   @override
-  Future<void> openWithRecoveryCode(RecoveryCode code) =>
-      widget.sync.joinWithRecoveryCode(widget.found, code);
+  void dispose() {
+    _ownPassword.dispose();
+    super.dispose();
+  }
+
+  @override
+  Future<void> openWithPassword(String password) => widget.sync
+      .joinWithPassword(widget.found, password, ownPassword: _ownPassword.text);
+
+  @override
+  Future<void> openWithRecoveryCode(RecoveryCode code) => widget.sync
+      .joinWithRecoveryCode(widget.found, code, ownPassword: _ownPassword.text);
+
+  @override
+  String? say(Object error, StackTrace stack) =>
+      error is WrongPassword && _hasOwn
+      ? "That isn't the password of the other journal."
+      : super.say(error, stack);
 
   @override
   Widget build(BuildContext context) => NarrowPage(
@@ -53,17 +70,27 @@ class _JoinScreenState extends State<JoinScreen>
         : 'Open it with its password, the one from your other device.',
     children: [
       if (forgotPassword)
-        const Text('Type the 24 words of its recovery code, in order.')
-      else if (_hasOwn)
-        const Text('Type the password of the one in Google Drive.'),
-      secretField(),
+        Text(
+          'Type the 24 words of ${_hasOwn ? "the other journal's" : 'its'} '
+          'recovery code, in order.',
+        ),
+      secretField(
+        label: _hasOwn ? 'Password of the other journal' : 'Password',
+        last: !_hasOwn,
+      ),
+      if (_hasOwn)
+        PasswordField(
+          controller: _ownPassword,
+          label: 'Password of this journal',
+          onDone: open,
+        ),
       if (problem case final problem?) ProblemText(problem),
       ActionButton(
         label: _hasOwn ? 'Put them together' : 'Open',
         busy: busy,
         onPressed: open,
       ),
-      switchButton,
+      switchButton(whose: _hasOwn ? 'the other' : 'your'),
     ],
   );
 }

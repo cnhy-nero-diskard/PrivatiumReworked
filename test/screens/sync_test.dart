@@ -218,12 +218,48 @@ void main() {
         find.text('There is another journal in your Google Drive'),
       );
       await tester.pumpAndSettle();
-      await tester.type('Password', testPassword);
-      await tester.tap(find.widgetWithText(FilledButton, 'Put them together'));
+      final button = find.widgetWithText(FilledButton, 'Put them together');
+      const other = 'Password of the other journal';
+      const own = 'Password of this journal';
+      await tester.type(other, 'a guess');
+      await tester.type(own, testPassword);
+      await tester.tap(button);
+      await tester.see(
+        find.text("That isn't the password of the other journal."),
+      );
+      await tester.type(other, testPassword);
+      await tester.type(own, 'a guess');
+      await tester.tap(button);
+      await tester.see(
+        find.text("That isn't the password of the journal on this device."),
+      );
+      await tester.type(own, testPassword);
+      await tester.tap(button);
       await tester.see(find.text('From the phone'));
       expect(find.text('From here'), findsOneWidget);
       await tester.synced(test);
       expect(test.account.folder.ops, hasLength(2));
+    });
+
+    testWidgets('or by the recovery code of the other one', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      final other = await tester.otherDevice(test);
+      await tester.pumpApp(test);
+      await tester.write(test, 'From here');
+      await tester.openSync();
+      await tester.tap(_connect);
+      await tester.see(
+        find.text('There is another journal in your Google Drive'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forgot the other password?'));
+      await tester.pump();
+      expect(find.text('Use the other password'), findsOneWidget);
+      await tester.type('Recovery code', other.recoveryCode.words.join(' '));
+      await tester.type('Password of this journal', testPassword);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.see(find.text('From the phone'));
+      expect(find.text('From here'), findsOneWidget);
     });
 
     testWidgets('says why that did not work', (tester) async {
@@ -234,7 +270,11 @@ void main() {
       final found = await tester.finish(test.sync.connect);
       final obstacle = test.file('joining')..createSync();
       await tester.failure(
-        () => test.sync.joinWithPassword(found!, testPassword),
+        () => test.sync.joinWithPassword(
+          found!,
+          testPassword,
+          ownPassword: testPassword,
+        ),
       );
       obstacle.deleteSync();
       await tester.see(find.text("Couldn't put your journals together"));

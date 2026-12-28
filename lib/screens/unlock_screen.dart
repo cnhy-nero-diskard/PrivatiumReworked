@@ -80,7 +80,7 @@ class _UnlockScreenState extends State<UnlockScreen>
           icon: const Icon(Icons.fingerprint),
           label: Text('Use $biometricsName'),
         ),
-      switchButton,
+      switchButton(),
     ],
   );
 }

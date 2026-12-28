@@ -34,25 +34,33 @@ mixin PasswordOrCode<T extends StatefulWidget> on ActionState<T> {
     super.dispose();
   }
 
-  Widget secretField({bool autofocus = true}) => forgotPassword
+  /// If it isn't the [last] field of the page, Enter goes on to the next one.
+  Widget secretField({
+    String label = 'Password',
+    bool autofocus = true,
+    bool last = true,
+  }) => forgotPassword
       ? PrivateTextField(
           key: const ValueKey('recovery code'),
           controller: _recoveryCode,
           label: 'Recovery code',
           lines: 5,
           autofocus: true,
-          onDone: open,
+          onDone: last ? open : null,
         )
       : PasswordField(
           key: const ValueKey('password'),
           controller: _password,
-          label: 'Password',
+          label: label,
           autofocus: autofocus,
-          onDone: open,
+          onDone: last ? open : null,
         );
 
-  Widget get switchButton => TextButton(
+  /// [whose] is for a page that asks for more than one password.
+  Widget switchButton({String whose = 'your'}) => TextButton(
     onPressed: busy ? null : _switch,
-    child: Text(forgotPassword ? 'Use your password' : 'Forgot your password?'),
+    child: Text(
+      forgotPassword ? 'Use $whose password' : 'Forgot $whose password?',
+    ),
   );
 }

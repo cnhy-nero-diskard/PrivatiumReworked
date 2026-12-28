@@ -308,7 +308,7 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
-  /// Null if it is damaged. Then the one from here takes its place.
+  /// Null if it is damaged. If there is a journal here, the sync sees to that.
   static Keyring? _keyringIn(List<int> file) {
     try {
       return Keyring.decode(utf8.decode(file, allowMalformed: true));
@@ -323,11 +323,31 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Opens the journal that [connect] has found, and starts to sync. If there is
   /// one on this device, that becomes part of it. See [Vault.joinWithPassword].
-  Future<void> joinWithPassword(FoundJournal found, String password) =>
-      _join(found, () => _vault.joinWithPassword(found._keyring, password));
+  Future<void> joinWithPassword(
+    FoundJournal found,
+    String password, {
+    String? ownPassword,
+  }) => _join(
+    found,
+    () => _vault.joinWithPassword(
+      found._keyring,
+      password,
+      ownPassword: ownPassword,
+    ),
+  );
 
-  Future<void> joinWithRecoveryCode(FoundJournal found, RecoveryCode code) =>
-      _join(found, () => _vault.joinWithRecoveryCode(found._keyring, code));
+  Future<void> joinWithRecoveryCode(
+    FoundJournal found,
+    RecoveryCode code, {
+    String? ownPassword,
+  }) => _join(
+    found,
+    () => _vault.joinWithRecoveryCode(
+      found._keyring,
+      code,
+      ownPassword: ownPassword,
+    ),
+  );
 
   Future<void> _join(FoundJournal found, Future<void> Function() join) async {
     final before = _session;

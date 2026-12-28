@@ -241,13 +241,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   @override
   Future<void> mergeKeyring(Uint8List shared) => _inTurn(() async {
     final dataKey = _dataKey ?? (throw StateError('The journal is locked.'));
-    final Keyring there;
-    try {
-      there = Keyring.decode(utf8.decode(shared, allowMalformed: true));
-    } on KeyringUnreadable catch (error) {
-      if (error.isNewer) rethrow;
-      return; // The one from here takes its place.
-    }
+    final there = Keyring.decode(utf8.decode(shared, allowMalformed: true));
     if (!isFor(there)) throw const OtherJournal();
     // Also if someone has tampered with it.
     if (!there.isGenuine(_crypto, dataKey)) return;
@@ -260,29 +254,41 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   ///
   /// If there is a journal on this device already, that becomes part of the other
   /// one. From then on it opens like that one, and no longer with its own
-  /// password or recovery code.
+  /// password or recovery code. This takes [ownPassword], or anyone who finds
+  /// the journal open could give themselves a way in, and shut out the others.
   ///
-  /// Throws [WrongPassword] if it isn't the other journal's password.
-  Future<void> joinWithPassword(Keyring keyring, String password) async =>
-      _join(
-        keyring,
-        await keyring.openWithPassword(_crypto, password),
-        UnlockedWith.password,
-      );
+  /// Throws [WrongPassword] if it isn't the other journal's password, and
+  /// [WrongOwnPassword] if the other one isn't right.
+  Future<void> joinWithPassword(
+    Keyring keyring,
+    String password, {
+    String? ownPassword,
+  }) => _join(
+    keyring,
+    () => keyring.openWithPassword(_crypto, password),
+    UnlockedWith.password,
+    ownPassword: ownPassword,
+  );
 
   /// Like [joinWithPassword], but throws [WrongRecoveryCode].
-  Future<void> joinWithRecoveryCode(Keyring keyring, RecoveryCode code) async =>
-      _join(
-        keyring,
-        keyring.openWithRecoveryCode(_crypto, code),
-        UnlockedWith.recoveryCode,
-      );
+  Future<void> joinWithRecoveryCode(
+    Keyring keyring,
+    RecoveryCode code, {
+    String? ownPassword,
+  }) => _join(
+    keyring,
+    () async => keyring.openWithRecoveryCode(_crypto, code),
+    UnlockedWith.recoveryCode,
+    ownPassword: ownPassword,
+  );
 
   Future<void> _join(
     Keyring keyring,
-    SecureKey dataKey,
-    UnlockedWith how,
-  ) async {
+    Future<SecureKey> Function() open,
+    UnlockedWith how, {
+    required String? ownPassword,
+  }) async {
+    final dataKey = await open();
     if (!keyring.isGenuine(_crypto, dataKey)) {
       dataKey.dispose();
       throw const KeyringUnreadable('its check is wrong');
@@ -290,8 +296,20 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     if (_status != VaultStatus.unlocked) {
       return _inTurn(() => _begin(keyring, dataKey, how));
     }
+    final SecureKey oldKey;
+    try {
+      oldKey = await _keyring!.openWithPassword(_crypto, ownPassword ?? '');
+    } catch (error) {
+      dataKey.dispose();
+      if (error is WrongPassword) throw const WrongOwnPassword();
+      rethrow;
+    }
+    if (_status != VaultStatus.unlocked) {
+      dataKey.dispose();
+      oldKey.dispose();
+      throw StateError('The journal is locked.');
+    }
     final database = _database!;
-    final oldKey = _dataKey!.copy();
     final openedWith = _unlockedWith!;
     _close(VaultStatus.joining);
     await _inTurn(() async {
@@ -303,7 +321,11 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       } catch (_) {
         // The journal is still as it was, so go on with that.
         dataKey.dispose();
-        await _joinedFiles.drop();
+        try {
+          await _joinedFiles.drop();
+        } on FileSystemException {
+          // Nothing reads what is left there, and the next time it is replaced.
+        }
         await _reopen(oldKey, openedWith);
         rethrow;
       }

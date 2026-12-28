@@ -149,12 +149,21 @@ void main() {
         // Such as one with a password that nobody knows.
         jsonEncode(json),
         jsonEncode({...json}..remove('check')),
-        'not even JSON',
-        '',
       ]) {
         await a.mergeKeyring(utf8.encode(wrong));
       }
-      await a.mergeKeyring(Uint8List.fromList([0xff, 0xfe]));
+      for (final damaged in [
+        utf8.encode('not even JSON'),
+        Uint8List(0),
+        Uint8List.fromList([0xff, 0xfe]),
+      ]) {
+        await expectLater(
+          a.mergeKeyring(damaged),
+          throwsA(
+            isA<KeyringUnreadable>().having((e) => e.isNewer, 'newer', false),
+          ),
+        );
+      }
       expect(filesIn(folder), before);
     });
 
@@ -281,7 +290,11 @@ void main() {
       final seen = <VaultStatus>[];
       b.addListener(() => seen.add(b.status));
 
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       expect(seen.first, VaultStatus.joining);
       expect(b.status, VaultStatus.unlocked);
       expect(b.unlockedWith, UnlockedWith.password);
@@ -329,7 +342,11 @@ void main() {
       await sync.rememberSnapshot('a snapshot', {'device': 1});
       await write(b, 'Sea', tag: 'Water');
 
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       final again = JournalSync(b.database);
       expect(await again.cursors(), isEmpty);
       expect(await again.uploads(), isEmpty);
@@ -348,7 +365,11 @@ void main() {
       final folder = await newFolder();
       final (b, _) = await withJournal(folder);
       await b.turnOnBiometrics(password: testPassword);
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       expect(b.biometricsOn, isFalse);
       expect(File('${folder.path}/biometric.key').existsSync(), isFalse);
       expect(await b.shouldOfferBiometrics(), isTrue);
@@ -365,7 +386,11 @@ void main() {
       await b.lock();
       final old = File('${folder.path}/keyring.enc').readAsBytesSync();
       await b.unlockWithPassword(testPassword);
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       await b.lock();
       File('${folder.path}/keyring.enc').writeAsBytesSync(old);
       final again = await start(folder);
@@ -384,10 +409,64 @@ void main() {
       await write(b, 'Lake');
       final database = b.database;
       await expectLater(
-        b.joinWithPassword(sharedBy(a), testPassword),
+        b.joinWithPassword(
+          sharedBy(a),
+          testPassword,
+          ownPassword: testPassword,
+        ),
         throwsA(isA<WrongPassword>()),
       );
       expect(b.database, same(database));
+      expect(await shownIn(b.database), ['Lake: About Lake']);
+    });
+
+    test('only with its own password too', () async {
+      final (a, code) = await withJournal(
+        await newFolder(),
+        password: otherPassword,
+      );
+      final (b, _) = await withJournal(await newFolder());
+      await write(b, 'Lake');
+      final before = b.sharedKeyring();
+      for (final guess in [null, '', otherPassword]) {
+        await expectLater(
+          b.joinWithPassword(sharedBy(a), otherPassword, ownPassword: guess),
+          throwsA(isA<WrongOwnPassword>()),
+        );
+        await expectLater(
+          b.joinWithRecoveryCode(sharedBy(a), code, ownPassword: guess),
+          throwsA(isA<WrongOwnPassword>()),
+        );
+      }
+      expect(b.status, VaultStatus.unlocked);
+      expect(b.sharedKeyring(), before);
+      expect(await shownIn(b.database), ['Lake: About Lake']);
+      await b.joinWithRecoveryCode(
+        sharedBy(a),
+        code,
+        ownPassword: testPassword,
+      );
+      expect(b.unlockedWith, UnlockedWith.recoveryCode);
+      expect(await shownIn(b.database), ['Lake: About Lake']);
+    });
+
+    test('but not if it locks while the passwords are looked at', () async {
+      final (a, _) = await withJournal(
+        await newFolder(),
+        password: otherPassword,
+      );
+      final (b, _) = await withJournal(await newFolder());
+      await write(b, 'Lake');
+      final joining = b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
+      final failed = expectLater(joining, throwsStateError);
+      await b.lock();
+      await failed;
+      expect(b.status, VaultStatus.locked);
+      await b.unlockWithPassword(testPassword);
       expect(await shownIn(b.database), ['Lake: About Lake']);
     });
 
@@ -407,7 +486,11 @@ void main() {
       // Something is in the way of the copy, as if the disk were full.
       final obstacle = File('${folder.path}/joining')..createSync();
       await expectLater(
-        b.joinWithPassword(sharedBy(a), otherPassword),
+        b.joinWithPassword(
+          sharedBy(a),
+          otherPassword,
+          ownPassword: testPassword,
+        ),
         throwsA(isA<FileSystemException>()),
       );
       expect(b.status, VaultStatus.unlocked);
@@ -418,8 +501,46 @@ void main() {
       await write(b, 'Sea');
 
       obstacle.deleteSync();
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       expect(await shownIn(b.database), hasLength(2));
+    });
+
+    test('also when what it had begun can not be taken away', () async {
+      final (a, _) = await withJournal(
+        await newFolder(),
+        password: otherPassword,
+      );
+      final folder = await newFolder();
+      final (b, _) = await withJournal(folder);
+      await b.database.writeMeta('test', 'still there');
+      final joining = Directory('${folder.path}/joining')..createSync();
+      File('${joining.path}/journal.db').createSync();
+      Future<void> allow(String rights) =>
+          Process.run('chmod', [rights, joining.path]);
+      await allow('500');
+      addTearDown(() => allow('700'));
+      await expectLater(
+        b.joinWithPassword(
+          sharedBy(a),
+          otherPassword,
+          ownPassword: testPassword,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(b.status, VaultStatus.unlocked);
+      expect(await b.database.readMeta('test'), 'still there');
+      await allow('700');
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
+      expect(await b.database.readMeta('test'), 'still there');
+      expect(joining.existsSync(), isFalse);
     });
 
     test('and is locked if the app locks in the meantime', () async {
@@ -429,7 +550,11 @@ void main() {
       );
       final (b, _) = await withJournal(await newFolder());
       await write(b, 'Lake');
-      final joining = b.joinWithPassword(sharedBy(a), otherPassword);
+      final joining = b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       while (b.status != VaultStatus.joining) {
         await Future<void>.delayed(Duration.zero);
       }
@@ -454,7 +579,11 @@ void main() {
       await b.lock();
       final old = filesIn(folder);
       await b.unlockWithPassword(testPassword);
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       await b.lock();
       final next = filesIn(folder);
 
@@ -526,7 +655,11 @@ void main() {
       final (b, _) = await withJournal(folder, biometrics: biometrics);
       await b.turnOnBiometrics(password: testPassword);
       final sealed = File('${folder.path}/biometric.key').readAsBytesSync();
-      await b.joinWithPassword(sharedBy(a), otherPassword);
+      await b.joinWithPassword(
+        sharedBy(a),
+        otherPassword,
+        ownPassword: testPassword,
+      );
       await b.lock();
       // The key in the secure store would be there still, too.
       await biometrics.seal(Uint8List(48));

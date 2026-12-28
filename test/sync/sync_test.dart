@@ -421,7 +421,11 @@ void main() {
       expect(found, isNotNull);
       expect(b.sync.isOn, isFalse);
       await expectLater(
-        b.sync.joinWithPassword(found!, 'the password of the Mac'),
+        b.sync.joinWithPassword(
+          found!,
+          'the password of the Mac',
+          ownPassword: 'the password of the Mac',
+        ),
         throwsA(isA<WrongPassword>()),
       );
       expect(b.sync.failure, isNull);
@@ -429,9 +433,36 @@ void main() {
       expect(shared.names, files);
     });
 
+    test('a damaged keyring does not make the folder its own', () async {
+      shared['keyring.enc'].bytes = utf8.encode('damaged');
+      final files = [...shared.names];
+      expect(await b.sync.connect(), isNull);
+      await b.idle();
+      expect(b.sync.failure, isA<KeyringUnreadable>());
+      expect(shared.names, files);
+      expect(utf8.decode(shared['keyring.enc'].bytes), 'damaged');
+
+      // The one whose journal it is puts it right.
+      await a.syncNow();
+      await b.sync.sync();
+      expect(b.sync.failure, isA<OtherJournal>());
+      final found = await b.sync.connect();
+      await b.sync.joinWithPassword(
+        found!,
+        testPassword,
+        ownPassword: 'the password of the Mac',
+      );
+      await b.synced();
+      expect(await b.shown(), hasLength(2));
+    });
+
     test('they become one', () async {
       final found = await b.sync.connect();
-      await b.sync.joinWithRecoveryCode(found!, a.recoveryCode);
+      await b.sync.joinWithRecoveryCode(
+        found!,
+        a.recoveryCode,
+        ownPassword: 'the password of the Mac',
+      );
       await b.synced();
       await a.syncNow();
       for (final app in [a, b]) {
@@ -448,7 +479,11 @@ void main() {
       // Something is in the way of the copy, as if the disk were full.
       final obstacle = File('${b.folder.path}/joining')..createSync();
       await expectLater(
-        b.sync.joinWithPassword(found!, testPassword),
+        b.sync.joinWithPassword(
+          found!,
+          testPassword,
+          ownPassword: 'the password of the Mac',
+        ),
         throwsA(isA<FileSystemException>()),
       );
       expect(b.vault.status, VaultStatus.unlocked);
@@ -456,7 +491,11 @@ void main() {
       expect(b.sync.isOn, isFalse);
       expect(await b.shown(), ['Title: From the Mac']);
       obstacle.deleteSync();
-      await b.sync.joinWithPassword(found, testPassword);
+      await b.sync.joinWithPassword(
+        found,
+        testPassword,
+        ownPassword: 'the password of the Mac',
+      );
       await b.synced();
       expect(b.sync.failure, isNull);
       expect(await b.shown(), hasLength(2));
@@ -472,7 +511,11 @@ void main() {
       expect(await shownIn(a.database), ['Title: From the phone']);
       final found = await a.sync.connect();
       expect(a.account.asked, 1);
-      await a.sync.joinWithPassword(found!, 'the password of the Mac');
+      await a.sync.joinWithPassword(
+        found!,
+        'the password of the Mac',
+        ownPassword: testPassword,
+      );
       await a.synced();
       await b.syncNow();
       expect(await b.shown(), hasLength(2));

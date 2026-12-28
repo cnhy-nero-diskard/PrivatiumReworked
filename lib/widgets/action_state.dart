@@ -27,10 +27,14 @@ mixin ActionState<T extends StatefulWidget> on State<T> {
     try {
       await action();
     } catch (error, stack) {
-      problem = explain(error, stack);
+      problem = say(error, stack);
     }
     if (mounted) setState(() => this.problem = problem);
   }
+
+  /// What to tell someone about [error], if it is null they already know. A page
+  /// can have better words for it than [explain].
+  String? say(Object error, StackTrace stack) => explain(error, stack);
 
   /// Does [action] like [attempt], and is [busy] until it is done. A second
   /// press in the meantime does nothing.
@@ -54,6 +58,8 @@ String? explain(Object error, [StackTrace? stack]) {
   switch (error) {
     case WrongPassword():
       return "That isn't the password.";
+    case WrongOwnPassword():
+      return "That isn't the password of the journal on this device.";
     case WrongRecoveryCode():
       return 'That code is for another journal, or a newer one has replaced it.';
     case RecoveryCodeException(:final message):

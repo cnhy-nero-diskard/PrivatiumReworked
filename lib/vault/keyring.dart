@@ -221,6 +221,12 @@ final class WrongRecoveryCode extends WrongSecret {
   const WrongRecoveryCode();
 }
 
+/// It isn't the password of the journal on this device, which someone wants to
+/// make part of another one.
+final class WrongOwnPassword extends WrongSecret {
+  const WrongOwnPassword();
+}
+
 /// keyring.enc is there but can't be used. [reason] is for the log, and never
 /// holds any of the file's contents beyond its format name.
 final class KeyringUnreadable implements Exception {
