@@ -13,6 +13,7 @@ import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
@@ -68,8 +69,12 @@ final class TestVault {
         ? installer
         : null,
     installedVersion: installed,
+    changelog: () async => changelog,
     now: () => DateTime.now().add(ahead),
   );
+
+  /// What it says about its versions.
+  Changelog changelog = Changelog.parse('');
 
   /// What is in here may go at any time.
   late final cache = _newCache();

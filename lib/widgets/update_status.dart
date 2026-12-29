@@ -159,6 +159,48 @@ String get updateByHand => canGetUpdates
           'Applications folder. The README says how. Your journal stays as it '
           'is.';
 
+/// Says what is new, once after an update.
+class NewsCard extends StatelessWidget {
+  const NewsCard({super.key, required this.updater});
+
+  final Updater updater;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updater,
+    builder: (context, _) {
+      final news = updater.news;
+      if (news.isEmpty) return const SizedBox.shrink();
+      return Card.outlined(
+        margin: const EdgeInsets.only(bottom: 16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Text(
+                'Privatium is now version ${updater.installed!.version}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              for (final (:version, :news) in news) ...[
+                // Only if someone has skipped one.
+                if (updater.news.length > 1)
+                  Text(
+                    'New in $version',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                Text(news),
+              ],
+              TextButton(onPressed: updater.closeNews, child: const Text('OK')),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// Offers an update, until it is installed or put off.
 class UpdateCard extends StatelessWidget {
   const UpdateCard({super.key, required this.updater, required this.onOpen});

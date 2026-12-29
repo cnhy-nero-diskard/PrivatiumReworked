@@ -632,6 +632,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           },
         ),
+        NewsCard(updater: _updater),
         UpdateCard(updater: _updater, onOpen: _openUpdate),
         if (_vault.unlockedWith == UnlockedWith.recoveryCode)
           _NoticeCard(

@@ -12,6 +12,7 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/updates/app_installer.dart';
+import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
@@ -26,6 +27,10 @@ import '../support/test_vault.dart';
 import '../support/updates.dart';
 
 const _mac = TargetPlatformVariant({TargetPlatform.macOS});
+const _phoneAndMac = TargetPlatformVariant({
+  TargetPlatform.android,
+  TargetPlatform.macOS,
+});
 
 // These are new ones each time, as a finder remembers what it has found.
 Finder get _card => find.widgetWithText(Card, 'Later');
@@ -37,14 +42,34 @@ Finder get _asks =>
 /// The button, and not the title of the page.
 Finder get _update => find.widgetWithText(FilledButton, 'Update');
 
+const _changelog = '''
+## 1.1.0
+
+- The app can update itself.
+
+## 1.0.1
+
+- It locks in time.
+
+## 1.0.0
+
+- The first version.
+''';
+
 /// What was asked of the screen of the phone.
 late List<bool> _screen;
 
 extension on WidgetTester {
-  /// The app with an entry in the journal, as a release build that syncs.
-  Future<TestVault> openApp({bool isRelease = true}) async {
+  /// The app with an entry in the journal, as a release build that syncs. The
+  /// journal was last open in the version called [seen].
+  Future<TestVault> openApp({bool isRelease = true, String? seen}) async {
     final test = await TestVault.withJournal(this);
-    test.isRelease = isRelease;
+    test
+      ..isRelease = isRelease
+      ..changelog = Changelog.parse(_changelog);
+    if (seen != null) {
+      await finish(() => test.database.writeMeta('update.seen', seen));
+    }
     _screen = watchScreen(this);
     await finish(
       () => test.journal.saveEntry(
@@ -268,6 +293,54 @@ void main() {
     expect(_update, findsNothing);
     expect(test.updater.isWanted, isFalse);
   }, variant: _mac);
+
+  group('after an update', () {
+    testWidgets('the home page says once what is new', (tester) async {
+      final test = await tester.openApp(seen: '1.0.1');
+      final title = find.text('Privatium is now version 1.1.0');
+      expect(title, findsOneWidget);
+      expect(find.text('• The app can update itself.'), findsOneWidget);
+      // It is only one, so there is no need to say which.
+      expect(find.text('New in 1.1.0'), findsNothing);
+      expect(find.textContaining('It locks in time.'), findsNothing);
+      expect(find.byType(EntryTile), findsOneWidget);
+      await tester.choose(find.text('OK'));
+      expect(title, findsNothing);
+
+      await tester.finish(test.vault.lock);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.byType(EntryTile));
+      await tester.synced(test);
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+    }, variant: _phoneAndMac);
+
+    testWidgets('it says that for each version that was skipped', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.openApp(seen: '1.0.0');
+      for (final text in [
+        'New in 1.1.0',
+        '• The app can update itself.',
+        'New in 1.0.1',
+        '• It locks in time.',
+      ]) {
+        expect(find.text(text), findsOneWidget);
+      }
+      await tester.pumpAndSettle();
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      semantics.dispose();
+    });
+
+    testWidgets('a journal that is new to this says nothing', (tester) async {
+      await tester.openApp();
+      expect(find.textContaining('Privatium is now'), findsNothing);
+    });
+  });
 
   group('downloading it', () {
     testWidgets('it says how far it is, and nobody has to wait', (
@@ -973,6 +1046,32 @@ void main() {
       await tester.pumpAndSettle();
       await check();
       await tester.ensureVisible(find.text(updateByHand));
+      await tester.pumpAndSettle();
+      await check();
+
+      test.account.beforePart = null;
+      test.installer.allows = false;
+      await tester.scrollAndTap(_update);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Open the setting'));
+      await tester.pumpAndSettle();
+      await check();
+      test.installer
+        ..allows = true
+        ..onPrepare = (_) => throw const NotInstalled(InstallProblem.noSpace);
+      await tester.finish(test.updater.download);
+      await tester.see(find.text('Try again'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Try again'));
+      await tester.pumpAndSettle();
+      await check();
+      test.installer.onPrepare = null;
+      await tester.tap(find.text('Try again'));
+      await tester.see(_asks);
+      await tester.pumpAndSettle();
+      await check();
+      test.installer.refuse(InstallProblem.unverified);
+      await tester.see(find.byType(ProblemText));
       await tester.pumpAndSettle();
       await check();
     });

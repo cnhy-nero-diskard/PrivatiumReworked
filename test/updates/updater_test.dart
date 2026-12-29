@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/sync/storage.dart';
+import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/update_note.dart';
 import 'package:privatium/vault/keyring.dart';
@@ -562,6 +563,97 @@ void main() {
         await phone.idle();
         expect(status(), 'Version 1.2.0 is ready to install');
       }
+    });
+  });
+
+  group('after an update', () {
+    /// Ends the app and starts another version of it, as Android does.
+    Future<void> replace(String version, int build) async {
+      const news = {'1.3.0': 'Three.', '1.2.0': 'Two.', '1.1.0': 'One.'};
+      phone.installed = (version: version, build: build);
+      // It knows nothing of later ones.
+      phone.changelog = Changelog.parse(
+        [
+          for (final MapEntry(:key, :value) in news.entries)
+            if (key.compareTo(version) <= 0) '## $key\n\n- $value\n',
+        ].join('\n'),
+      );
+      await phone.kill();
+    }
+
+    List<String> news() => [
+      for (final (:version, :news) in phone.updater.news) '$version: $news',
+    ];
+
+    test('it says once what is new', () async {
+      await replace('1.2.0', 5);
+      await phone.unlock();
+      expect(news(), ['1.2.0: • Two.']);
+      for (final close in [phone.vault.lock, phone.kill]) {
+        await close();
+        expect(news(), isEmpty);
+        await phone.unlock();
+        expect(news(), isEmpty);
+      }
+    });
+
+    test('it stays until someone has closed it', () async {
+      await replace('1.2.0', 5);
+      await phone.unlock();
+      await phone.syncNow();
+      expect(news(), hasLength(1));
+      phone.updater.closeNews();
+      expect(news(), isEmpty);
+    });
+
+    test('what is new in a version that was skipped is there too', () async {
+      await replace('1.3.0', 6);
+      await phone.unlock();
+      expect(news(), ['1.3.0: • Three.', '1.2.0: • Two.']);
+    });
+
+    test('there is nothing to compare a journal with at first', () async {
+      // A new one was all that this phone had until now.
+      expect(news(), isEmpty);
+      // One from 1.0.1 has never heard of this.
+      await phone.database.deleteMeta('update.seen');
+      await phone.kill();
+      await phone.unlock();
+      expect(news(), isEmpty);
+      await replace('1.2.0', 5);
+      await phone.unlock();
+      expect(news(), ['1.2.0: • Two.']);
+    });
+
+    test('its APK is gone before the journal is open', () async {
+      shared.putUpdate(phone.vault.sealer);
+      await phone.syncNow();
+      await phone.updater.download();
+      // Another start of the old version leaves it alone.
+      await phone.kill();
+      await phone.unlock();
+      await phone.idle();
+      expect(phone.updater.isReady, isTrue);
+
+      await replace('1.2.0', 5);
+      await phone.until(() => phone.updates.listSync().isEmpty);
+      expect(phone.vault.status, VaultStatus.locked);
+      await phone.unlock();
+      await phone.idle();
+      expect(status(), 'Up to date');
+    });
+
+    test('an install that never happened is given up', () async {
+      shared.putUpdate(phone.vault.sealer);
+      await phone.syncNow();
+      await phone.updater.download();
+      await phone.updater.install();
+      expect(phone.installer.sessions, {1});
+      await phone.kill();
+      await phone.until(() => phone.installer.sessions.isEmpty);
+      expect(phone.installer.calls, ['prepare 5', 'commit 1', 'give up']);
+      expect(phone.vault.status, VaultStatus.locked);
+      expect(phone.updater.installing, isNull);
     });
   });
 

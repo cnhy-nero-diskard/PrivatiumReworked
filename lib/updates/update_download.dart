@@ -116,14 +116,28 @@ final class UpdateDownload {
   /// the next time, or to Android.
   Future<void> dropAllBut(UpdateNote? note) => _inTurn(() => _dropAllBut(note));
 
-  Future<void> _dropAllBut(UpdateNote? note) async {
+  Future<void> _dropAllBut(UpdateNote? note) {
     final kept = [
       if (note != null) ...[_apkOf(note).path, _partOf(note).path],
     ];
+    return _drop((file) => !kept.contains(file.path));
+  }
+
+  /// Deletes what is here of versions up to the one with this [build], as that is
+  /// installed.
+  Future<void> dropUpTo(int build) => _inTurn(
+    () => _drop((file) {
+      final name = file.uri.pathSegments.last;
+      final its = int.tryParse(name.split('-').first);
+      return its == null || its <= build;
+    }),
+  );
+
+  Future<void> _drop(bool Function(File file) isOld) async {
     try {
       if (!_folder.existsSync()) return;
-      for (final file in _folder.listSync()) {
-        if (!kept.contains(file.path)) await file.delete();
+      for (final file in _folder.listSync().whereType<File>()) {
+        if (isOld(file)) await file.delete();
       }
     } on FileSystemException catch (error) {
       debugPrint('${error.runtimeType}');

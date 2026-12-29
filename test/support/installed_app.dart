@@ -13,6 +13,7 @@ import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/sync/this_device.dart';
 import 'package:privatium/updates/app_installer.dart';
+import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
@@ -100,6 +101,7 @@ final class InstalledApp {
 
   /// What the updater gets to know about the app, from the next start on.
   AppVersion installed = (version: '1.1.0', build: 4);
+  Changelog changelog = Changelog.parse('');
   bool isRelease = true;
 
   /// How far its clock is ahead.
@@ -131,6 +133,7 @@ final class InstalledApp {
       isEnabled: isRelease,
       installer: installer,
       installedVersion: () async => installed,
+      changelog: () async => changelog,
       now: now,
     );
     // What the app itself does, without any pages to save.

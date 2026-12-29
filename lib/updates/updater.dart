@@ -12,6 +12,7 @@ import '../sync/this_device.dart';
 import '../vault/keyring.dart';
 import '../vault/vault.dart';
 import 'app_installer.dart';
+import 'changelog.dart';
 import 'update_download.dart';
 import 'update_note.dart';
 
@@ -28,6 +29,7 @@ final class Updater extends ChangeNotifier {
     required this.isEnabled,
     this._installer,
     this._installedVersion = installedVersion,
+    this._changelog = Changelog.ofThisApp,
     this._now = DateTime.now,
   });
 
@@ -37,6 +39,7 @@ final class Updater extends ChangeNotifier {
   // The rows in the journal's meta table
   static const _laterRow = 'update.later';
   static const _wantedRow = 'update.wanted';
+  static const _seenRow = 'update.seen';
 
   /// Whether this build takes part. Only release builds do: any other is an app
   /// of its own, and what is in the folder can't take its place.
@@ -49,6 +52,7 @@ final class Updater extends ChangeNotifier {
   /// Null on a Mac, where the app is replaced by hand.
   final AppInstaller? _installer;
   final Future<AppVersion?> Function() _installedVersion;
+  final Future<Changelog> Function() _changelog;
   final DateTime Function() _now;
 
   /// Saves what is open, and locks and closes the journal, so that the system
@@ -68,14 +72,17 @@ final class Updater extends ChangeNotifier {
   ({UpdateNote note, Object reason})? _problem;
 
   Future<void> start() async {
+    final installed = this.installed = await _installedVersion();
     if (isEnabled) {
+      // What is left of an install, whether anything came of it or not.
       _installer?.listen(_onNotInstalled);
+      unawaited(_takeBack());
+      if (installed != null) unawaited(_download.dropUpTo(installed.build));
       _vault.addListener(_onVaultChange);
       _sync.addListener(_onChange);
       _onVaultChange();
     }
-    installed = await _installedVersion();
-    _onChange();
+    notifyListeners();
   }
 
   void stop() {
@@ -117,12 +124,27 @@ final class Updater extends ChangeNotifier {
         // they said no, it doesn't open again by itself.
         if (!await _installer!.isAllowed) await _want(session, null);
       }
+      if (installed case (:final version, build: _)?) {
+        await _lookBack(session, version);
+      }
     } catch (error) {
       // It has locked again, or else someone sees the update once more.
       debugPrint('${error.runtimeType}');
     }
     session.isRead = true;
     if (session == _session) _onChange();
+  }
+
+  /// Finds out what is new since this journal was last open, if that was in an
+  /// older version than this one, which is [version].
+  Future<void> _lookBack(_Session session, String version) async {
+    final seen = await session.database.readMeta(_seenRow);
+    if (seen == version) return;
+    // Before anyone sees it, so that it is never there twice.
+    await session.database.writeMeta(_seenRow, version);
+    // A new journal, or one from before there were updates like this.
+    if (seen == null) return;
+    session.news = (await _changelog()).since(seen);
   }
 
   /// Something may be different, here or in sync.
@@ -173,6 +195,15 @@ final class Updater extends ChangeNotifier {
   /// The version that is running. Null until it is known, or if the system
   /// doesn't say.
   AppVersion? installed;
+
+  /// What is new in this version, and in those that were skipped. Only there
+  /// after an update, until someone has seen it or the journal locks.
+  List<VersionNews> get news => _session?.news ?? const [];
+
+  void closeNews() {
+    _session?.news = const [];
+    notifyListeners();
+  }
 
   /// Whether an update could get here at all, as they come through sync.
   bool get isConnected => _sync.isOn;
@@ -435,6 +466,8 @@ final class _Session {
 
   /// Whether the rest is what the journal says.
   bool isRead = false;
+
+  List<VersionNews> news = const [];
 
   /// Which update not to bring up, and until when.
   ({int build, DateTime until})? later;
