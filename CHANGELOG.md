@@ -2,6 +2,13 @@
 
 What is new in each version of Privatium, the newest first. This is for whoever uses the app, which shows a section as it is here. So write plain sentences without links or other formatting.
 
+## 1.1.0
+
+- Your Mac can send a new version of Privatium to your other devices, through the hidden folder in your Google Drive. Your phone finds it when it syncs, and installs it once you agree.
+- The settings show which version this device has, and whether there is a newer one. The page about sync shows the version of each device.
+- After an update, the home page says once what is new.
+- Before a new version changes how your journal is stored, the app makes a copy of it. The copy is encrypted too, stays on the device, and is deleted after 30 days.
+
 ## 1.0.1
 
 - What couldn't be saved when the journal locked is kept on the device, encrypted, and saved after the next unlock.
