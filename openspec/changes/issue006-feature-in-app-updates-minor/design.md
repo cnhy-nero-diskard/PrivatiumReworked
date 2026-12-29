@@ -135,7 +135,7 @@ The Mac app doesn't look at the signing key. The release script does, and so doe
 
 ### 8. The APK first, the note last, and one place that deletes
 
-`UpdateSender` lists the folder, reads the note, and refuses a build number that isn't higher than the one in there. A note that can't be read doesn't count, so that the same update can be sent again. It sends the APK, unless the very same file is there already from a try that was cut off. Then it compares the size and MD5 that Drive reports with what it has read, and the SHA-256 with what was shown to the owner. Only then does it write the note.
+`UpdateSender` lists the folder, reads the note, and refuses a build number that isn't higher than the one in there. A note that can't be read doesn't count, so that the same update can be sent again. It sends the APK, unless the very same file is there already from a try that was cut off. Then it compares the size and MD5 that Drive reports with those of the file that was shown to the owner. The SHA-256 for the note was taken in the same go, so what has arrived is what the note is about. Only then does it write the note.
 
 After that it deletes older APKs. The function for that takes build numbers and makes the names itself, so it can't be given the name of another file. Its test uses a folder with every kind of file, and fails if anything else is deleted or changed.
 

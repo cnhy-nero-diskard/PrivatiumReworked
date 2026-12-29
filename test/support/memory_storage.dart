@@ -186,7 +186,10 @@ final class MemoryStorage implements SyncStorage {
           return _stored(_known[name] = file);
         }
         // Only these are ever replaced. The rest stays as it was uploaded.
-        final mayChange = name == 'keyring.enc' || name.startsWith('device.');
+        final mayChange =
+            name == 'keyring.enc' ||
+            name.startsWith('device.') ||
+            name.startsWith('update.');
         if (!mayChange && !listEquals(known.bytes, bytes)) {
           throw StateError('$name may not change.');
         }
