@@ -38,7 +38,7 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 6. Downloading an update, on the phone
 
-- [ ] 6.1 Add `lib/updates/update_download.dart` (design 6): into the cache folder, with progress, and checked against the size and hash in the note. Verify with tests: a whole download, a lost connection after which only the rest is asked for, a wrong hash, a full storage, cancelling, and a newer note in the meantime. In the last four, nothing is left behind. Say in the README's table of packages what `crypto` and `path_provider` are used for now. (Items 10, 11 and 20)
+- [x] 6.1 Add `lib/updates/update_download.dart` (design 6): into the cache folder, with progress, and checked against the size and hash in the note. Verify with tests: a whole download, a lost connection after which only the rest is asked for, a wrong hash, a full storage, cancelling, and a newer note in the meantime. In the last four, nothing is left behind. Say in the README's table of packages what `crypto` and `path_provider` are used for now. (Items 10, 11 and 20)
 - [ ] 6.2 Connect it to the updater and its page: "Update" with the size, progress, cancel, "Try again", and `update.wanted`, by which it goes on after a lock or a restart. The screen stays on while the page is open. Verify with tests that lock the journal halfway, end the app halfway (`InstalledApp.kill`), and write an entry while a download goes on. (Items 10 and 20)
 
 ## 7. Installing an update, on the phone
