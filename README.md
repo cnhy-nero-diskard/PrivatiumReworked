@@ -7,6 +7,22 @@ The old Next.js app in `cnhy-nero-diskard/privatium` stays as a read-only refere
 
 The build plan, with the architecture, data model, sync format, key handling and milestones, is in [docs/MVP_PLAN.md](docs/MVP_PLAN.md).
 
+## Your password and recovery code
+
+When you set up Privatium, you choose a password of at least 10 characters. Then it shows you a recovery code: 24 words that you only see this once. Write them on paper, in order, and keep them apart from your phone and your Mac. The app asks for three of them before it goes on.
+
+| What you have | What you can do |
+| --- | --- |
+| Your password | Open the journal, change the password, and get a new recovery code in the settings |
+| Only the recovery code | Press "Forgot your password?", type the 24 words, and choose a new password |
+| Neither of them | **Nobody can open the journal again, not even you.** There is no way to reset it |
+
+There is nobody to ask for help with that. The key to your journal only exists locked up, once with your password and once with your recovery code. The app has no server, and what is in Google Drive is just as unreadable without one of the two.
+
+A fingerprint, face or Touch ID only saves you typing. It opens the journal on the one device where you turned it on, until its fingerprints or faces change, and it can't set a new password or recovery code. So if that is all you have left, copy out what you want to keep while it still works.
+
+All your devices share one password and one recovery code. To add one, connect Google Drive on the device that has your journal first, in the settings under Sync. Then choose "I have a journal on another device" on the new one.
+
 ## Packages
 
 These are the fixed choices for the MVP. Adding or swapping one is a decision for the plan, not a side effect of another change. `test/dependencies_test.dart` fails if a package is missing from this table, or if a known telemetry, crash reporting, ads or AI package gets into the app, even through another package.
