@@ -1,10 +1,14 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/private_binding.dart';
+import 'package:sqlite3/common.dart' show SqliteException;
 
 void main() {
+  final binding = PrivateBinding(); // There can only be one.
+
   /// What reaches the platform when [call] is sent about a text field.
   Object? sent(MethodCall call) {
     final platform = _Recorder();
@@ -29,11 +33,38 @@ void main() {
   });
 
   test('the app starts with it, before anything else', () {
-    expect(PrivateBinding().defaultBinaryMessenger, isA<NoLearningMessenger>());
+    expect(binding.defaultBinaryMessenger, isA<NoLearningMessenger>());
     expect(
       File('lib/main.dart').readAsStringSync(),
       contains('Future<void> main() async {\n  PrivateBinding();\n'),
     );
+  });
+
+  test('an error that nobody caught is logged without its message', () {
+    final log = <String>[];
+    final print = debugPrint;
+    debugPrint = (line, {wrapWidth}) => log.add('$line');
+    addTearDown(() => debugPrint = print);
+    final error = SqliteException(
+      extendedResultCode: 13,
+      message: 'database or disk is full',
+      causingStatement: 'UPDATE entries SET title = ?',
+      parametersToStatement: ['A made-up title'],
+    );
+    expect('$error', contains('A made-up title'));
+
+    FlutterError.reportError(
+      FlutterErrorDetails(exception: error, stack: StackTrace.current),
+    );
+    expect(
+      binding.platformDispatcher.onError!(error, StackTrace.current),
+      isTrue,
+    );
+
+    expect(log, hasLength(2));
+    expect(log, everyElement(startsWith('SqliteException\n')));
+    expect(log, everyElement(contains('private_binding_test.dart')));
+    expect(log, everyElement(isNot(contains('made-up'))));
   });
 
   test('the rest passes through as it is', () {
