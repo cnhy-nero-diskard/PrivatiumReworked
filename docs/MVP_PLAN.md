@@ -302,8 +302,8 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
   - Built: what turned out to be needed on the way was added to that section, with the merge rule as the biggest change. The app syncs when the journal is unlocked and whenever someone comes back to it. When they leave, it sends what is waiting, and what is saved after that, until the journal locks. Lock and Quit seal what is waiting first, and then send it without the key. Quitting waits 5 seconds for that at most. A new password goes out at once. On Android the Sync button is at the top, as the bar at the bottom has no room for it, and pulling the list down does the same. Besides the tests of each rule, there are made-up histories of two or three devices that write, delete, rename and lose their connection at random. All of them have to end up the same, without a text lost or there twice. The tests go through 60 of them, and thousands more have been tried. Whole copies of the app live through random days as well, in which they lock, end or lose their connection at any moment.
 - [x] A second device can join with the password or recovery code and end up with the same journal
   - Built: in setup, or in the settings if the device has a journal of its own, which is then added to the first (see Flows). Tried with whole copies of the app that share a folder in memory, also by way of Drive’s own requests, and in an emulator with a journal that M4 had made.
-- [ ] The two-device test plan below passes
-  - Built: all 14 cases pass automatically, in `test/sync/two_devices_test.dart`. By hand, on the phone and the Mac with a real Drive, joining (case 1) has worked. The other cases are left.
+- [x] The two-device test plan below passes
+  - Built: all 14 cases pass automatically, in `test/sync/two_devices_test.dart`. By hand, on the phone and the Mac with a real Drive, joining (case 1) and writing on either one have worked. The user settled for that on Dec 29, 2026, as the automatic tests cover the rest.
 
 ### M6. Release for personal use
 
@@ -314,7 +314,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ## Two-device sync test plan
 
-Every case runs twice: automatically, with two app instances sharing the in-memory storage adapter, and by hand, on the Android phone and the Mac with a real Drive. A case passes when both devices show the same journal and no text is lost.
+Every case runs automatically, with two app instances sharing the in-memory storage adapter. By hand, on the Android phone and the Mac with a real Drive, it is only joining and writing on either one, which the devices themselves have a part in (decided on Dec 29, 2026). A case passes when both devices show the same journal and no text is lost.
 
 | # | Case | Steps | Expected |
 | --- | --- | --- | --- |
