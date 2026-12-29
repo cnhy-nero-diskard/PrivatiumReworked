@@ -250,6 +250,10 @@ class _EntryEditorState extends State<_EntryEditor>
   /// Whether it is being asked if the last changes may be lost.
   bool _asking = false;
 
+  /// Whether it is being asked if the entry should be deleted. That is about what
+  /// is on the page, so nothing else takes its place meanwhile.
+  bool _askingToDelete = false;
+
   bool get _isNote => _rest.kind == EntryKind.quickNote;
 
   /// What the journal should have: what is on the page now, or nothing. A new
@@ -384,7 +388,8 @@ class _EntryEditorState extends State<_EntryEditor>
   /// something is being changed here too, that goes on, and saving it keeps what
   /// the other one says as a copy.
   Future<void> _follow() async {
-    bool isBusy() => !mounted || _writes > 0 || _wanted != _stored;
+    bool isBusy() =>
+        !mounted || _askingToDelete || _writes > 0 || _wanted != _stored;
     if (isBusy()) return;
     final EntryVersion? version;
     try {
@@ -429,13 +434,16 @@ class _EntryEditorState extends State<_EntryEditor>
   }
 
   Future<void> _delete() async {
+    _askingToDelete = true;
     final sure = await confirm(
       context,
       title: _isNote ? 'Delete this note?' : 'Delete this entry?',
       text: "It can't be brought back.",
       yes: 'Delete',
     );
-    if (!sure) return;
+    _askingToDelete = false;
+    if (!mounted) return;
+    if (!sure) return _follow();
     await run(() async {
       _deleted = true;
       try {

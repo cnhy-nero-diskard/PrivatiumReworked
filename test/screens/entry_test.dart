@@ -361,9 +361,9 @@ void main() {
       await tester.openEntry('By the sea');
       await tester.pressIcon('Delete');
       await tester.pumpAndSettle();
-      // While the question is on the screen.
+      // While the question is on the screen, and long before it is answered.
       await test.getFromElsewhere(tester, 'sea', text: 'We rowed.');
-      await tester.pumpAndSettle();
+      await tester.wait(const Duration(seconds: 1));
       await tester.tap(find.text('Delete').last);
       await tester.pumpAndSettle();
       await tester.until(
@@ -375,6 +375,35 @@ void main() {
           if (row.deletedHlc == null) row.bodyText,
       ];
       expect(live, ['We rowed.']);
+    });
+
+    testWidgets('can still be deleted here when it is gone already', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      await test.getFromElsewhere(tester, 'sea', deleted: true);
+      await tester.wait(const Duration(seconds: 1));
+      await tester.choose(find.text('Delete').last);
+      await tester.seeHome();
+      expect((await test.row(tester)).deletedHlc, isNotNull);
+    });
+
+    testWidgets('waits with that until someone says not to delete it', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      await test.getFromElsewhere(tester, 'sea', text: 'We rowed.');
+      await tester.wait(const Duration(seconds: 1));
+      expect(find.text('We swam.', findRichText: true), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.see(find.text('We rowed.', findRichText: true));
+      expect((await test.row(tester)).bodyText, 'We rowed.');
     });
   });
 
