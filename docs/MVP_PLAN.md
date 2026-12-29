@@ -196,9 +196,9 @@ Nothing about the journal leaves the device unencrypted, and the app talks to Go
 - **Android screen:** FLAG\_SECURE on every screen, which blocks screenshots and blanks the preview in the recent-apps list.
 - **Android keyboard:** text fields ask for no personalized learning (imePersonalizedLearning off in Flutter) and turn off suggestions in the password field.
 - **macOS:** the window is hidden from screen sharing where the OS allows it, and the content is covered when the app is locked.
-- **Backups:** Android auto-backup is off (allowBackup false), so the local database never lands in Google’s device backup. Drive holds only the encrypted files above.
+- **Backups:** Android auto-backup is off (allowBackup false), so the local database never lands in Google’s device backup. Drive holds only the encrypted files above, and the app itself once an update was sent.
 - **Drive scope:** only drive.appdata. The app cannot see the user’s other Drive files, and the files are hidden from the Drive app.
-- **Metadata:** dates, moods, tags and folder names are inside the encrypted files. Google can see only the number of files, their padded sizes, upload times and the random device ids.
+- **Metadata:** dates, moods, tags and folder names are inside the encrypted files. Google can see only the number of files, their padded sizes, upload times and the random device ids. An update adds the app itself, which isn’t encrypted: its version, its build number, and when it was sent. Nothing of the journal or its owner is in there, and the note about the update is encrypted like the rest (decided on Dec 29, 2026, issue 6).
 - **Logs and clipboard:** no entry text in logs. Copying text out of an entry is allowed, since the user chose it.
 
 ## Imports

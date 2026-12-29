@@ -111,6 +111,18 @@ ditto build/macos/Build/Products/Release/Privatium.app /Applications/Privatium.a
 
 It is signed without an Apple account, which is enough for the Mac that built it. A new version finds the journal of the last one.
 
+### Send an update to your phone
+
+The app on your phone can also get a new version by itself, through the folder that it syncs with. Do it in this order:
+
+1. Build both apps, as above.
+2. Open the Privatium that is still on your Mac, go to Settings > Send update, and choose the APK. The app shows the version, the build number, the size and what's new, and only then sends it.
+3. Replace Privatium on your Mac.
+
+If a version syncs in a new format, the Mac would otherwise use that before your phone has anything to update to.
+
+Your phone finds the update with its next sync. The Mac refuses an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder. It isn't encrypted, because it has nothing of your journal in it.
+
 ## Run the required checks
 
 Run these from the repository root before every commit. The OpenSpec autoship skill runs this section's checks before each checkpoint.

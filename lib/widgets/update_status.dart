@@ -7,6 +7,12 @@ import '../updates/updater.dart';
 /// hand.
 bool get _isPhone => defaultTargetPlatform == TargetPlatform.android;
 
+/// Whether updates are sent from here. A release is made on a Mac.
+bool get canSendUpdates => defaultTargetPlatform == TargetPlatform.macOS;
+
+/// How large a file is. Android and macOS count in the same way.
+String sizeText(int bytes) => '${(bytes / 1e6).toStringAsFixed(1)} MB';
+
 /// What to call it in a sentence.
 String get thisDeviceName => _isPhone ? 'This phone' : 'This Mac';
 

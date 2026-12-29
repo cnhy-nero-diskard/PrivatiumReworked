@@ -1,12 +1,18 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/private_text_field.dart';
 import 'package:privatium/widgets/update_status.dart';
 
+import '../support/import_app.dart';
+import '../support/import_files.dart';
 import '../support/journal_app.dart';
 import '../support/test_vault.dart';
 import '../support/updates.dart';
@@ -61,6 +67,26 @@ extension on WidgetTester {
     await pumpAndSettle();
   }
 
+  Future<void> openSettings() async {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      // Wide enough for the sidebar, which they are in.
+      view.physicalSize = const Size(1000, 900);
+      await pumpAndSettle();
+    }
+    // On a Mac, it also names the keys for it.
+    await choose(find.byTooltip(RegExp('^Settings')));
+  }
+
+  Future<void> openSetting(Finder setting) async {
+    await openSettings();
+    await scrollUntilVisible(
+      setting,
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await choose(setting);
+  }
+
   Future<void> lockAndUnlock(TestVault test) async {
     await finish(test.vault.lock);
     await finish(() => test.vault.unlockWithPassword(testPassword));
@@ -112,14 +138,7 @@ void main() {
       expect(_card, findsNothing);
 
       // The settings still have it.
-      await tester.pressIcon('Settings');
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        _offer,
-        100,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.choose(_offer);
+      await tester.openSetting(_offer);
       expect(find.text('This phone still has version 1.1.0.'), findsOneWidget);
       await tester.choose(find.byType(BackButton));
       await tester.choose(find.byType(BackButton));
@@ -206,18 +225,188 @@ void main() {
     expect(find.textContaining('adb'), findsNothing);
   }, variant: _mac);
 
-  group('its page', () {
-    Future<void> open(WidgetTester tester) async {
-      await tester.pressIcon('Settings');
-      await tester.pumpAndSettle();
-      final version = find.text('Version 1.1.0 (4)');
-      await tester.scrollUntilVisible(
-        version,
-        100,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.choose(version);
+  group('sending one', () {
+    late FakeFilePicker picker;
+    // New ones each time, as they keep what they have found.
+    Finder send() => find.text('Send to my other devices');
+    Finder sent() =>
+        find.text('Version 1.2.0 (5) is there for your other devices');
+
+    /// The page for it, in the settings of a Mac.
+    Future<TestVault> open(WidgetTester tester) async {
+      final test = await tester.openApp();
+      picker = FakeFilePicker(tester);
+      await tester.openSetting(find.text('Send update'));
+      return test;
     }
+
+    Future<void> choose(WidgetTester tester, Uint8List? file) async {
+      picker.chosen = file == null ? null : FakeFile(file);
+      await tester.choose(find.text('Choose an APK'));
+    }
+
+    Iterable<String> updates(TestVault test) =>
+        test.account.folder.names.where((name) => name.startsWith('update.'));
+
+    testWidgets('it is shown first, and there in the end', (tester) async {
+      final test = await open(tester);
+      final folder = test.account.folder;
+      await choose(tester, null);
+      expect(find.textContaining('before you have seen'), findsOneWidget);
+      final apk = apkOf(news: '- Entries can have a photo.');
+      await choose(tester, apk);
+      expect(find.text('Version 1.2.0 (5)'), findsOneWidget);
+      expect(find.text(sizeText(apk.length)), findsOneWidget);
+      expect(find.text('• Entries can have a photo.'), findsOneWidget);
+      expect(updates(test), isEmpty);
+
+      await tester.tap(send());
+      await tester.see(sent());
+      expect(updates(test), ['update.000000000005.apk', 'update.enc']);
+      expect(folder['update.000000000005.apk'].bytes, apk);
+      expect(
+        find.textContaining('This Mac still has version 1.1.0. Quit Privatium'),
+        findsOneWidget,
+      );
+      expect(send(), findsNothing);
+
+      // It has heard of it itself by now.
+      await tester.until(() => test.updater.update != null, reason: 'for it');
+      await tester.synced(test);
+      await tester.choose(find.byType(BackButton));
+      expect(_offer, findsOneWidget);
+      expect(picker.isOpen, isFalse);
+    }, variant: _mac);
+
+    testWidgets('someone can change their mind', (tester) async {
+      final test = await open(tester);
+      await choose(tester, apkOf());
+      final held = Completer<void>();
+      test.account.beforePart = (_, at) {
+        if (at == 5000) test.account.wait = () => held.future;
+      };
+      await tester.tap(send());
+      await tester.see(find.text('Sent 0.0 MB of 0.0 MB'));
+      // Nobody leaves by mistake.
+      await tester.tap(find.byType(BackButton));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Cancel'));
+      await tester.see(send());
+      expect(find.byType(ProblemText), findsNothing);
+      expect(updates(test), isEmpty);
+
+      test.account
+        ..beforePart = null
+        ..wait = null;
+      await tester.tap(send());
+      await tester.see(sent());
+      expect(updates(test), hasLength(2));
+    }, variant: _mac);
+
+    testWidgets('a lost connection takes another try', (tester) async {
+      final test = await open(tester);
+      await choose(tester, apkOf());
+      test.account.beforePart = (_, at) => test.account.isOffline = at == 5000;
+      await tester.tap(send());
+      await tester.see(find.textContaining("Google Drive can't be reached"));
+      expect(updates(test), isEmpty);
+      test.account
+        ..beforePart = null
+        ..isOffline = false;
+      await tester.tap(send());
+      await tester.see(sent());
+    }, variant: _mac);
+
+    testWidgets('the journal can lock in the middle of it', (tester) async {
+      final test = await open(tester);
+      await choose(tester, apkOf());
+      final held = Completer<void>();
+      test.account.beforePart = (_, at) {
+        if (at == 5000) test.account.wait = () => held.future;
+      };
+      await tester.tap(send());
+      await tester.see(find.textContaining('Sent '));
+      await tester.finish(test.vault.lock);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sent '), findsNothing);
+      expect(updates(test), isEmpty);
+      expect(picker.isOpen, isFalse);
+    }, variant: _mac);
+
+    testWidgets('only a newer version of this app will do', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      final before = [...updates(test)];
+      picker = FakeFilePicker(tester);
+      await tester.openSetting(find.text('Send update'));
+
+      await choose(tester, zipOf({'A picture.png': Uint8List(10)}));
+      expect(find.text("This file isn't an app for Android."), findsOneWidget);
+      await choose(tester, apkOf(isDebug: true));
+      expect(
+        find.textContaining("isn't the app that has your real journal"),
+        findsOneWidget,
+      );
+      expect(send(), findsNothing);
+
+      await choose(tester, apkOf(version: '1.1.0', build: 4));
+      await tester.tap(send());
+      await tester.see(
+        find.textContaining('Version 1.2.0 (5) was the last one'),
+      );
+      expect(send(), findsNothing);
+      expect(updates(test), before);
+      await choose(tester, apkOf(version: '1.3.0', build: 6));
+      expect(find.byType(ProblemText), findsNothing);
+      await tester.tap(send());
+      await tester.see(find.textContaining('Version 1.3.0 (6) is there'));
+    }, variant: _mac);
+
+    testWidgets('it has to stay the file that was shown', (tester) async {
+      final test = await open(tester);
+      final apk = apkOf();
+      await choose(tester, apk);
+      test.account.beforePart = (_, at) {
+        if (at == 5000) apk.last ^= 1;
+      };
+      await tester.tap(send());
+      await tester.see(find.textContaining("isn't the file that you had"));
+      expect(updates(test), isNot(contains('update.enc')));
+      expect(find.text('Choose an APK'), findsOneWidget);
+    }, variant: _mac);
+
+    testWidgets('there is no way without sync', (tester) async {
+      final test = await open(tester);
+      await tester.finish(test.sync.turnOff);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('through sync, which is off'), findsOneWidget);
+      expect(find.text('Choose an APK'), findsNothing);
+    }, variant: _mac);
+
+    for (final (which, isRelease, variant)
+        in <(String, bool, TestVariant<Object?>)>[
+          ('a phone', true, const DefaultTestVariant()),
+          ('a debug build', false, _mac),
+        ]) {
+      testWidgets('is not for $which', (tester) async {
+        await tester.openApp(isRelease: isRelease);
+        await tester.openSettings();
+        await tester.scrollUntilVisible(
+          find.text('Version 1.1.0 (4)'),
+          100,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.drag(find.byType(ListView), const Offset(0, -1000));
+        await tester.pumpAndSettle();
+        expect(find.text('Import'), findsOneWidget);
+        expect(find.text('Send update'), findsNothing);
+      }, variant: variant);
+    }
+  });
+
+  group('its page', () {
+    Future<void> open(WidgetTester tester) =>
+        tester.openSetting(find.text('Version 1.1.0 (4)'));
 
     testWidgets('also says what to do if there is none', (tester) async {
       final test = await tester.openApp();

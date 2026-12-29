@@ -13,6 +13,7 @@ import '../widgets/versions.dart';
 import 'change_password_screen.dart';
 import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
+import 'send_update_screen.dart';
 import 'sync_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 import 'update_screen.dart';
@@ -132,6 +133,20 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                   ),
                 },
               ),
+              if (updater.isEnabled && canSendUpdates)
+                ListTile(
+                  title: const Text('Send update'),
+                  subtitle: const Text('To your other devices'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openPage(
+                    context,
+                    SendUpdateScreen(
+                      vault: vault,
+                      sync: sync,
+                      updater: updater,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
