@@ -63,7 +63,7 @@ Every `adb` command names its emulator, so that nothing can reach a phone that i
 - [x] 9.2 Show that 1.0.1 isn't disturbed: in a clone at `afcebf9`, sync a device with a folder that has an update note, an APK and device records with versions in it. Verify that it syncs both ways, reports no problem and leaves these files alone, and note the result in the plan. (Item 20)
 - [x] 9.3 Rehearse an update from beginning to end, with a sending Mac app that has another bundle id, and a receiving app in emulators with Android 15 and 17. Verify that the entries, the password, the fingerprint and sync come through, that what's new shows once, that the APK is gone, and that the Mac shows the new version of the phone. Note the result in the plan. (Item 21)
 - [x] 9.4 Rehearse what can go wrong, in the same emulators: Android's question answered with no, left open while the journal is unlocked, the permission refused, the app ended while the setting is open, a full storage, another signing key, a damaged APK, an older one, a lost connection and a lock halfway. Verify that each says what the specs ask for, that the journal opens afterwards, and that trying again works. Note the result in the plan. (Items 11 to 14, 20 and 21)
-- [ ] 9.5 Go through the specs of this change, one scenario after the other, and name the test or rehearsal that shows it. Verify that none is left without one, and that `openspec validate --strict` passes.
+- [x] 9.5 Go through the specs of this change, one scenario after the other, and name the test or rehearsal that shows it. Verify that none is left without one, and that `openspec validate --strict` passes.
 
 ## 10. Release
 
