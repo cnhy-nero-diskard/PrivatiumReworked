@@ -10,7 +10,10 @@ import '../vault/vault_crypto.dart';
 enum SealedType {
   ops(1),
   snapshot(2),
-  device(3);
+  device(3),
+
+  /// One that stays on this device: see DraftFiles.
+  draft(4);
 
   const SealedType(this.id);
 

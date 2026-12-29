@@ -23,6 +23,11 @@ A fingerprint, face or Touch ID only saves you typing. It opens the journal on t
 
 All your devices share one password and one recovery code. To add one, connect Google Drive on the device that has your journal first, in the settings under Sync. Then choose "I have a journal on another device" on the new one.
 
+## If something goes wrong
+
+- **"Your journal is missing":** the app has your key, but the file with your entries is gone or empty. It never makes a new one by itself. Put the file back where it says, such as from a backup, and try again. If you have none, start with an empty journal, and turn on sync in the settings to get back what was in Google Drive.
+- **"Your last changes still aren't saved":** the journal locked while the storage was full or not working. What you had written is kept on the device, encrypted. Free some space, and tap it to try again.
+
 ## Packages
 
 These are the fixed choices for the MVP. Adding or swapping one is a decision for the plan, not a side effect of another change. `test/dependencies_test.dart` fails if a package is missing from this table, or if a known telemetry, crash reporting, ads or AI package gets into the app, even through another package.
@@ -65,7 +70,7 @@ The only scope that the app asks for is `drive.appdata`: a hidden folder of its 
 
 ## Release builds
 
-Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs. On Android it is an app of its own, "Privatium debug", with a journal of its own. So you can try out a change next to the real one.
+Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs. It is an app of its own, "Privatium debug", with a journal of its own. So you can try out a change next to the real one. `tool/check_identity.sh` checks that a build is the app that it should be, and so does CI.
 
 **For Android**, make a key first, once. It is what tells your phone that an update really comes from you.
 
@@ -106,6 +111,13 @@ flutter build apk --debug
 ```
 
 On a Mac, also run `flutter build macos --debug`.
+
+After a change to the native projects, check that a debug build still isn't the app with the real journal:
+
+```sh
+tool/check_identity.sh debug build/app/outputs/flutter-apk/app-debug.apk
+tool/check_identity.sh debug build/macos/Build/Products/Debug/Privatium.app
+```
 
 ## Change the database
 

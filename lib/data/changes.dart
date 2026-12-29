@@ -37,10 +37,16 @@ final class Changes {
     if (count == 0) return const [];
     var last = await lastStamp();
     final device = await deviceId();
-    final stamps = [
-      for (var made = 0; made < count; made++)
-        '${last = Hlc.next(last: last, now: _now(), deviceId: device)}',
-    ];
+    final stamps = <String>[];
+    for (var made = 0; made < count; made++) {
+      last = Hlc.next(
+        last: last,
+        now: _now(),
+        deviceId: device,
+        writerId: _database.writerId,
+      );
+      stamps.add('$last');
+    }
     await _database.writeMeta(_lastStampRow, '$last');
     return stamps;
   }

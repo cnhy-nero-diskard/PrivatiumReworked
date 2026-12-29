@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
 import '../data/entry_browser.dart';
+import '../data/entry_draft.dart';
 import '../data/entry_filter.dart';
 import '../data/journal.dart';
 import '../sync/sync.dart';
+import '../vault/drafts.dart';
 import '../vault/vault.dart';
+import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/filter_panel.dart';
@@ -67,6 +72,30 @@ class _HomeScreenState extends State<HomeScreen> {
     _words.addListener(
       () => _browser.filter = _browser.filter.copyWith(words: _words.text),
     );
+    unawaited(_recoverDrafts());
+  }
+
+  /// How it went with what wasn't saved when the journal locked.
+  RecoveredDrafts? _drafts;
+  bool _isRecovering = false;
+
+  /// Saves what couldn't be saved when the journal locked. Someone has to know
+  /// if that was so, as they may have seen it fail, or may not have.
+  Future<void> _recoverDrafts() async {
+    if (_isRecovering) return;
+    _isRecovering = true;
+    RecoveredDrafts? drafts;
+    try {
+      drafts = await _vault.recoverDrafts(
+        (draft) => EntryDraft.fromJson(draft).saveIn(_journal),
+      );
+    } catch (error, stack) {
+      // The files can't be read right now. They are still there.
+      debugPrint('${error.runtimeType}\n$stack');
+      drafts = (saved: 0, lost: 0, failure: error, isOnlyInMemory: false);
+    }
+    _isRecovering = false;
+    if (mounted) setState(() => _drafts = drafts);
   }
 
   @override
@@ -539,12 +568,47 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
+  /// What has become of [drafts], which weren't saved when the journal locked.
+  List<Widget> _draftNotices(RecoveredDrafts drafts) => [
+    if (drafts.failure case final failure?)
+      _NoticeCard(
+        title: "Your last changes still aren't saved",
+        text: [
+          ?explain(failure),
+          if (drafts.isOnlyInMemory)
+            'Leave the app open until they are, or they are lost.'
+          else
+            'They are kept on this device, encrypted, until they are.',
+          'Tap to try again.',
+        ].join(' '),
+        icon: Icons.refresh,
+        onTap: _recoverDrafts,
+      )
+    else if (drafts.saved > 0)
+      _NoticeCard(
+        title: 'Your last changes are saved now',
+        text: "They couldn't be when the journal locked. Tap to close this.",
+        icon: Icons.close,
+        onTap: () => setState(() => _drafts = null),
+      ),
+    if (drafts.lost > 0)
+      _NoticeCard(
+        title: 'Some of your last changes are lost',
+        text:
+            "They couldn't be saved when the journal locked, and what was kept "
+            'of them is damaged. Tap to close this.',
+        icon: Icons.close,
+        onTap: () => setState(() => _drafts = null),
+      ),
+  ];
+
   /// What to do about sync and the vault, if anything.
   Widget get _notices => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_drafts case final drafts?) ..._draftNotices(drafts),
         ListenableBuilder(
           listenable: _sync,
           // One at a time. The page that this leads to has them all.
@@ -578,16 +642,18 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 }
 
-/// Something to do that has a page of its own.
+/// Something to know or to do. It has a page of its own, or else an [icon].
 class _NoticeCard extends StatelessWidget {
   const _NoticeCard({
     required this.title,
     required this.text,
+    this.icon = Icons.chevron_right,
     required this.onTap,
   });
 
   final String title;
   final String text;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
@@ -596,7 +662,7 @@ class _NoticeCard extends StatelessWidget {
     child: ListTile(
       title: Text(title),
       subtitle: Text(text),
-      trailing: const Icon(Icons.chevron_right),
+      trailing: Icon(icon),
       onTap: onTap,
     ),
   );

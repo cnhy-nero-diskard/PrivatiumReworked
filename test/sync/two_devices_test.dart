@@ -10,6 +10,7 @@ import 'package:privatium/sync/hlc.dart';
 import 'package:privatium/sync/sync_engine.dart';
 import 'package:privatium/vault/keyring.dart';
 
+import '../support/import_files.dart';
 import '../support/installed_app.dart';
 import '../support/memory_storage.dart';
 import '../support/test_vault.dart';
@@ -193,7 +194,7 @@ void main() {
       final fromB = await stamp();
       expect(fromB.deviceId, b.sync.deviceId);
       await a.write('Seen both', title: 'Entry 1', id: entry);
-      expect((await stamp()).deviceId, a.sync.deviceId);
+      expect((await stamp()).deviceId, a.database.writerId);
       expect((await stamp()).compareTo(fromB), isPositive);
       await syncAll([a, b]);
       await expectSame([a, b]);
@@ -351,7 +352,7 @@ void main() {
       ].join('\n'),
     );
     expect(imported.entries, hasLength(1000));
-    await a.journal.addImported(imported, colors: [1, 2]);
+    await addNew(a.journal, imported);
     await a.syncNow();
     final b = await InstalledApp.joined('B', shared);
     await expectSame([a, b]);

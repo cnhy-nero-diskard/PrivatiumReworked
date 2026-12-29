@@ -12,6 +12,7 @@ import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/data/records.dart';
+import 'package:privatium/imports/diaro_csv.dart';
 import 'package:privatium/sync/hlc.dart';
 
 const _red = 0xd81b60;
@@ -79,8 +80,21 @@ void main() {
   });
   tearDown(() => database.close());
 
-  Future<int> add(ImportedJournal imported) =>
-      journal.addImported(imported, colors: _colors);
+  Future<int> add(
+    ImportedJournal imported, {
+    Set<ImportedEntry> chosen = const {},
+  }) async {
+    final result = await journal.addImported(
+      imported,
+      agreed: await journal.planImport(imported),
+      chosen: chosen,
+      colors: _colors,
+    );
+    return result.added!.length;
+  }
+
+  Future<List<ImportedEntry>> newIn(ImportedJournal imported) async =>
+      (await journal.planImport(imported)).missing;
   Future<List<EntryRow>> rows() => database.select(database.entries).get();
   Future<EntryRow> row() async => (await rows()).single;
   Future<List<OutboxRow>> outbox() => database.select(database.outbox).get();
@@ -311,17 +325,17 @@ void main() {
         _entry('a', folder: 'Work', tags: ['cold']),
         _entry('b', title: 'Rain'),
       ]);
-      expect(await journal.newIn(imported), hasLength(2));
+      expect(await newIn(imported), hasLength(2));
       expect(await add(imported), 2);
       final before = ['${await rows()}', '${await outbox()}'];
 
-      expect(await journal.newIn(imported), isEmpty);
+      expect(await newIn(imported), isEmpty);
       expect(await add(imported), 0);
       expect(['${await rows()}', '${await outbox()}'], before);
     });
 
     test('looking for what is new changes nothing', () async {
-      await journal.newIn(_from([_entry('a', folder: 'Work')]));
+      await newIn(_from([_entry('a', folder: 'Work')]));
       expect(await rows(), isEmpty);
       expect(await outbox(), isEmpty);
       expect(await journal.watchFolders().first, isEmpty);
@@ -330,7 +344,7 @@ void main() {
     test('adds only what is new since', () async {
       await add(_from([_entry('a')]));
       final later = _from([_entry('a'), _entry('b', title: 'Rain')]);
-      expect((await journal.newIn(later)).single.ref, 'b');
+      expect((await newIn(later)).single.ref, 'b');
       expect(await add(later), 1);
     });
 
@@ -364,7 +378,12 @@ void main() {
 
     final elsewhere = JournalDatabase(NativeDatabase.memory());
     addTearDown(elsewhere.close);
-    await Journal(elsewhere).addImported(imported, colors: _colors);
+    final other = Journal(elsewhere);
+    await other.addImported(
+      imported,
+      agreed: await other.planImport(imported),
+      colors: _colors,
+    );
     final there = await elsewhere.select(elsewhere.entries).getSingle();
 
     expect(there.id, here.id);
@@ -406,7 +425,7 @@ void main() {
       final backup = _from([
         _entry('a', mood: Mood.happy, tags: ['river']),
       ]);
-      expect(await journal.newIn(backup), isEmpty);
+      expect(await newIn(backup), isEmpty);
       expect(await rows(), hasLength(1));
       expect(await add(backup), 0);
 
@@ -489,7 +508,7 @@ void main() {
 
     test('is known without any words, such as when it had a photo', () async {
       final photo = _oldEntry('1', title: '', text: '');
-      expect(await journal.newIn(_from([photo], source: old)), hasLength(1));
+      expect(await newIn(_from([photo], source: old)), hasLength(1));
       await add(_from([_entry('a', title: '', text: '', mood: Mood.sad)]));
       expect(await add(_from([photo], source: old)), 0);
     });
@@ -523,7 +542,7 @@ void main() {
         _oldEntry('4', title: 'A run', text: ''),
         _oldEntry('5', day: _day.next, text: ''),
       ];
-      final missing = await journal.newIn(_from(entries, source: old));
+      final missing = await newIn(_from(entries, source: old));
       expect([for (final entry in missing) entry.ref], ['4', '5']);
     });
 
@@ -538,7 +557,7 @@ void main() {
         for (final day in days) _oldEntry('$day', day: day),
       ];
       Future<List<Day>> missing(ImportedJournal imported) async => [
-        for (final entry in await journal.newIn(imported)) entry.day,
+        for (final entry in await newIn(imported)) entry.day,
       ];
 
       test('is known on each, also if all were moved', () async {
@@ -591,7 +610,7 @@ void main() {
           _entry('a', day: second),
           _entry('b', day: second, time: const ClockTime(9, 0)),
         ];
-        final missing = await journal.newIn(_from(twice));
+        final missing = await newIn(_from(twice));
         expect([for (final entry in missing) entry.ref], ['b']);
       });
     });
@@ -608,4 +627,316 @@ void main() {
       expect(await add(_from([own], source: old)), 1);
     });
   });
+
+  /// Writes an entry in the app, on the day of the imported ones.
+  Future<void> write(String id, {String title = 'A walk', String text = ''}) =>
+      journal.saveEntry(
+        id,
+        EntryContent(
+          kind: EntryKind.entry,
+          day: _day,
+          time: _nine,
+          title: title,
+          body: EntryBody.plain(text),
+        ),
+      );
+
+  group('only what someone has agreed to is added:', () {
+    test('not what is new since they were asked', () async {
+      await write('mine', text: 'By the river.');
+      final imported = _from([_entry('a', folder: 'Work')]);
+      final agreed = await journal.planImport(imported);
+      expect(agreed.missing, isEmpty);
+      expect(agreed.same, hasLength(1));
+      await journal.deleteEntry('mine');
+      final before = ['${await rows()}', '${await outbox()}'];
+
+      final (:plan, :added) = await journal.addImported(
+        imported,
+        agreed: agreed,
+        colors: _colors,
+      );
+      expect(added, isNull);
+      expect(plan.missing, imported.entries);
+      expect(['${await rows()}', '${await outbox()}'], before);
+      expect(await journal.watchFolders().first, isEmpty);
+
+      final again = await journal.addImported(
+        imported,
+        agreed: plan,
+        colors: _colors,
+      );
+      expect(again.added, imported.entries);
+      expect(await list(), hasLength(1));
+    });
+
+    test('nor what came some other way since', () async {
+      final imported = _from([_entry('a'), _entry('b', title: 'Rain')]);
+      final agreed = await journal.planImport(imported);
+      await write('mine', text: 'By the river.');
+      final (:plan, :added) = await journal.addImported(
+        imported,
+        agreed: agreed,
+        colors: _colors,
+      );
+      expect(added, isNull);
+      expect([for (final entry in plan.missing) entry.ref], ['b']);
+      expect(await rows(), hasLength(1));
+    });
+  });
+
+  group('spaces between words', () {
+    test('count, but not how many there are', () async {
+      await write('mine', text: 'now here');
+      for (final text in ['nowhere', 'no where', 'n o w h e r e']) {
+        expect(await newIn(_from([_entry('a', text: text)])), hasLength(1));
+      }
+      for (final text in ['now\nhere', 'now\n\n  here', ' now\u00a0here ']) {
+        expect(await newIn(_from([_entry('a', text: text)])), isEmpty);
+      }
+    });
+
+    test('count for what the old Privatium had from Diaro too', () async {
+      await add(_from([_entry('a', text: 'now here')]));
+      final old = [_oldEntry('1', text: 'nowhere')];
+      expect(
+        await newIn(_from(old, source: EntrySource.privatium)),
+        hasLength(1),
+      );
+    });
+  });
+
+  group('one that was skipped before', () {
+    /// As it is after an import that has taken "nowhere" for "now here".
+    Future<ImportedJournal> skipped() async {
+      final imported = _from([
+        _entry('a', text: 'nowhere', folder: 'Work', tags: ['cold']),
+      ]);
+      await write('mine', text: 'nowhere');
+      expect(await add(imported), 0);
+      await write('mine', text: 'now here');
+      return imported;
+    }
+
+    test('can be looked at again, and is not added by itself', () async {
+      final imported = await skipped();
+      final plan = await journal.planImport(imported);
+      expect(plan.missing, isEmpty);
+      final (:entry, :reason) = plan.unsure.single;
+      expect(entry, imported.entries.single);
+      expect(reason, contains('skipped before'));
+      expect(reason, isNot(contains('nowhere')));
+      final before = ['${await rows()}', '${await outbox()}'];
+      expect(await add(imported), 0);
+      expect(['${await rows()}', '${await outbox()}'], before);
+    });
+
+    test('takes the place of its tombstone once it is chosen', () async {
+      final imported = await skipped();
+      final tombstone = (await rows()).last;
+      expect(await add(imported, chosen: {...imported.entries}), 1);
+      final entry = (await rows()).last;
+      expect(await rows(), hasLength(2));
+      expect(entry.id, tombstone.id);
+      expect((entry.bodyText, entry.deletedHlc), ('nowhere', null));
+      expect(entry.madeFrom, [tombstone.updatedHlc]);
+      expect(entry.tagIds, hasLength(1));
+      final waiting = [
+        for (final row in await outbox())
+          if (row.recordId == entry.id) jsonDecode(row.payload),
+      ];
+      expect(waiting, [entryRecord(entry)]);
+      expect((await list(const EntryFilter(words: 'nowhere'))), hasLength(1));
+
+      final plan = await journal.planImport(imported);
+      expect([plan.missing, plan.unsure], [isEmpty, isEmpty]);
+    });
+
+    test('is not brought up while another one says it', () async {
+      await write('mine', text: 'By the river.');
+      final imported = _from([_entry('a')]);
+      await add(imported);
+      expect((await journal.planImport(imported)).unsure, isEmpty);
+    });
+
+    test('nor if someone deleted it', () async {
+      final imported = await skipped();
+      await add(imported, chosen: {...imported.entries});
+      await journal.deleteEntry((await rows()).last.id);
+      expect((await journal.planImport(imported)).unsure, isEmpty);
+    });
+  });
+
+  group('rows with the same words', () {
+    const top = 'Date,Text,Folder,Tag,Mood,Location';
+    const inA = '2026-12-28,Gym,A,x,Happy,Manila';
+    const inB = '2026-12-28,Gym,B,,Sad,';
+    const inC = '2026-12-28,Gym,C,,,';
+    ImportedJournal csv(List<String> rows) =>
+        readDiaroCsv([top, ...rows].join('\n'));
+
+    /// What version 1.0.0 made of a file: the first row only.
+    Future<void> addAsBefore(String row) async {
+      final entry = csv([row]).entries.single;
+      await add(
+        _from([
+          ImportedEntry(
+            ref: entry.ref,
+            day: entry.day,
+            text: entry.text,
+            mood: entry.mood,
+            folder: entry.folder,
+            tags: entry.tags,
+            extras: entry.extras,
+          ),
+        ]),
+      );
+    }
+
+    Future<List<String?>> folders() async =>
+        [for (final entry in await list()) entry.folderName]..sort();
+
+    Future<List<List<String>>> planned(List<String> rows) async {
+      final plan = await journal.planImport(csv(rows));
+      return [
+        [for (final entry in plan.missing) entry.place],
+        [for (final each in plan.unsure) each.entry.place],
+      ];
+    }
+
+    test('are all kept if something else is different', () async {
+      expect(await add(csv([inA, inB])), 2);
+      expect(await folders(), ['A', 'B']);
+      expect(
+        {for (final row in await rows()) row.mood},
+        {Mood.happy, Mood.sad},
+      );
+    });
+
+    test('are known again, in any order', () async {
+      await add(csv([inA, inB]));
+      final before = ['${await rows()}', '${await outbox()}'];
+      for (final rows in [
+        [inA, inB],
+        [inB, inA],
+        [inB],
+        [inA],
+        [inA, inA, inB],
+      ]) {
+        expect(await planned(rows), [isEmpty, isEmpty], reason: '$rows');
+        expect(await add(csv(rows)), 0);
+      }
+      expect(['${await rows()}', '${await outbox()}'], before);
+      expect(await planned([inC, inB, inA]), [
+        ['Row 2'],
+        isEmpty,
+      ]);
+    });
+
+    test('get the same ids on every device, in any order', () async {
+      await add(csv([inA, inB]));
+      final here = {for (final row in await rows()) row.id};
+      final elsewhere = JournalDatabase(NativeDatabase.memory());
+      addTearDown(elsewhere.close);
+      final other = Journal(elsewhere);
+      final imported = csv([inB, inA]);
+      await other.addImported(
+        imported,
+        agreed: await other.planImport(imported),
+        colors: _colors,
+      );
+      final there = await elsewhere.select(elsewhere.entries).get();
+      expect({for (final row in there) row.id}, here);
+    });
+
+    test('are one if all of it is the same', () async {
+      expect(await add(csv([inA, inA])), 1);
+      // As before, so that nothing is imported twice after an update.
+      expect((await row()).sourceRef, csv([inA]).entries.single.ref);
+      expect(await planned(['2026-12-28,Gym, a ,"X, x",happy,Manila', inA]), [
+        isEmpty,
+        isEmpty,
+      ]);
+    });
+
+    test('one that was only put in another folder is not new', () async {
+      await add(csv([inA]));
+      expect(await planned([inB]), [isEmpty, isEmpty]);
+    });
+
+    for (final rows in [
+      [inA, inB],
+      [inB, inA],
+    ]) {
+      final order = rows.first == inA ? 'first' : 'last';
+      test('the one that is there from before is known, $order', () async {
+        await addAsBefore(inA);
+        expect(await planned(rows), [
+          [rows.first == inA ? 'Row 3' : 'Row 2'],
+          isEmpty,
+        ]);
+        expect(await add(csv(rows)), 1);
+        expect(await folders(), ['A', 'B']);
+        expect(await planned(rows), [isEmpty, isEmpty]);
+
+        // Also after someone has changed it.
+        final old = await entryIn(journal, 'A');
+        await journal.saveEntry(old.$1, old.$2.copyWith(tagIds: const []));
+        expect(await planned(rows), [isEmpty, isEmpty]);
+        expect(await planned([...rows, inC]), [isEmpty, isNotEmpty]);
+      });
+    }
+
+    test('are shown with their numbers if nobody can tell', () async {
+      await addAsBefore(inA);
+      final (id, content) = await entryIn(journal, 'A');
+      await journal.saveEntry(id, content.copyWith(tagIds: const []));
+      expect(await planned([inA, inB]), [
+        isEmpty,
+        ['Row 2', 'Row 3'],
+      ]);
+      final imported = csv([inA, inB]);
+      final plan = await journal.planImport(imported);
+      expect(plan.unsure.first.reason, contains('Row 2, Row 3'));
+      expect(plan.unsure.first.reason, isNot(contains('Gym')));
+      expect(await add(imported), 0);
+
+      expect(await add(imported, chosen: {imported.entries.last}), 1);
+      expect(await folders(), ['A', 'B']);
+      expect(await planned([inA, inB]), [isEmpty, isEmpty]);
+    });
+
+    test('are the same as others that say it, if there are enough', () async {
+      await add(
+        _from([
+          for (final ref in ['a', 'b'])
+            ImportedEntry(ref: ref, day: const Day(2026, 12, 28), text: 'Gym'),
+        ]),
+      );
+      expect(await planned([inA, inB]), [isEmpty, isEmpty]);
+      expect(await planned([inA, inB, inC]), [isEmpty, hasLength(3)]);
+    });
+
+    test('are the same as what the old Privatium had, one each', () async {
+      ImportedEntry old(String ref) =>
+          _oldEntry(ref, day: const Day(2026, 12, 27), title: '', text: 'Gym');
+      const source = EntrySource.privatium;
+      await add(_from([old('1')], source: source));
+      expect(await planned([inA]), [isEmpty, isEmpty]);
+      expect(await planned([inA, inB]), [
+        isEmpty,
+        ['Row 2', 'Row 3'],
+      ]);
+      await journal.deleteEntry((await row()).id);
+      await add(_from([old('2'), old('3')], source: source));
+      expect(await planned([inA, inB]), [isEmpty, isEmpty]);
+    });
+  });
+}
+
+/// The entry that is in the folder called [folder].
+Future<(String, EntryContent)> entryIn(Journal journal, String folder) async {
+  final all = await journal.watchEntries(const EntryFilter(), limit: 9).first;
+  final id = all.firstWhere((entry) => entry.folderName == folder).id;
+  return (id, (await journal.readEntry(id))!.content);
 }

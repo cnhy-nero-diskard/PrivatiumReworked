@@ -138,9 +138,17 @@ sealed class NameRecord extends SyncRecord {
   bool replaces(NameRecord here) => switch (hlc.compareTo(here.hlc)) {
     // When three devices have made the same name, two of them can replace it by
     // different ones at the same time.
-    0 => (mergedInto ?? '').compareTo(here.mergedInto ?? '') < 0,
+    0 when mergedInto != here.mergedInto =>
+      (mergedInto ?? '').compareTo(here.mergedInto ?? '') < 0,
+    // Two copies of a device could give a name the same stamp: see Merge. Any
+    // order will do, if it is the same everywhere.
+    0 => jsonEncode(record).compareTo(jsonEncode(here.record)) > 0,
     final order => order > 0,
   };
+
+  /// Whether both are the same version.
+  bool isSameAs(NameRecord other) =>
+      hlc == other.hlc && jsonEncode(record) == jsonEncode(other.record);
 }
 
 final class FolderRecord extends NameRecord {

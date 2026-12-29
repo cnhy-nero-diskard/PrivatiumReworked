@@ -7,8 +7,17 @@
 // The application's name. By default this is also the title of the Flutter window.
 PRODUCT_NAME = Privatium
 
-// The application's bundle identifier
+// What the menu bar calls it, to tell the two below apart.
+APP_NAME = Privatium
+APP_NAME[config=Debug] = Privatium debug
+APP_NAME[config=Profile] = Privatium debug
+
+// The application's bundle identifier. macOS keeps the data of each one in a folder of its own,
+// so only a release build ever opens the real journal. The others are an app of their own, as on
+// Android. tool/check_identity.sh checks what comes out of this.
 PRODUCT_BUNDLE_IDENTIFIER = io.github.cnhynerodiskard.privatium
+PRODUCT_BUNDLE_IDENTIFIER[config=Debug] = io.github.cnhynerodiskard.privatium.debug
+PRODUCT_BUNDLE_IDENTIFIER[config=Profile] = io.github.cnhynerodiskard.privatium.debug
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 cnhy-nero-diskard. Licensed under the Apache License 2.0.

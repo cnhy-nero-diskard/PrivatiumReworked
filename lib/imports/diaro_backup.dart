@@ -36,8 +36,8 @@ ImportedJournal readDiaroBackup(String xml) {
   final entries = <ImportedEntry>[];
   final leftOut = <LeftOutRow>[];
   for (final (at, row) in rows.indexed) {
-    void leaveOut(String reason) =>
-        leftOut.add(LeftOutRow('Entry ${at + 1} in the file', reason));
+    final place = 'Entry ${at + 1} in the file';
+    void leaveOut(String reason) => leftOut.add(LeftOutRow(place, reason));
 
     final id = row.value('uid');
     if (id.isEmpty) {
@@ -61,6 +61,7 @@ ImportedJournal readDiaroBackup(String xml) {
     entries.add(
       ImportedEntry(
         ref: id,
+        place: place,
         day: Day.of(moment),
         time: ClockTime.of(moment),
         title: oneLine(row['title'] ?? ''),

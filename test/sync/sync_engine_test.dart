@@ -17,6 +17,7 @@ import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 
+import '../support/import_files.dart';
 import '../support/memory_storage.dart';
 import '../support/sync_device.dart';
 
@@ -764,6 +765,88 @@ void main() {
       });
     });
 
+    group('that two devices write without seeing the other one,', () {
+      late SyncDevice a;
+      late SyncDevice b;
+
+      /// Each of the two has an entry that is only in its own snapshot. The
+      /// folder doesn't show what the first one has uploaded to the other.
+      Future<void> write({required bool isBFirst}) async {
+        a = device();
+        b = device();
+        await a.run();
+        await b.run();
+        final (first, other) = isBFirst ? (b, a) : (a, b);
+        await first.write('first');
+        await first.run();
+        folder.remove(folder.ops.single);
+        // It misses that file, and makes up for it.
+        await first.run();
+        folder.hidden.add(folder.snapshots.single);
+        await other.write('second');
+        await other.engine(sendsAll: true).sync();
+        folder.remove(folder.ops.single);
+        folder.hidden.clear();
+        expect(folder.snapshots, hasLength(2));
+      }
+
+      for (final isBFirst in [false, true]) {
+        final order = isBFirst ? 'B then A' : 'A then B';
+        test('are both read by a new device, $order', () async {
+          await write(isBFirst: isBFirst);
+          final c = device();
+          expect(await c.run(), isEmpty);
+          expect(await c.shown(), ['Title: first', 'Title: second']);
+          // Both stay offline, and the next one still finds all of it.
+          final d = device();
+          expect(await d.run(), isEmpty);
+          expect(await d.everything(), await c.everything());
+          await settle([a, b, c, d]);
+        });
+
+        test('are read once, $order', () async {
+          await write(isBFirst: isBFirst);
+          final c = device();
+          await c.run();
+          final read = c.storage.requests.where(
+            (request) => request.startsWith('read snap.'),
+          );
+          expect(read, hasLength(2));
+          for (var times = 0; times < 3; times++) {
+            c.storage.requests.clear();
+            expect(await c.run(), isEmpty);
+            expect(c.storage.requests, ['list']);
+          }
+        });
+      }
+
+      test('are both read by a device that knew only the newest', () async {
+        await write(isBFirst: false);
+        folder.hidden.add(folder.snapshots.first);
+        final c = device();
+        await c.run();
+        expect(await c.shown(), ['Title: second']);
+        folder.hidden.clear();
+        expect(await c.run(), isEmpty);
+        expect(await c.shown(), ['Title: first', 'Title: second']);
+      });
+    });
+
+    test('one is from its device, also when the clock was put back', () async {
+      final a = device()..ahead = const Duration(hours: 2);
+      await a.write('one');
+      await a.run();
+      a.ahead = Duration.zero;
+      await a.engine(sendsAll: true).sync();
+      final id = await a.sync.deviceId();
+      final [name] = folder.snapshots;
+      expect(SyncFileName.deviceOfSnapshot(name), id);
+      expect((await a.sync.snapshots())[name], {id: 1});
+      final b = device();
+      await b.run();
+      expect(await b.shown(), ['Title: one']);
+    });
+
     test('one helps a device that is stuck at a gap', () async {
       final a = device();
       final b = device();
@@ -885,6 +968,72 @@ void main() {
       expect(await c.run(), isEmpty);
       await settle([a, b, c]);
       expect(await c.shown(), ['Title: one', 'Title: three', 'Title: two']);
+    });
+
+    group('of the last files, only as many go as may at once:', () {
+      /// A device with three files that wait, and how large those are.
+      Future<(SyncDevice, List<int>)> withThree() async {
+        final a = device();
+        await a.run();
+        // The second one is larger than the others.
+        for (final text in ['one', 'two ' * 5000, 'three']) {
+          await a.write(text);
+          final last = await a.sync.lastWaiting();
+          expect(await a.sync.sealNext(sealer, last: last!), isTrue);
+        }
+        final files = (await a.sync.uploadFiles(most: 1 << 30)).files;
+        expect(files.keys, [1, 2, 3]);
+        final sizes = [for (final file in files.values) file.length];
+        expect(sizes[1], greaterThan(sizes[0]));
+        return (a, sizes);
+      }
+
+      test(
+        'all that fit exactly, and one byte less is one file less',
+        () async {
+          final (a, [one, two, three]) = await withThree();
+          for (final (most, seqs) in [
+            (one + two + three, [1, 2, 3]),
+            (one + two + three - 1, [1, 2]),
+            (one + two, [1, 2]),
+            (one + two - 1, [1]),
+            (one, [1]),
+          ]) {
+            final files = (await a.sync.uploadFiles(most: most)).files;
+            expect(files.keys, seqs, reason: '$most');
+            final size = files.values.fold(
+              0,
+              (size, each) => size + each.length,
+            );
+            expect(size, lessThanOrEqualTo(most));
+          }
+        },
+      );
+
+      test('none if the first is too large, although others fit', () async {
+        final (a, sizes) = await withThree();
+        expect((await a.sync.uploadFiles(most: sizes[0] - 1)).files, isEmpty);
+        await a.sync.haveUploaded(1);
+        // The third one would fit, but nobody could read it before the second.
+        final most = sizes[2];
+        expect((await a.sync.uploadFiles(most: most)).files, isEmpty);
+        expect(await SealedChanges.of(a.sync, sealer, most: most), isNull);
+        expect(await a.sync.uploads(), [2, 3]);
+      });
+
+      test('the rest goes with the next sync', () async {
+        final (a, sizes) = await withThree();
+        final rest = await SealedChanges.of(a.sync, sealer, most: sizes[0]);
+        await rest!.send(a.storage);
+        expect(folder.ops, hasLength(1));
+        final b = device();
+        await b.run();
+        expect(await b.shown(), ['Title: one']);
+        expect(await a.run(), isEmpty);
+        expect(folder.ops, hasLength(3));
+        await settle([a, b]);
+        expect(await b.shown(), hasLength(3));
+      });
     });
 
     test('a device that was put back takes no number twice', () async {
@@ -1113,6 +1262,81 @@ void main() {
         'Title: from its twin',
         'Title: one',
       ]);
+    });
+  });
+
+  group('a copy of a device that changes the same entry', () {
+    /// A device whose clock was two hours ahead until now, a copy of it, and the
+    /// entry that both have.
+    Future<(SyncDevice, SyncDevice, String)> twins({
+      bool asVersion100 = false,
+    }) async {
+      final a = asVersion100
+          ? await SyncDevice.asVersion100(sealer, folder)
+          : device();
+      a.ahead = const Duration(hours: 2);
+      final id = await a.write('original');
+      await a.run();
+      final twin = await a.copy(writerId: asVersion100 ? a.writerId : null);
+      a.ahead = Duration.zero;
+      return (a, twin, id);
+    }
+
+    Future<String> stampOf(SyncDevice device, String id) async {
+      final entries = device.database.select(device.database.entries);
+      final row = await (entries..where((row) => row.id.equals(id)))
+          .getSingle();
+      return row.updatedHlc;
+    }
+
+    Matcher hasBoth(String one, String other) => unorderedEquals([
+      anyOf('Title: $one', 'Title: $other'),
+      anyOf('Title (conflict copy): $one', 'Title (conflict copy): $other'),
+    ]);
+
+    // Until this version, both changes got the same stamp.
+    for (final asVersion100 in [false, true]) {
+      for (final isSealed in [false, true]) {
+        final how = [
+          if (asVersion100) 'with the same stamp',
+          if (isSealed) 'sealed before it syncs',
+        ].join(', ');
+        test('keeps both texts once${how.isEmpty ? '' : ', $how'}', () async {
+          final (a, twin, id) = await twins(asVersion100: asVersion100);
+          await a.write('first', id: id);
+          await a.run();
+          await twin.write('second', id: id);
+          expect(await stampOf(a, id) == await stampOf(twin, id), asVersion100);
+          if (isSealed) {
+            expect(await SealedChanges.of(twin.sync, sealer), isNotNull);
+            expect(await twin.sync.uploads(), hasLength(1));
+          }
+          final c = device();
+          await settle([twin, a, c]);
+          for (final each in [a, twin, c]) {
+            final shown = await each.shown();
+            expect(shown, hasLength(2));
+            expect(shown, hasBoth('first', 'second'));
+          }
+          // One that comes later gets the same from the same files.
+          final late = device();
+          await late.run();
+          expect(await late.everything(), await a.everything());
+        });
+      }
+    }
+
+    test('loses nothing to what the other one writes after that', () async {
+      final (a, twin, id) = await twins(asVersion100: true);
+      await a.write('first', id: id);
+      await a.run();
+      await a.write('first, and more', id: id);
+      await a.run();
+      await twin.write('second', id: id);
+      final c = device();
+      await settle([twin, a, c]);
+      final shown = [for (final entry in await c.shown()) entry.split(': ')[1]];
+      expect(shown, containsAll(['first, and more', 'second']));
     });
   });
 
@@ -1372,7 +1596,7 @@ void main() {
 
     Future<int> import(SyncDevice device, String ref) {
       folder.pass(const Duration(minutes: 1));
-      return device.journal.addImported(from(ref), colors: const [1]);
+      return addNew(device.journal, from(ref));
     }
 
     test('the same file is there once', () async {

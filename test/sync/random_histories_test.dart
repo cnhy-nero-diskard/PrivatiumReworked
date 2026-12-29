@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/entry.dart';
@@ -84,9 +85,12 @@ final class _GivenNames {
 
 /// What the users of a journal have in common.
 final class _History {
-  _History(this.random);
+  _History(this.random, {required this.writers});
 
   final Random random;
+
+  /// For the ids that stamps have, so that a seed is always the same history.
+  final Random writers;
   final folder = MemoryFolder();
   final names = _GivenNames();
 
@@ -324,7 +328,7 @@ final class _User {
     final JournalSync(:hasChanges, :uploadFiles) = device.sync;
     final (:deviceId, :files) = await uploadFiles(most: 1 << 30);
     backup = (
-      device: await device.copy()
+      device: await device.copy(writerId: newDeviceId(random: _history.writers))
         ..ahead = device.ahead,
       unsent: {
         if (await hasChanges()) ...await _shownTexts(),
@@ -381,11 +385,22 @@ void main() {
     test('history $seed', () async {
       final random = Random(seed);
       final sealer = sealerFor(await VaultCrypto.load());
-      final history = _History(random);
+      final history = _History(random, writers: Random(seed ^ 0x2545f491));
       final _History(:folder, :names, :unreplaced) = history;
       final users = [
         for (var at = 0; at < 2 + seed % 2; at++)
-          _User('ABC'[at], SyncDevice(sealer, folder), history),
+          _User(
+            'ABC'[at],
+            SyncDevice(
+              sealer,
+              folder,
+              database: JournalDatabase(
+                NativeDatabase.memory(),
+                writerId: newDeviceId(random: history.writers),
+              ),
+            ),
+            history,
+          ),
       ];
       for (final user in users) {
         // Of two stamps at the same time, it decides which one is higher.
@@ -397,6 +412,11 @@ void main() {
       // One of them may be a little slow, or quick. And it may be a new one, to
       // which nothing happens before there is a lot already.
       users.last.device.ahead = Duration(seconds: random.nextInt(400) - 200);
+      // In others, a clock is hours ahead for a while. After that, the device
+      // and its copies go on from the same stamp. This has numbers of its own
+      // too, like the damage below.
+      final clocks = Random(seed ^ 0x5bd1e995);
+      final hasWrongClock = clocks.nextInt(3) == 0;
       final startsAt = random.nextInt(3) == 0 ? random.nextInt(60) : 0;
       var wasHidden = false;
       // In some of them, snapshots get damaged. This has numbers of its own, so
@@ -416,7 +436,9 @@ void main() {
         expect(
           [
             for (final problem in user.problems)
-              if (problem is! UnreadableChanges || !problem.isSnapshot) problem,
+              if (problem is! WrongClock &&
+                  (problem is! UnreadableChanges || !problem.isSnapshot))
+                problem,
           ],
           folder.wasEmptied || wasHidden || damaged.isNotEmpty
               ? everyElement(isA<MissingChanges>())
@@ -424,6 +446,17 @@ void main() {
         );
         if (damaged.isEmpty) {
           expect(user.problems, everyElement(isNot(isA<UnreadableChanges>())));
+        }
+        if (hasWrongClock && clocks.nextInt(6) == 0) {
+          final device = users[clocks.nextInt(users.length)].device;
+          device.ahead = clocks.nextBool()
+              ? Duration.zero
+              : Duration(hours: 1 + clocks.nextInt(3));
+        }
+        if (hasWrongClock && clocks.nextInt(12) == 0) {
+          if (folder.snapshots.lastOrNull case final late?) {
+            folder.hidden.add(late);
+          }
         }
         if (getsDamaged && damage.nextInt(8) == 0) {
           if (folder.snapshots.lastOrNull case final newest?
