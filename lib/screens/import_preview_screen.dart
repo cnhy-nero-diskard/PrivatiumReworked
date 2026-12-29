@@ -11,20 +11,20 @@ import '../widgets/page_keys.dart';
 /// What an import has found, before any of it is added. After that, it says what
 /// was.
 class ImportPreviewScreen extends StatefulWidget {
-  const ImportPreviewScreen._(this.journal, this.imported, this.entries);
+  const ImportPreviewScreen._(this.journal, this.imported, this.plan);
 
   final Journal journal;
   final ImportedJournal imported;
 
-  /// Those that would be added.
-  final List<ImportedEntry> entries;
+  /// What would be done, as the journal was when the page was opened.
+  final ImportPlan plan;
 
   static void open(
     BuildContext context,
     Journal journal,
     ImportedJournal imported,
-    List<ImportedEntry> entries,
-  ) => openPage(context, ImportPreviewScreen._(journal, imported, entries));
+    ImportPlan plan,
+  ) => openPage(context, ImportPreviewScreen._(journal, imported, plan));
 
   @override
   State<ImportPreviewScreen> createState() => _ImportPreviewScreenState();
@@ -32,19 +32,45 @@ class ImportPreviewScreen extends StatefulWidget {
 
 class _ImportPreviewScreenState extends State<ImportPreviewScreen>
     with ActionState {
-  /// How many entries were added, once they were.
-  int? _added;
+  /// What is on the page, which is all that anyone can agree to.
+  late ImportPlan _plan = widget.plan;
+
+  /// Those to add although they may be there already.
+  final _chosen = <ImportedEntry>{};
+
+  /// Whether the journal has changed while this was on the screen, so that
+  /// [_plan] isn't what it was.
+  bool _hasChanged = false;
+
+  /// What was added, once it was.
+  List<ImportedEntry>? _added;
+
+  /// Those that the button adds.
+  int get _count => _plan.missing.length + _chosen.length;
 
   void _add() => run(() async {
-    final added = await widget.journal.addImported(
+    final (:plan, :added) = await widget.journal.addImported(
       widget.imported,
+      agreed: _plan,
+      chosen: {..._chosen},
       colors: [...folderColors.values],
     );
     if (!mounted) return;
+    if (added == null) {
+      // Such as when a sync has just deleted what was the same.
+      return setState(() {
+        _plan = plan;
+        _chosen.retainAll([for (final each in plan.unsure) each.entry]);
+        _hasChanged = true;
+      });
+    }
     // It was still written down that all of them are there.
-    if (widget.entries.isEmpty) return _finish();
+    if (added.isEmpty) return _finish();
     setState(() => _added = added);
   });
+
+  void _choose(ImportedEntry entry, bool isChosen) =>
+      setState(() => isChosen ? _chosen.add(entry) : _chosen.remove(entry));
 
   /// Back to the journal, to see them.
   void _finish() => Navigator.of(context).popUntil((route) => route.isFirst);
@@ -52,7 +78,9 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
   @override
   Widget build(BuildContext context) {
     final leftOut = widget.imported.leftOut;
-    final isDone = _added != null || widget.entries.isEmpty;
+    // There is nothing more to choose after that.
+    final unsure = _added == null ? _plan.unsure : const <UnsureEntry>[];
+    final isDone = _added != null || _count == 0;
     return PopScope(
       canPop: !busy,
       child: Scaffold(
@@ -65,13 +93,18 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                 Expanded(
                   child: ListView.builder(
                     // A great many can be left out.
-                    itemCount: 1 + leftOut.length,
-                    itemBuilder: (context, at) => at == 0
-                        ? _summary(context)
-                        : ListTile(
-                            title: Text(leftOut[at - 1].place),
-                            subtitle: Text(leftOut[at - 1].reason),
-                          ),
+                    itemCount: 1 + unsure.length + leftOut.length,
+                    itemBuilder: (context, at) {
+                      if (at == 0) return _summary(context);
+                      if (at <= unsure.length) {
+                        return _choice(context, unsure[at - 1]);
+                      }
+                      final row = leftOut[at - 1 - unsure.length];
+                      return ListTile(
+                        title: Text(row.place),
+                        subtitle: Text(row.reason),
+                      );
+                    },
                   ),
                 ),
                 SafeArea(
@@ -86,7 +119,7 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                         ActionButton(
                           label: isDone
                               ? 'Done'
-                              : 'Add ${countOfEntries(widget.entries.length)}',
+                              : 'Add ${countOfEntries(_count)}',
                           busy: busy,
                           onPressed: _added == null ? _add : _finish,
                         ),
@@ -102,10 +135,35 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
     );
   }
 
+  /// One that may be in the journal already, to decide about.
+  Widget _choice(BuildContext context, UnsureEntry unsure) {
+    final (:entry, :reason) = unsure;
+    final words = entry.title.isEmpty ? entry.text : entry.title;
+    final about = [
+      if (entry.place.isNotEmpty) entry.place,
+      shortDayText(context, entry.day),
+      if (entry.time case final time?) timeText(context, time),
+      ?entry.folder,
+      for (final tag in entry.tags) '#$tag',
+    ].join(' · ');
+    return CheckboxListTile(
+      value: _chosen.contains(entry),
+      onChanged: busy ? null : (value) => _choose(entry, value!),
+      title: Text(
+        words.isEmpty ? 'Without words' : words,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text('$about\n$reason'),
+    );
+  }
+
   /// How many of each there are, with a reason for those that aren't added.
   Widget _summary(BuildContext context) {
-    final entries = widget.entries;
     final imported = widget.imported;
+    final added = _added;
+    final entries = added ?? _plan.missing;
+    final unsure = _plan.unsure.length;
     final days = [for (final entry in entries) entry.day]..sort();
     final timeless = entries.where((entry) => entry.wasFromDiaro).length;
     return Column(
@@ -115,25 +173,36 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
           padding: const EdgeInsets.all(16),
           child: Semantics(
             liveRegion: true,
-            child: Text(
-              _added != null
-                  ? 'All done'
-                  : entries.isEmpty
-                  ? 'Nothing new'
-                  : 'Add these entries?',
-              style: Theme.of(context).textTheme.headlineSmall,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                Text(
+                  added != null
+                      ? 'All done'
+                      : entries.isEmpty
+                      ? 'Nothing new'
+                      : 'Add these entries?',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                if (_hasChanged && added == null)
+                  const Text(
+                    'Your journal has changed in the meantime, and nothing was '
+                    'added yet. Look at this again.',
+                  ),
+              ],
             ),
           ),
         ),
         _Count(
-          _added ?? entries.length,
-          title: _added == null ? 'To add' : 'Added',
+          entries.length,
+          title: added == null ? 'To add' : 'Added',
           text: days.isEmpty
               ? null
               : 'From ${shortDayText(context, days.first)} to '
                     '${shortDayText(context, days.last)}',
         ),
-        if (timeless > 0 && _added == null)
+        if (timeless > 0 && added == null)
           _Count(
             timeless,
             title: 'Without a time',
@@ -142,7 +211,9 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                 'you have a file from there, import that first.',
           ),
         _Count(
-          imported.entries.length - entries.length,
+          imported.entries.length -
+              entries.length -
+              (added == null ? unsure : 0),
           title: 'Skipped',
           text: 'In your journal already, or imported before',
         ),
@@ -159,7 +230,16 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
             title: 'Photos and other files',
             text: 'Not imported, so keep the backup for them',
           ),
-        if (imported.leftOut.isNotEmpty) const Divider(),
+        if (unsure > 0 && added == null)
+          _Count(
+            unsure,
+            title: 'Not sure',
+            text:
+                'They may be in your journal already. Choose those below that '
+                'you want to add.',
+          ),
+        if (imported.leftOut.isNotEmpty || unsure > 0 && added == null)
+          const Divider(),
       ],
     );
   }

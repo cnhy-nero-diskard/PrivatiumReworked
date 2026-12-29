@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/imported.dart';
+import 'package:privatium/data/journal.dart';
 import 'package:privatium/imports/zip.dart';
 
 /// A file that is only in memory.
@@ -107,3 +108,14 @@ Map<String, Object?> told(ImportedEntry entry) => {
 List<String> toldLeftOut(ImportedJournal imported) => [
   for (final row in imported.leftOut) '${row.place}: ${row.reason}',
 ];
+
+/// Adds what is new in [imported], as someone who agrees to it at once. Returns
+/// how many entries that were.
+Future<int> addNew(Journal journal, ImportedJournal imported) async {
+  final result = await journal.addImported(
+    imported,
+    agreed: await journal.planImport(imported),
+    colors: const [1, 2],
+  );
+  return result.added!.length;
+}

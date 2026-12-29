@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/journal.dart';
 import '../sync/sync.dart';
 import '../vault/vault.dart';
+import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
@@ -12,11 +13,19 @@ import 'new_recovery_code_screen.dart';
 import 'sync_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.vault, required this.sync});
 
   final Vault vault;
   final Sync sync;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> with ActionState {
+  Vault get vault => widget.vault;
+  Sync get sync => widget.sync;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -34,17 +43,26 @@ class SettingsScreen extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: SegmentedButton<Duration>(
-                  segments: [
-                    for (final choice in Vault.autoLockChoices)
-                      ButtonSegment(
-                        value: choice,
-                        label: Text('${choice.inMinutes} min'),
-                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    SegmentedButton<Duration>(
+                      segments: [
+                        for (final choice in Vault.autoLockChoices)
+                          ButtonSegment(
+                            value: choice,
+                            label: Text('${choice.inMinutes} min'),
+                          ),
+                      ],
+                      // What is written, whatever was pressed.
+                      selected: {vault.autoLockAfter},
+                      onSelectionChanged: (choice) =>
+                          attempt(() => vault.setAutoLockAfter(choice.single)),
+                    ),
+                    if (problem case final problem?)
+                      ProblemText("That wasn't changed. $problem"),
                   ],
-                  selected: {vault.autoLockAfter},
-                  onSelectionChanged: (choice) =>
-                      vault.setAutoLockAfter(choice.single),
                 ),
               ),
               BiometricSwitch(

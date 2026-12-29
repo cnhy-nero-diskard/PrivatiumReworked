@@ -15,7 +15,7 @@ import 'sync_files.dart';
 final class SealedChanges {
   SealedChanges._(this._deviceId, this._files);
 
-  /// As much as this is sent at most. The rest goes with the next sync.
+  /// As many bytes as this has at most. The rest goes with the next sync.
   static const _most = 8 << 20;
 
   final String _deviceId;
@@ -23,14 +23,15 @@ final class SealedChanges {
   /// By their numbers, in order.
   final Map<int, Uint8List> _files;
 
-  /// Null if everything has been sent.
+  /// Null if everything has been sent, or if already the first file is too much.
   static Future<SealedChanges?> of(
     JournalSync journal,
-    FileSealer sealer,
-  ) async {
+    FileSealer sealer, {
+    int most = _most,
+  }) async {
     final last = await journal.lastWaiting() ?? 0;
     while (await journal.sealNext(sealer, last: last)) {}
-    final (:deviceId, :files) = await journal.uploadFiles(most: _most);
+    final (:deviceId, :files) = await journal.uploadFiles(most: most);
     return files.isEmpty ? null : SealedChanges._(deviceId, files);
   }
 

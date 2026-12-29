@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../data/columns.dart';
 import '../data/day.dart';
 import '../data/entry.dart';
+import '../data/entry_draft.dart';
 import '../data/ids.dart';
 import '../data/journal.dart';
 import '../data/journal_database.dart';
+import '../vault/drafts.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dates.dart';
@@ -216,7 +218,8 @@ class _EntryEditor extends StatefulWidget {
 }
 
 class _EntryEditorState extends State<_EntryEditor>
-    with ActionState, QuitGuard {
+    with ActionState, QuitGuard
+    implements DraftPage {
   /// How long a change may wait, so that writing isn't one save per letter.
   static const _pause = Duration(seconds: 2);
 
@@ -272,12 +275,16 @@ class _EntryEditorState extends State<_EntryEditor>
         .watchStamp(widget.id)
         .listen((_) => _follow(), onError: (_, _) {});
     _lifecycle = AppLifecycleListener(onInactive: _save);
-    widget.vault.addListener(_onVaultChange);
+    widget.vault
+      ..addListener(_onVaultChange)
+      ..addPage(this);
   }
 
   @override
   void dispose() {
-    widget.vault.removeListener(_onVaultChange);
+    widget.vault
+      ..removeListener(_onVaultChange)
+      ..removePage(this);
     _lifecycle.dispose();
     _saveSoon?.cancel();
     _bodyChanges.cancel();
@@ -288,10 +295,47 @@ class _EntryEditorState extends State<_EntryEditor>
     super.dispose();
   }
 
+  @override
+  Map<String, Object?>? get draft {
+    final wanted = _wanted;
+    // What is being saved right now may still fail.
+    if (_writes == 0 && wanted == _stored) return null;
+    return EntryDraft(
+      id: widget.id,
+      content: wanted,
+      newTags: _newTags,
+      madeFrom: _stamp,
+    ).toJson();
+  }
+
+  Future<bool>? _lastSave;
+
+  @override
+  Future<bool> get lastSave => _lastSave ?? Future.value(false);
+
   /// The vault tells this before it closes the file, which then waits for what
   /// is being saved.
   void _onVaultChange() {
-    if (widget.vault.status != VaultStatus.unlocked) _save();
+    if (widget.vault.status != VaultStatus.unlocked) {
+      _lastSave ??= _saveAndClose();
+    }
+  }
+
+  /// Like [_save], for when the page is about to go. It says whether everything
+  /// is in the journal, and takes as long as that needs.
+  Future<bool> _saveAndClose() async {
+    _saveSoon?.cancel();
+    _saveSoon = null;
+    final wanted = _wanted;
+    if (_writes == 0 && wanted == _stored) return true;
+    try {
+      await _write(wanted);
+      return true;
+    } catch (error, stack) {
+      // Without its message, which can quote the entry.
+      debugPrint('${error.runtimeType}\n$stack');
+      return false;
+    }
   }
 
   void _change(EntryContent content) {

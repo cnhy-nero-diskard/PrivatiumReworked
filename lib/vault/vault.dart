@@ -8,6 +8,7 @@ import '../sync/journal_sync.dart';
 import '../sync/sealed_file.dart';
 import '../sync/sync_engine.dart' show OtherJournal, SyncedKeyring;
 import 'biometric_seal.dart';
+import 'drafts.dart';
 import 'joined_files.dart';
 import 'keyring.dart';
 import 'recovery_code.dart';
@@ -30,6 +31,11 @@ enum VaultStatus {
   /// There is a journal, but keyring.enc is missing or can't be read. Setting
   /// up a new one now would make the old entries unreadable for good.
   damaged,
+
+  /// There is a key for a journal, but the file with the journal is gone or
+  /// empty. Opening it would make a new one, as if there had never been anything
+  /// in it.
+  missing,
 }
 
 enum UnlockedWith { setup, password, recoveryCode, biometrics }
@@ -40,6 +46,8 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   Vault._(this._crypto, this._biometrics, this._settings, Directory folder)
     : _keyringFile = KeyringFile(folder),
       _journalFile = File('${folder.path}/journal.db'),
+      _startingFile = File('${folder.path}/starting'),
+      _draftFiles = DraftFiles(folder),
       _biometricFile = File('${folder.path}/biometric.key'),
       _joinedFiles = JoinedFiles(folder);
 
@@ -74,6 +82,12 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   final KeyringFile _keyringFile;
   final File _journalFile;
 
+  /// There from before keyring.enc is written until there is a journal to go with
+  /// it. If the app is stopped in between, it tells that nothing was lost.
+  final File _startingFile;
+
+  final DraftFiles _draftFiles;
+
   /// The key id and data key, sealed by [_biometrics]. It exists only while
   /// biometric unlock is on.
   final File _biometricFile;
@@ -85,6 +99,9 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
 
   /// Where keyring.enc is, or should be.
   String get keyringPath => _keyringFile.path;
+
+  /// Where the journal is, or should be.
+  String get journalPath => _journalFile.path;
 
   Keyring? _keyring;
   SecureKey? _dataKey;
@@ -142,7 +159,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     if (_keyringFile.exists) {
       try {
         _keyring = await _keyringFile.read();
-        _status = VaultStatus.locked;
+        _status = _isJournalGone ? VaultStatus.missing : VaultStatus.locked;
       } on KeyringUnreadable catch (error) {
         debugPrint('$error');
         _status = VaultStatus.damaged;
@@ -154,6 +171,24 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     }
     notifyListeners();
   }
+
+  /// Whether there was a journal that isn't there now. SQLite takes an empty file
+  /// for a new one.
+  bool get _isJournalGone {
+    final FileStat(:type, :size) = _journalFile.statSync();
+    final isThere = type != FileSystemEntityType.notFound && size > 0;
+    return !isThere && !_startingFile.existsSync();
+  }
+
+  /// Gives up on the journal that is [VaultStatus.missing]. The next unlock makes
+  /// an empty one, with the same key. So it can still get everything that the
+  /// other devices have.
+  Future<void> startEmpty() => _inTurn(() async {
+    if (_status != VaultStatus.missing) return;
+    await _startingFile.writeAsBytes(const [], flush: true);
+    _status = VaultStatus.locked;
+    notifyListeners();
+  });
 
   /// Makes the keys for a [newJournal], in memory only. Nothing is written until
   /// [create], once the recovery code has been confirmed, so stopping halfway
@@ -206,7 +241,14 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       dataKey.dispose();
       throw StateError('There is already a journal here.');
     }
-    await _keyringFile.write(keyring);
+    try {
+      await _startingFile.writeAsBytes(const [], flush: true);
+      await _keyringFile.write(keyring);
+    } catch (_) {
+      dataKey.dispose();
+      if (_startingFile.existsSync()) await _startingFile.delete();
+      rethrow;
+    }
     _keyring = keyring;
     try {
       await _open(dataKey, how);
@@ -215,6 +257,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       // take these files away again and let setup have another try.
       await _keyringFile.delete();
       if (_journalFile.existsSync()) await _journalFile.delete();
+      if (_startingFile.existsSync()) await _startingFile.delete();
       rethrow;
     }
   }
@@ -329,7 +372,16 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
         await _reopen(oldKey, openedWith);
         rethrow;
       }
-      oldKey.dispose();
+      try {
+        await _resealDrafts(
+          FileSealer(_crypto, oldKey, _keyring!.keyId),
+          FileSealer(_crypto, dataKey, keyring.keyId),
+        );
+      } on FileSystemException {
+        // They stay as they are, and the journal counts for more.
+      } finally {
+        oldKey.dispose();
+      }
       try {
         // Its key is the one of the journal that was here.
         await turnOffBiometrics();
@@ -426,8 +478,97 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     await _unlock(dataKey, UnlockedWith.biometrics);
   }
 
+  final _pages = <DraftPage>{};
+
+  /// From now on, what is on [page] is kept if it can't be saved when the journal
+  /// locks by itself.
+  void addPage(DraftPage page) => _pages.add(page);
+  void removePage(DraftPage page) => _pages.remove(page);
+
+  /// Seals what the pages haven't saved, while there still is a key.
+  List<_Draft> _sealDrafts() {
+    final drafts = <_Draft>[];
+    for (final page in _pages) {
+      try {
+        if (page.draft case final draft?) {
+          final name = DraftFiles.newName();
+          drafts.add((
+            page: page,
+            name: name,
+            sealed: _sealer!.seal(name, SealedType.draft, draft),
+          ));
+        }
+      } catch (error) {
+        // Whatever it is, it must not keep the journal open.
+        debugPrint('${error.runtimeType}');
+      }
+    }
+    return drafts;
+  }
+
+  /// Keeps those of [drafts] that can't be saved now either. Until that is known
+  /// it keeps all of them, as the system can end the app at any time.
+  Future<void> _keepDrafts(List<_Draft> drafts) async {
+    for (final (page: _, :name, :sealed) in drafts) {
+      await _draftFiles.keep(name, sealed);
+    }
+    for (final (:page, :name, sealed: _) in drafts) {
+      if (await page.lastSave) await _draftFiles.drop(name);
+    }
+  }
+
+  /// Hands everything that was kept when the journal locked to [save], and
+  /// forgets it once that has worked. Null if there was nothing.
+  ///
+  /// [save] throws a [FormatException] if it can't make anything of it.
+  Future<RecoveredDrafts?> recoverDrafts(
+    Future<void> Function(Map<String, Object?> draft) save,
+  ) async {
+    var saved = 0;
+    var lost = 0;
+    Object? failure;
+    for (final (name, sealed) in await _draftFiles.all()) {
+      try {
+        await save(sealer.open(name, SealedType.draft, sealed));
+        saved++;
+      } on SealedFileException {
+        lost++;
+      } on FormatException {
+        lost++;
+      } catch (error) {
+        failure ??= error;
+        // There may be room for it by now.
+        await _draftFiles.keep(name, sealed);
+        continue;
+      }
+      await _draftFiles.drop(name);
+    }
+    if (saved == 0 && lost == 0 && failure == null) return null;
+    return (
+      saved: saved,
+      lost: lost,
+      failure: failure,
+      isOnlyInMemory: _draftFiles.hasOnlyInMemory,
+    );
+  }
+
+  /// For when the journal gets another key.
+  Future<void> _resealDrafts(FileSealer from, FileSealer to) async {
+    for (final (name, sealed) in await _draftFiles.all()) {
+      try {
+        final draft = from.open(name, SealedType.draft, sealed);
+        await _draftFiles.keep(name, to.seal(name, SealedType.draft, draft));
+      } on SealedFileException {
+        // Nobody can read it, and recoverDrafts says so.
+      }
+    }
+  }
+
   /// Takes the journal off the screen at once, drops the key and closes the
   /// file. During setup, it drops the [newJournal] with its recovery code.
+  ///
+  /// Whoever does this [byHand] was told if something couldn't be saved. If
+  /// nobody was, that is kept for [recoverDrafts].
   Future<void> lock({bool byHand = false}) async {
     if (_newJournal != null) {
       // If create is using it, this waits, and then locks what it made.
@@ -442,8 +583,15 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     if (_status != VaultStatus.unlocked) return;
     final database = _database!;
     _lockedByHand = byHand;
+    final drafts = byHand ? const <_Draft>[] : _sealDrafts();
     _close(VaultStatus.locked);
-    await _inTurn(database.close);
+    await _inTurn(() async {
+      try {
+        await _keepDrafts(drafts);
+      } finally {
+        await database.close();
+      }
+    });
   }
 
   /// Drops everything that is there while the journal is open, except for its
@@ -549,10 +697,18 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     }
   }
 
+  /// Counts once it is written, and stays as it was if that fails. Of several in
+  /// a row, the last one that could be written counts.
   Future<void> setAutoLockAfter(Duration value) async {
-    _autoLockAfter = value;
-    notifyListeners();
-    await database.writeMeta(_autoLockRow, '${value.inMinutes}');
+    // The one that is open now. If it locks before it is this one's turn, it
+    // closes after that.
+    final database = this.database;
+    await _inTurn(() async {
+      await database.writeMeta(_autoLockRow, '${value.inMinutes}');
+      if (_database != database) return;
+      _autoLockAfter = value;
+      notifyListeners();
+    });
   }
 
   Future<void> _unlock(SecureKey dataKey, UnlockedWith how) =>
@@ -570,6 +726,12 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   Future<void> _open(SecureKey dataKey, UnlockedWith how) async {
     final JournalDatabase database;
     try {
+      // It can have gone since the app looked.
+      if (_isJournalGone) {
+        _status = VaultStatus.missing;
+        notifyListeners();
+        throw const JournalMissing();
+      }
       final key = _journalKey(dataKey);
       try {
         database = await key.runUnlockedAsync(
@@ -580,6 +742,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       }
       try {
         await _readSettings(database);
+        if (_startingFile.existsSync()) await _startingFile.delete();
       } catch (_) {
         await database.close();
         rethrow;
@@ -682,6 +845,8 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     return turn;
   }
 }
+
+typedef _Draft = ({DraftPage page, String name, Uint8List sealed});
 
 /// A journal that has keys but isn't written yet. See [Vault.prepare].
 final class NewJournal {

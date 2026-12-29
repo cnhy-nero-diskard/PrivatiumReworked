@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart' show sha256;
 import '../data/columns.dart';
 import '../data/day.dart';
 import '../data/imported.dart';
+import '../data/records.dart' show keyOfName;
 import 'csv.dart';
 import 'mood_words.dart';
 import 'texts.dart';
@@ -68,19 +69,34 @@ ImportedJournal readDiaroCsv(String text) {
           if (cleanText(cells[column]) case final words when words.isNotEmpty)
             name: words,
     };
+    final tags = [
+      for (final tag in cell('tag').split(','))
+        if (oneLine(tag) case final name when name.isNotEmpty) name,
+    ];
     entries.add(
       ImportedEntry(
         ref: _refOf(day, time, title, text, cells),
+        fullRef: _hashOf([
+          '$day',
+          time?.toString(),
+          title,
+          text,
+          // As names count in the journal, and in no order.
+          keyOfName(folder),
+          {for (final tag in tags) keyOfName(tag)}.toList()..sort(),
+          mood.toLowerCase(),
+          location,
+          weather,
+          for (final name in others.keys.toList()..sort()) [name, others[name]],
+        ]),
+        place: 'Row ${at + 1}',
         day: day,
         time: time,
         title: title,
         text: text,
         mood: moodCalled(mood),
         folder: folder.isEmpty ? null : folder,
-        tags: [
-          for (final tag in cell('tag').split(','))
-            if (oneLine(tag) case final name when name.isNotEmpty) name,
-        ],
+        tags: tags,
         extras: {
           if (mood.isNotEmpty) 'mood': mood,
           if (location.isNotEmpty) 'location': {'title': location},
@@ -113,7 +129,8 @@ bool _hasWords(Iterable<String> cells) =>
     cells.any((cell) => cell.trim().isNotEmpty);
 
 /// A row has no id, so it is known by what it says. It is another entry once
-/// that has been changed in Diaro.
+/// that has been changed in Diaro, but not if it was only put in another folder.
+/// If more rows of a file say the same, [ImportedEntry.fullRef] tells them apart.
 ///
 /// Without a title and a text, that is what is in all of its [cells]. Two such
 /// rows of a day can be about different things, such as a mood and a place.
@@ -123,16 +140,16 @@ String _refOf(
   String title,
   String text,
   List<String> cells,
-) {
-  final words = jsonEncode([
-    '$day',
-    time?.toString(),
-    title,
-    text,
-    if (title.isEmpty && text.isEmpty) ...cells.map(oneLine),
-  ]);
-  return 'csv:${sha256.convert(utf8.encode(words))}';
-}
+) => _hashOf([
+  '$day',
+  time?.toString(),
+  title,
+  text,
+  if (title.isEmpty && text.isEmpty) ...cells.map(oneLine),
+]);
+
+String _hashOf(List<Object?> parts) =>
+    'csv:${sha256.convert(utf8.encode(jsonEncode(parts)))}';
 
 /// The day and maybe the time in [text], written like "8 JUNE 2025, 09:00 PM" or
 /// "2025-06-08 21:00". Null if it says anything else.

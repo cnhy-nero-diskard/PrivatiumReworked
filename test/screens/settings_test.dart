@@ -24,9 +24,53 @@ void main() {
     expect(choices().selected, {const Duration(minutes: 5)});
 
     await tester.scrollAndTap(find.text('1 min'));
-    await tester.pump();
-    expect(choices().selected, {const Duration(minutes: 1)});
+    await tester.until(
+      () => choices().selected.single == const Duration(minutes: 1),
+      reason: 'the choice to be written',
+    );
 
+    await tester.finish(() async {
+      await test.vault.lock();
+      await test.vault.unlockWithPassword(testPassword);
+    });
+    expect(test.vault.autoLockAfter, const Duration(minutes: 1));
+  });
+
+  testWidgets('says so if the auto-lock time cannot be changed', (
+    tester,
+  ) async {
+    final test = await openSettings(tester);
+    Duration chosen() => tester
+        .widget<SegmentedButton<Duration>>(
+          find.byType(SegmentedButton<Duration>),
+        )
+        .selected
+        .single;
+    await tester.finish(
+      () => test.database.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON meta '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      ),
+    );
+    await tester.scrollAndTap(find.text('1 min'));
+    await tester.see(find.textContaining("That wasn't changed."));
+    expect(chosen(), const Duration(minutes: 5));
+    expect(test.vault.autoLockAfter, const Duration(minutes: 5));
+
+    await tester.finish(
+      () => test.database.customStatement('DROP TRIGGER full'),
+    );
+    // Fast enough that one is still being written when the next is pressed.
+    for (final choice in ['15 min', '5 min', '1 min']) {
+      await tester.tap(find.text(choice));
+    }
+    await tester.until(
+      () => chosen() == const Duration(minutes: 1),
+      reason: 'the last choice to count',
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(chosen(), const Duration(minutes: 1));
+    expect(find.textContaining("That wasn't changed."), findsNothing);
     await tester.finish(() async {
       await test.vault.lock();
       await test.vault.unlockWithPassword(testPassword);

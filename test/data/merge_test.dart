@@ -432,6 +432,118 @@ void main() {
       });
     });
 
+    group('two by the same stamp, as two copies of a device made them,', () {
+      final here = _entry('from A', _at(5, _a), from: [_at(0, _a)]);
+      final there = _entry('from its copy', _at(5, _a), from: [_at(0, _a)]);
+      const both = {'Title: from its copy', 'Title (conflict copy): from A'};
+
+      test('keep both texts', () async {
+        await inAnyOrder([here, there], both);
+        await inAnyOrder([first, here, there], both);
+      });
+
+      test('and change nothing when they come again', () async {
+        final device = await having([first, here, there]);
+        final everything = await device.everything();
+        final said = await device.sent();
+        await device.add([here, there, first, there, here, ...said]);
+        expect(await device.everything(), everything);
+        // It has its own from another device now, so that is all.
+        expect(await device.outbox(), isEmpty);
+      });
+
+      test('make a version that comes after both', () async {
+        final device = await having([here, there]);
+        final [version, copy] = [
+          for (final record in await device.sent()) (record as EntryRecord).row,
+        ];
+        expect(version.id, 'entry1');
+        expect(version.madeFrom, [_at(5, _a), _at(0, _a)]);
+        expect(version.updatedHlc.compareTo(_at(5, _a)), isPositive);
+        expect('${await device.changes.lastStamp()}', version.updatedHlc);
+        // The clock of either may have gone on by the same tick.
+        expect(version.updatedHlc, isNot('${Hlc.parse(_at(5, _a)).tick}'));
+        expect(copy.updatedHlc, _at(5, _a));
+        expect(copy.madeFrom, isEmpty);
+      });
+
+      test('are the same with the same words, but for the rest', () async {
+        await inAnyOrder(
+          [
+            _entry('same', _at(5, _a), mood: Mood.values.first),
+            _entry('same', _at(5, _a), mood: Mood.values.last),
+          ],
+          {'Title: same'},
+        );
+      });
+
+      test('keep what one of them has deleted', () async {
+        await inAnyOrder(
+          [
+            here,
+            _deleted(_at(5, _a), from: [_at(0, _a)]),
+          ],
+          {'Title: from A'},
+        );
+      });
+
+      test('can both be deleted', () async {
+        await inAnyOrder([
+          _deleted(_at(5, _a), from: [_at(0, _a)]),
+          EntryRecord(
+            _deleted(
+              _at(5, _a),
+              from: [_at(0, _a)],
+            ).row.copyWith(createdAt: _day.add(const Duration(days: 1))),
+          ),
+        ], {});
+      });
+
+      test('keep both when someone goes on from one of them', () async {
+        for (final (one, other) in [(here, there), (there, here)]) {
+          final later = _entry(
+            'more',
+            _at(6, _a),
+            from: [_at(5, _a), _at(0, _a)],
+          );
+          // The one that wrote it has never seen the other one.
+          final a = await having([one, later]);
+          // Its copy gets both from it, and has its own.
+          final copy = await having([other, one, later]);
+          final c = await having([one, later, other]);
+          for (var round = 0; round < 2; round++) {
+            for (final from in [copy, a, c]) {
+              final sent = await from.sent();
+              for (final to in [a, copy, c]) {
+                if (to != from) await to.add(sent);
+              }
+            }
+          }
+          for (final device in [a, copy, c]) {
+            final shown = await device.shown();
+            expect(shown, contains('Title: more'));
+            expect(
+              shown,
+              contains('Title (conflict copy): ${other.row.bodyText}'),
+            );
+            expect(await device.everything(), await a.everything());
+          }
+        }
+      });
+
+      test('keep both when a third version beats them', () async {
+        final third = _entry('from B', _at(9, _b), from: [_at(0, _a)]);
+        for (final order in _orders([here, there, third])) {
+          final device = await having(order);
+          expect(await device.shown(), {
+            'Title: from B',
+            'Title (conflict copy): from A',
+            'Title (conflict copy): from its copy',
+          }, reason: '${[for (final each in order) each.row.bodyText]}');
+        }
+      });
+    });
+
     group('a page that was open', () {
       late _Device device;
       late EntryVersion opened;
@@ -704,6 +816,30 @@ void main() {
         'tag2': 'Work',
         'tag3': 'tag2',
       });
+    });
+
+    test('two by the same stamp become the same everywhere', () async {
+      await inAnyOrder([
+        _tag('tag1', 'Work', _at(1, _a)),
+        _tag('tag1', 'Job', _at(1, _a)),
+        _folder('folder1', 'Home', _at(1, _a), color: 1),
+        _folder('folder1', 'Home', _at(1, _a), color: 2),
+      ], {});
+      // The one that has the name that counts still sends it.
+      final database = JournalDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final journal = Journal(database, now: () => _day);
+      final id = await journal.tagNamed('Work');
+      final here = await database.select(database.tags).getSingle();
+      await database.change(
+        () => Merge(
+          database,
+          Changes(database, () => _day),
+        ).addAll([TagRecord(here.copyWith(name: 'Job', nameKey: 'job'))]),
+      );
+      final now = await database.select(database.tags).getSingle();
+      expect((now.id, now.name), (id, 'Work'));
+      expect(await database.select(database.outbox).get(), hasLength(1));
     });
 
     test('one that was deleted leaves its name to others', () async {

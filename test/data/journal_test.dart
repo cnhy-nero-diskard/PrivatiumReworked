@@ -862,7 +862,9 @@ void main() {
         final stored = await row(tables[type]!, id());
         final stamp = '${stored['updated_hlc']}';
         expect(stamp.compareTo(lastStamp), isPositive, reason: what);
-        expect(Hlc.parse(stamp).deviceId, device, reason: what);
+        // A tick is not from the clock, and says who has the file open.
+        final Hlc(:counter, deviceId: by) = Hlc.parse(stamp);
+        expect(by, counter == 0 ? device : database.writerId, reason: what);
 
         final queued = (await outbox()).last;
         expect(queued['seq'], greaterThan(lastSeq), reason: what);

@@ -3,13 +3,21 @@ import 'package:privatium/sync/hlc.dart';
 
 const _here = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const _there = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const _writer = '3d813cbb-47fb-42ba-91df-831e1593ac29';
 
 DateTime _at(int milliseconds) =>
     DateTime.fromMillisecondsSinceEpoch(milliseconds);
 
 void main() {
-  String next(String? last, int now, {String deviceId = _here}) =>
-      '${Hlc.next(last: last == null ? null : Hlc.parse(last), now: _at(now), deviceId: deviceId)}';
+  String next(String? last, int now, {String writerId = _writer}) {
+    final stamp = Hlc.next(
+      last: last == null ? null : Hlc.parse(last),
+      now: _at(now),
+      deviceId: _here,
+      writerId: writerId,
+    );
+    return '$stamp';
+  }
 
   test("is written as in the plan's example", () {
     const written = '001766710800000-0003-$_here';
@@ -35,33 +43,47 @@ void main() {
     test('is one tick later within the same millisecond', () {
       expect(
         next('001766710800000-0003-$_here', 1766710800000),
-        '001766710800000-0004-$_here',
+        '001766710800000-0004-$_writer',
       );
       expect(
         next('001766710800000-000f-$_here', 1766710800000),
-        '001766710800000-0010-$_here',
+        '001766710800000-0010-$_writer',
       );
     });
 
     test('is one tick later when the clock was set back', () {
       expect(
         next('001766710800000-0003-$_here', 1766707200000),
-        '001766710800000-0004-$_here',
+        '001766710800000-0004-$_writer',
       );
     });
 
     test('goes on to the next millisecond when the counter is full', () {
       expect(
         next('001766710800000-ffff-$_here', 1766710800000),
+        '001766710800001-0000-$_writer',
+      );
+    });
+
+    test('names this device or writer, whoever made the last one', () {
+      expect(
+        next('001766710800000-0003-$_there', 1766710800000),
+        '001766710800000-0004-$_writer',
+      );
+      expect(
+        next('001766710800000-0003-$_there', 1766710800001),
         '001766710800001-0000-$_here',
       );
     });
 
-    test('names this device, whoever made the last one', () {
-      expect(
-        next('001766710800000-0003-$_there', 1766710800000),
-        '001766710800000-0004-$_here',
-      );
+    test('is never the same on two copies of a device', () {
+      // Both go on from the same one, while their clocks are behind it.
+      const last = '001766710800000-0003-$_here';
+      final one = next(last, 1766707200000);
+      final other = next(last, 1766707200000, writerId: _there);
+      expect(one, isNot(other));
+      expect(one.compareTo(last), isPositive);
+      expect(other.compareTo(last), isPositive);
     });
 
     test('can be written when the clock is before 1970', () {
@@ -83,7 +105,7 @@ void main() {
   group('one tick later', () {
     String tick(String stamp) => '${Hlc.parse(stamp).tick}';
 
-    test('is the next stamp of the same device', () {
+    test('is the next stamp with the same id', () {
       expect(
         tick('001766710800000-0003-$_here'),
         '001766710800000-0004-$_here',

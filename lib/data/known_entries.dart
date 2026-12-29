@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'columns.dart';
 import 'day.dart';
 import 'imported.dart';
+import 'records.dart';
 
 /// What the journal has already, to find out what an import would add to it.
 ///
@@ -13,33 +16,32 @@ final class KnownEntries {
   /// Where the import is from, which is what the refs are from too.
   final EntrySource _source;
 
-  final _refs = <String>{};
-  final _said = <_Said>{};
+  /// Those from the same place, by their ref.
+  final _byRef = <String, KnownEntry>{};
+
+  /// Those that are still there, by what they say.
+  final _said = <_Said, List<KnownEntry>>{};
 
   /// Those that an entry of the import can be the same as although its time or
   /// its day is another one, by their day and title.
   final _others = <(Day, String), List<_Other>>{};
 
-  void addRef(String ref) => _refs.add(ref);
-
-  void addWords({
-    required EntrySource source,
-    required Day day,
-    required ClockTime? time,
-    required String title,
-    required String text,
-    required DateTime createdAt,
-  }) {
-    final said = _saidOn(day, time, title, text);
+  void add(KnownEntry known) {
+    if (known.source == _source) {
+      if (known.ref case final ref?) _byRef[ref] = known;
+    }
+    if (known.isDeleted) return;
+    final KnownEntry(:source, :day, :time) = known;
+    final said = _saidOn(day, time, known.title, known.text);
     // Without any words, two entries of a day can be about different things, such
     // as a mood and a place. Two from the same minute in Diaro are the same.
     if (said.title.isNotEmpty ||
         said.text.isNotEmpty ||
         source == EntrySource.diaro && time != null) {
-      _said.add(said);
+      (_said[said] ??= []).add(known);
     }
     final wasFromDiaro =
-        source == EntrySource.privatium && isFromDiaro(day, createdAt);
+        source == EntrySource.privatium && isFromDiaro(day, known.createdAt);
     if (wasFromDiaro || _source == EntrySource.privatium) {
       (_others[(day, said.title)] ??= []).add(
         _Other(
@@ -50,41 +52,177 @@ final class KnownEntries {
     }
   }
 
-  /// Which of [entries] aren't there yet, and which only are as another entry
-  /// that says the same. Those that were imported before are in neither.
-  ({List<ImportedEntry> missing, List<ImportedEntry> same}) compare(
-    List<ImportedEntry> entries,
-  ) {
-    final said = {
-      for (final entry in entries)
-        // A file can have the same row twice.
-        if (_refs.add(entry.ref))
-          entry: _saidOn(entry.day, entry.time, entry.title, entry.text),
+  final _missing = <ImportedEntry>{};
+  final _same = <ImportedEntry>{};
+  final _unsure = <ImportedEntry, String>{};
+
+  /// What adding [entries] would do. This can only be asked once.
+  ImportPlan compare(List<ImportedEntry> entries) {
+    final rows = <String, List<ImportedEntry>>{};
+    final refs = <String>{};
+    for (final entry in entries) {
+      // A file can have the same row twice.
+      if (refs.add(entry.fullRef ?? entry.ref)) {
+        (rows[entry.ref] ??= []).add(entry);
+      }
+    }
+    final several = <ImportedEntry>{};
+    for (final rows in rows.values) {
+      if (rows.length == 1) {
+        _compareOne(rows.single);
+      } else {
+        several.addAll(rows);
+        _compareRows(rows);
+      }
+    }
+    _compareLoosely(several);
+    return ImportPlan(
+      missing: [
+        ...{...entries}.where(_missing.contains),
+      ],
+      same: [
+        ...{...entries}.where(_same.contains),
+      ],
+      unsure: [
+        for (final entry in {...entries})
+          if (_unsure[entry] case final reason?) (entry: entry, reason: reason),
+      ],
+      byFullRef: several,
+    );
+  }
+
+  void _compareOne(ImportedEntry entry) {
+    final found = [?_byRef[entry.ref], ?_byRef[entry.fullRef]];
+    if (found.any((known) => !known.wasSkipped)) return;
+    final isSaid = _said.containsKey(_saidBy(entry));
+    if (found.isEmpty) {
+      (isSaid ? _same : _missing).add(entry);
+    } else if (!isSaid && !_isSaidLoosely(entry)) {
+      _unsure[entry] = _wasSkipped;
+    }
+  }
+
+  /// For [rows] that have the same words, day and time, and differ in the rest.
+  /// Until version 1.0.0 only the first of them was imported, under the ref that
+  /// all of them have.
+  void _compareRows(List<ImportedEntry> rows) {
+    final fullRefs = {for (final row in rows) row.fullRef!};
+    final left = <ImportedEntry>[];
+    for (final row in rows) {
+      final known = _byRef[row.fullRef];
+      if (known == null) {
+        left.add(row);
+      } else if (known.wasSkipped &&
+          !_said.containsKey(_saidBy(row)) &&
+          !_isSaidLoosely(row)) {
+        _unsure[row] = _wasSkipped;
+      }
+    }
+    // Each of these can be one of the rows, but only one.
+    final first = _byRef[rows.first.ref];
+    final others = {
+      if (first != null && !first.wasSkipped) first,
+      for (final known in _said[_saidBy(rows.first)] ?? const <KnownEntry>[])
+        if (known.source != _source || !fullRefs.contains(known.ref)) known,
     };
-    final same = said.values.where(_said.contains).toSet();
-    // What the old Privatium had from Diaro is without its time, and on its day
-    // or the one before. Each of the others is the same as one entry at most, or
-    // a note like "Gym" would hide the one of the next day.
+    for (final known in [...others]) {
+      final row = left
+          .where((row) => _detailsOf(row) == known.details)
+          .firstOrNull;
+      if (row == null) continue;
+      left.remove(row);
+      others.remove(known);
+      if (known != first) _same.add(row);
+    }
+    if (left.isEmpty) return;
+    if (others.length >= left.length) {
+      _same.addAll(left);
+    } else if (others.isNotEmpty) {
+      final places = [for (final row in rows) row.place].join(', ');
+      for (final row in left) {
+        _unsure[row] =
+            'These have the same words, but not the same folder, tags or other '
+            'details: $places. Some of them are in your journal already.';
+      }
+    } else if (first != null && first.wasSkipped) {
+      for (final row in left) {
+        _unsure[row] = _wasSkipped;
+      }
+    } else {
+      _missing.addAll(left);
+    }
+  }
+
+  /// Looks for those that are [_missing] so far among [_others].
+  ///
+  /// What the old Privatium had from Diaro is without its time, and on its day or
+  /// the one before. Each of the others is the same as one entry at most, or a
+  /// note like "Gym" would hide the one of the next day.
+  void _compareLoosely(Set<ImportedEntry> several) {
+    final finds = [_findOnItsDay, _find, _hasTitle];
     final loose = [
-      for (final MapEntry(key: entry, value: said) in said.entries)
-        if (_source == EntrySource.diaro || entry.wasFromDiaro) said,
+      for (final entry in _missing)
+        if (_isLoose(entry) && !several.contains(entry)) entry,
     ];
-    for (final find in [_findOnItsDay, _find, _hasTitle]) {
-      for (final said in loose) {
+    final same = <_Said>{};
+    for (final find in finds) {
+      for (final entry in loose) {
+        final said = _saidBy(entry);
         if (!same.contains(said) && find(said)) same.add(said);
       }
     }
-    return (
-      missing: [
-        for (final entry in said.keys)
-          if (!same.contains(said[entry])) entry,
-      ],
-      same: [
-        for (final entry in said.keys)
-          if (same.contains(said[entry])) entry,
-      ],
-    );
+    for (final entry in loose) {
+      if (same.contains(_saidBy(entry))) _move(entry);
+    }
+    // Two that say the same can't be told apart by that. So these are only the
+    // same if there is one for each of them.
+    final rows = <String, List<ImportedEntry>>{};
+    for (final entry in several) {
+      if (_missing.contains(entry) && _isLoose(entry)) {
+        (rows[entry.ref] ??= []).add(entry);
+      }
+    }
+    for (final rows in rows.values) {
+      var found = 0;
+      for (final row in rows) {
+        if (finds.any((find) => find(_saidBy(row)))) found++;
+      }
+      if (found == 0) continue;
+      final places = [for (final row in rows) row.place].join(', ');
+      for (final row in rows) {
+        found == rows.length
+            ? _move(row)
+            : _unsure[row] =
+                  'These have the same words, and not all of them are in your '
+                  'journal: $places.';
+      }
+      _missing.removeAll(rows);
+    }
   }
+
+  void _move(ImportedEntry entry) {
+    _missing.remove(entry);
+    _same.add(entry);
+  }
+
+  bool _isLoose(ImportedEntry entry) =>
+      _source == EntrySource.diaro || entry.wasFromDiaro;
+
+  /// Whether one of [_others] still says what [entry] does. That one can be the
+  /// same as others of the import too.
+  bool _isSaidLoosely(ImportedEntry entry) {
+    if (!_isLoose(entry)) return false;
+    final said = _saidBy(entry);
+    return _hasTitle(said) ||
+        [
+          said.day,
+          _otherDay(said.day),
+        ].any((day) => _othersOn(day, said).isNotEmpty);
+  }
+
+  static const _wasSkipped =
+      'It was skipped before, as another entry said the same. Now there is none '
+      'that does.';
 
   bool _findOnItsDay(_Said said) {
     for (final other in _othersOn(said.day, said)) {
@@ -135,15 +273,71 @@ final class KnownEntries {
       _source == EntrySource.privatium ? day.next : day.previous;
 }
 
+/// An entry that is in the journal, or was.
+final class KnownEntry {
+  KnownEntry({
+    required this.source,
+    required this.ref,
+    required this.day,
+    required this.time,
+    required this.title,
+    required this.text,
+    required this.createdAt,
+    this.isDeleted = false,
+    this.wasSkipped = false,
+    required this._details,
+  });
+
+  final EntrySource source;
+
+  /// See [ImportedEntry.ref].
+  final String? ref;
+  final Day day;
+  final ClockTime? time;
+  final String title;
+  final String text;
+  final DateTime createdAt;
+  final bool isDeleted;
+
+  /// Whether it never was there, as another entry said the same.
+  final bool wasSkipped;
+
+  /// Only few of them are asked for it.
+  final ({String? folder, Iterable<String> tags, String extras}) Function()
+  _details;
+
+  late final String details = isDeleted ? '' : _detailsText(_details());
+}
+
+/// What else there is to know about an entry, in a way that can be compared.
+String _detailsText(
+  ({String? folder, Iterable<String> tags, String extras}) details,
+) => jsonEncode([
+  keyOfName(details.folder ?? ''),
+  {for (final tag in details.tags) keyOfName(tag)}.toList()..sort(),
+  details.extras,
+]);
+
+String _detailsOf(ImportedEntry entry) => _detailsText((
+  folder: entry.folder,
+  tags: entry.tags,
+  extras: jsonEncode(entry.extras),
+));
+
 typedef _Said = ({Day day, ClockTime? time, String title, String text});
 
-/// Spaces and line breaks are left out. The same entry can have others, as the
-/// old Privatium took away those around a text.
+_Said _saidBy(ImportedEntry entry) =>
+    _saidOn(entry.day, entry.time, entry.title, entry.text);
+
+/// However many spaces and line breaks there are between two words, they count as
+/// one. The same entry can have others, as the old Privatium took away those
+/// around a text. With none at all, "now here" would be the same as "nowhere".
 _Said _saidOn(Day day, ClockTime? time, String title, String text) {
-  String visible(String text) =>
-      String.fromCharCodes(text.trim().codeUnits.where((unit) => unit > 0x20));
-  return (day: day, time: time, title: visible(title), text: visible(text));
+  String words(String text) => text.trim().replaceAll(_spaces, ' ');
+  return (day: day, time: time, title: words(title), text: words(text));
 }
+
+final _spaces = RegExp(r'\s+');
 
 /// See [KnownEntries._others].
 final class _Other {

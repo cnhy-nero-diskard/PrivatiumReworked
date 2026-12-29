@@ -199,7 +199,9 @@ class Journal {
         old.updatedHlc != known &&
         old.updatedHlc != madeFrom) {
       // Whoever has made the one here has seen to all that it was made from.
-      version = row.copyWith(madeFrom: _last({known, ...old.madeFrom}));
+      version = row.copyWith(
+        madeFrom: Merge.lastStamps({known, ...old.madeFrom}),
+      );
       await _merge.addEntry(version);
     } else if (old != null) {
       // What no other device has seen can't be what they know this by. Unless it
@@ -208,7 +210,10 @@ class Journal {
           old.madeFrom.isEmpty ||
           !await _changes.isWaiting(RecordType.entry, row.id);
       version = row.copyWith(
-        madeFrom: _last([if (isKnown) old.updatedHlc, ...old.madeFrom]),
+        madeFrom: Merge.lastStamps([
+          if (isKnown) old.updatedHlc,
+          ...old.madeFrom,
+        ]),
       );
       await _merge.putEntry(version);
     } else {
@@ -217,10 +222,6 @@ class Journal {
     }
     await _changes.queue(RecordType.entry, row.id, entryRecord(version));
   }
-
-  /// As many as a version says that it was made from. If a device has missed even
-  /// more of them, it keeps a copy that isn't needed, but loses nothing.
-  static List<String> _last(Iterable<String> stamps) => [...stamps.take(20)];
 
   /// Also if it is a tombstone.
   Future<EntryRow?> _entryRow(String id) => (_database.select(
@@ -469,24 +470,51 @@ class Journal {
 
   // Imports
 
-  /// The entries of [imported] that the journal doesn't have yet.
-  Future<List<ImportedEntry>> newIn(ImportedJournal imported) =>
-      _database.read(() async => (await _compared(imported)).missing);
+  /// What [addImported] would do with [imported] now.
+  Future<ImportPlan> planImport(ImportedJournal imported) =>
+      _database.read(() => _planOf(imported));
 
   /// Adds the entries of [imported] that the journal doesn't have yet, with the
-  /// folders and tags that they need, and returns how many entries that were.
-  /// If it fails, nothing is added.
+  /// folders and tags that they need. If it fails, nothing is added.
+  ///
+  /// It only does what someone has [agreed] to. If the journal has changed since,
+  /// so that there is something else to ask, it does nothing. Of those that it is
+  /// unsure about, it adds the [chosen] ones.
   ///
   /// One that another entry says already leaves a tombstone, as if it had been
   /// imported and deleted. So it stays away when the other one changes.
   ///
   /// A new folder that had no color gets the next one of [colors].
-  Future<int> addImported(
+  Future<ImportResult> addImported(
     ImportedJournal imported, {
+    required ImportPlan agreed,
+    Set<ImportedEntry> chosen = const {},
     required List<int> colors,
   }) => _database.change(() async {
-    final (missing: entries, :same) = await _compared(imported);
-    if (entries.isEmpty && same.isEmpty) return 0;
+    final plan = await _planOf(imported);
+    if (!plan.asksLike(agreed)) return (plan: plan, added: null);
+    final entries = [
+      ...plan.missing,
+      for (final (:entry, reason: _) in plan.unsure)
+        if (chosen.contains(entry)) entry,
+    ];
+    final same = plan.same;
+    if (entries.isEmpty && same.isEmpty) return (plan: plan, added: entries);
+    String idOf(ImportedEntry entry) =>
+        importedRecordId('${imported.source.id} ${plan.refOf(entry)}');
+
+    // Only one that was chosen can have a tombstone.
+    final skipped = <String, String>{};
+    for (final entry in chosen) {
+      final id = idOf(entry);
+      if (await _entryRow(id) case final old?) {
+        skipped[id] = old.updatedHlc;
+        await _changes.unqueue(RecordType.entry, id);
+        await (_database.delete(
+          _database.entries,
+        )..where((row) => row.id.equals(id))).go();
+      }
+    }
     final folderIds = await _importedFolders(
       {for (final entry in entries) ?entry.folder},
       known: imported.folderColors,
@@ -507,7 +535,7 @@ class Journal {
       for (final (at, entry) in entries.indexed)
         EntryRow(
           localId: 0, // The table gives it one.
-          id: importedRecordId('${imported.source.id} ${entry.ref}'),
+          id: idOf(entry),
           kind: entry.kind,
           entryDate: entry.day,
           entryTime: entry.time,
@@ -522,14 +550,14 @@ class Journal {
           createdAt: entry.createdAt ?? _now(),
           updatedHlc: stamps[at],
           source: imported.source,
-          sourceRef: entry.ref,
+          sourceRef: plan.refOf(entry),
           extras: jsonEncode(entry.extras),
-          madeFrom: const [],
+          madeFrom: [?skipped[idOf(entry)]],
         ),
       for (final entry in same)
         EntryRow(
           localId: 0,
-          id: importedRecordId('${imported.source.id} ${entry.ref}'),
+          id: idOf(entry),
           kind: entry.kind,
           entryDate: entry.day,
           title: '',
@@ -540,7 +568,7 @@ class Journal {
           updatedHlc: lowest,
           deletedHlc: lowest,
           source: imported.source,
-          sourceRef: entry.ref,
+          sourceRef: plan.refOf(entry),
           extras: '{}',
           madeFrom: const [],
         ),
@@ -560,12 +588,10 @@ class Journal {
           ]),
       );
     }
-    return entries.length;
+    return (plan: plan, added: entries);
   });
 
-  Future<({List<ImportedEntry> missing, List<ImportedEntry> same})> _compared(
-    ImportedJournal imported,
-  ) async {
+  Future<ImportPlan> _planOf(ImportedJournal imported) async {
     final entries = _database.entries;
     final rows =
         await (_database.selectOnly(entries)..addColumns([
@@ -573,25 +599,51 @@ class Journal {
               entries.entryTime,
               entries.title,
               entries.bodyText,
+              entries.folderId,
+              entries.tagIds,
               entries.createdAt,
+              entries.updatedHlc,
               entries.deletedHlc,
               entries.source,
               entries.sourceRef,
+              entries.extras,
             ]))
             .get();
+    final folderNames = {
+      for (final folder in await _liveFolders()) folder.id: folder.name,
+    };
+    final tagNames = {
+      for (final tag in await (_database.select(
+        _database.tags,
+      )..where((tag) => tag.deletedHlc.isNull())).get())
+        tag.id: tag.name,
+    };
     final known = KnownEntries(imported.source);
     for (final row in rows) {
-      final source = row.readWithConverter(entries.source)!;
-      final ref = row.read(entries.sourceRef);
-      if (source == imported.source && ref != null) known.addRef(ref);
-      if (row.read(entries.deletedHlc) != null) continue;
-      known.addWords(
-        source: source,
-        day: row.readWithConverter(entries.entryDate)!,
-        time: row.readWithConverter<ClockTime?, String>(entries.entryTime),
-        title: row.read(entries.title)!,
-        text: row.read(entries.bodyText)!,
-        createdAt: row.readWithConverter(entries.createdAt)!,
+      final isDeleted = row.read(entries.deletedHlc) != null;
+      known.add(
+        KnownEntry(
+          source: row.readWithConverter(entries.source)!,
+          ref: row.read(entries.sourceRef),
+          day: row.readWithConverter(entries.entryDate)!,
+          time: row.readWithConverter<ClockTime?, String>(entries.entryTime),
+          title: row.read(entries.title)!,
+          text: row.read(entries.bodyText)!,
+          createdAt: row.readWithConverter(entries.createdAt)!,
+          isDeleted: isDeleted,
+          // See addImported.
+          wasSkipped:
+              isDeleted &&
+              Hlc.parse(row.read(entries.updatedHlc)!).milliseconds == 0,
+          details: () => (
+            folder: folderNames[row.read(entries.folderId)],
+            tags: [
+              for (final id in row.readWithConverter(entries.tagIds)!)
+                ?tagNames[id],
+            ],
+            extras: row.read(entries.extras)!,
+          ),
+        ),
       );
     }
     return known.compare(imported.entries);
