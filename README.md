@@ -85,43 +85,85 @@ The only scope that the app asks for is `drive.appdata`: a hidden folder of its 
 
 Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs. It is an app of its own, "Privatium debug", with a journal of its own. So you can try out a change next to the real one. `tool/check_identity.sh` checks that a build is the app that it should be, and so does CI.
 
-**For Android**, make a key first, once. It is what tells your phone that an update really comes from you.
+### Make a signing key, once
+
+Android only takes an update that is signed with the same key as the app that is there. That is what tells your phone that an update really comes from you.
 
 ```sh
 tool/android_key.sh
 ```
 
-This asks you for a password, puts the key in `Privatium-key` in your home folder, and tells the build about it in `android/key.properties`, which Git ignores. It ends with the SHA-1 that the Android client in your Google Cloud project needs. Keep a copy of that folder and the password somewhere else.
+This asks you for a password, puts the key in `Privatium-key` in your home folder, and tells the build about it in `android/key.properties`, which Git ignores. It ends with the SHA-1 that the Android client in your Google Cloud project needs.
+
+**Keep a copy of that folder and the password somewhere else.** Without them, the app on a phone can't be updated any more, only uninstalled together with its journal. Put the APK of your last release next to it, from `Privatium-releases` in your home folder. The next release is compared with that one, so that it can't get another key by mistake.
+
+### Make a release
+
+[Raise the version](#change-the-version) first, and get that into `main` with a pull request. Then run this on your Mac:
 
 ```sh
-flutter build apk --release --target-platform android-arm64
-adb install -r build/app/outputs/flutter-apk/app-release.apk
+git switch main
+git pull
+tool/release.sh
 ```
 
-**Update the app on your phone with `adb install -r`, and with nothing else.** `flutter install` uninstalls it first, and `flutter run --release` does that when Android refuses the update. Both delete the journal on the phone, and don't ask.
+It takes a few minutes, and stops at the first thing that is wrong. `main` has to be the same as on GitHub, and the version, the build number and the changelog have to be new. After [the required checks](#run-the-required-checks), it builds both apps. It confirms that they are the app with the real journal and have the new version, and that the APK is signed with the same key as the last one. Only then does it keep the APK in `~/Privatium-releases` and tag the commit.
 
-If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the phone was signed with another key. Uninstalling it to get past that deletes the journal too. Build it with the right key instead.
+If there is no earlier APK in there, it shows you the SHA-1 of the key. Compare that with the one of the Android client in your Google Cloud project, and type "yes" only if they are the same.
 
-**For macOS**, quit Privatium, build it, and copy it to your Applications folder:
+It doesn't push, send or install anything. That is left for you, and it ends with the commands for it. Keep to this order:
 
-```sh
-flutter build macos --release --dart-define-from-file=.env.google
-ditto build/macos/Build/Products/Release/Privatium.app /Applications/Privatium.app
-```
-
-It is signed without an Apple account, which is enough for the Mac that built it. A new version finds the journal of the last one.
-
-### Send an update to your phone
-
-The app on your phone can also get a new version by itself, through the folder that it syncs with. Do it in this order:
-
-1. Build both apps, as above.
+1. Push the tag.
 2. Open the Privatium that is still on your Mac, go to Settings > Send update, and choose the APK. The app shows the version, the build number, the size and what's new, and only then sends it.
-3. Replace Privatium on your Mac.
+3. Quit Privatium, and replace it with the new one.
 
 If a version syncs in a new format, the Mac would otherwise use that before your phone has anything to update to.
 
-Your phone finds the update with its next sync. The Mac refuses an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder. It isn't encrypted, because it has nothing of your journal in it.
+The Mac refuses to send an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder that your devices sync with. It isn't encrypted, because it has nothing of your journal in it.
+
+The app for the Mac is signed without an Apple account, which is enough for the Mac that built it. A new version finds the journal of the last one.
+
+### Update your phone
+
+Your phone finds the update with its next sync, and says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to. This works from version 1.1.0 on.
+
+You can always do it by hand too, with a cable:
+
+```sh
+adb install -r ~/Privatium-releases/Privatium-1.1.0+4.apk
+```
+
+**Use `adb install -r` for that, and nothing else.** `flutter install` uninstalls the app first, and `flutter run --release` does that when Android refuses the update. Both delete the journal on the phone, and don't ask.
+
+If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, or Privatium that the update has another signing key, uninstalling the app to get past that deletes the journal too. Build the update with the right key instead.
+
+Some phones don't let an app install anything, whatever you allow. On a Xiaomi phone, F-Droid got `INSTALL_FAILED_INTERNAL_ERROR: Permission Denied`, until ["MIUI optimization" was turned off](https://gitlab.com/fdroid/fdroidclient/-/work_items/3409) in the developer options. If your phone has no such setting, or it doesn't help, do it by hand.
+
+### Register the app with Google
+
+Android is beginning to ask who has made an app before it installs one. That started in Brazil, Indonesia, Singapore and Thailand on September 30, 2026, and the rest of the world is to follow in 2027. From then on, an app that nobody has registered only gets updates over `adb`, or through an "advanced flow" that takes a day to turn on.
+
+A [limited distribution account](https://developer.android.com/developer-verification/guides/limited-distribution) is made for an app like this one. It is free, needs no ID and covers 50 devices, but it takes a Google account with 2-Step Verification and a Google payments profile. With that, register the package name `io.github.cnhynerodiskard.privatium` and the SHA-256 of your key in the Android Developer Console, and add your phone as a device. This shows the SHA-256, and asks for the password of the key:
+
+```sh
+"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" \
+  -list -v -keystore ~/Privatium-key/privatium.jks | grep SHA256:
+```
+
+The console also wants an APK that proves that the key is yours, with a snippet in its `assets` folder. Put that into `android/app/src/main/assets`, and build the APK with `flutter build apk --release --target-platform android-arm64`. It is in `build/app/outputs/flutter-apk` then. Delete the snippet afterwards, as a release is only made if nothing was changed.
+
+### Make a release after a long break
+
+Everything around the app will have moved on, so go slowly:
+
+1. See whether you still have `~/Privatium-key`, `android/key.properties`, `.env.google` and the last APK in `~/Privatium-releases`. Get back what is missing from your copy, and never make a new key for an app that is on a phone.
+2. Install the version of Flutter that is in `.github/workflows/ci.yml`, and run [the required checks](#run-the-required-checks) on `main` before you change anything. What fails now isn't because of your change. A newer Flutter is a change of its own.
+3. Look at whether the app is still registered with Google, and whether Android asks for anything new.
+4. After `tool/release.sh`, try the update in an emulator before you send it. Install the last APK there, make a journal in it, and then do the same as for a phone, with the name that `adb devices` shows:
+
+```sh
+adb -s emulator-5554 install -r ~/Privatium-releases/Privatium-1.1.0+4.apk
+```
 
 ## Run the required checks
 

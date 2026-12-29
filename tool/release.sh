@@ -98,7 +98,7 @@ changes=$(git status --porcelain)
 these:
 $changes"
 
-# Both apps, as in the README
+# Both apps
 
 run flutter build apk --release --target-platform android-arm64
 run flutter build macos --release --dart-define-from-file=.env.google
