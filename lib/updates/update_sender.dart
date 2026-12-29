@@ -1,6 +1,7 @@
 import 'dart:math' show min;
 
 import 'package:crypto/crypto.dart' show Digest, md5, sha256;
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../data/file_bytes.dart';
 import '../data/imported.dart' show ImportException;
@@ -101,6 +102,24 @@ final class UpdateSender {
     }
     onProgress?.call(note.size);
     await _folder.write(SyncFileName.update, sealed);
+    await _removeApks(
+      folder.updateApks.keys.where((build) => build < note.build),
+    );
+  }
+
+  /// Removes the APKs with these build numbers, which nobody needs any more. If
+  /// that fails, the next update does it.
+  ///
+  /// Nothing else is ever removed for an update. As this makes the names itself,
+  /// it can't be given a file of the journal by mistake.
+  Future<void> _removeApks(Iterable<int> builds) async {
+    try {
+      for (final build in builds) {
+        await _folder.delete(SyncFileName.updateApk(build));
+      }
+    } on StorageException catch (error) {
+      debugPrint('$error');
+    }
   }
 
   /// What was sent last. Null if that is nothing, or if the note is damaged. It

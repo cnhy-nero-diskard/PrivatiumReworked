@@ -4,8 +4,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/imported.dart';
+import 'package:privatium/sync/hlc.dart';
 import 'package:privatium/sync/sealed_file.dart';
 import 'package:privatium/sync/storage.dart';
+import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/updates/update_note.dart';
 import 'package:privatium/updates/update_sender.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -88,6 +90,7 @@ void main() {
       'read $_note',
       'upload ${_apk(5)}',
       'write $_note',
+      'delete ${_apk(4)}',
     ]);
     expect(noted()?.build, 5);
     expect(sent.first, lessThan(apk.length));
@@ -118,7 +121,12 @@ void main() {
     storage.before = null;
     final sent = <int>[];
     await send(file, onProgress: sent.add);
-    expect(storage.requests, ['list', 'read $_note', 'write $_note']);
+    expect(storage.requests, [
+      'list',
+      'read $_note',
+      'write $_note',
+      'delete ${_apk(4)}',
+    ]);
     expect(sent, [file.note.size]);
     expect(noted(), file.note);
   });
@@ -168,6 +176,80 @@ void main() {
     expect(noted()?.news, '• Something else.');
     expect(folder[_apk(5)].bytes, apk);
     expect(folder.files, hasLength(2));
+  });
+
+  group('the older ones go', () {
+    const phone = '0198f0c2-7a51-7c1e-8a1b-2f0d6f3f9a11';
+    const mac = '0198f0c2-7a51-7c1e-8a1b-2f0d6f3f9a22';
+    final hlc = Hlc.parse('000001798456789-0001-$phone');
+
+    /// Every kind of file that there is, and some that only look like it.
+    final others = [
+      SyncFileName.keyring,
+      for (final device in [phone, mac]) ...[
+        SyncFileName.device(device),
+        SyncFileName.snapshot(device, hlc),
+        for (final seq in [1, 2, 3, 4]) SyncFileName.ops(device, seq),
+      ],
+      'update.apk',
+      'update.3.apk',
+      'update.0000000000003.apk',
+      'update.000000000003.apk.enc',
+      'update.000000000003.enc',
+      'Update.000000000003.apk',
+      'ops.000000000003.apk',
+      'something else',
+    ];
+
+    setUp(() {
+      for (final (at, name) in others.indexed) {
+        folder.files.add(
+          MemoryFile(name, Uint8List.fromList([1, 2, at]), folder.now),
+        );
+      }
+      for (final build in [1, 3, 4]) {
+        folder.putUpdate(sealer, build: build);
+      }
+      // One that never got as far as its note.
+      folder.files.add(MemoryFile(_apk(9), Uint8List(10), folder.now));
+    });
+
+    test('and nothing else', () async {
+      final before = contents();
+      final apk = apkOf();
+      await send(await chosen(apk));
+      expect(contents(), {
+        for (final name in [...others, _apk(9)]) name: before[name],
+        _apk(5): base64Encode(apk),
+        _note: contents()[_note],
+      });
+      expect(storage.requests.where((it) => it.startsWith('delete')), [
+        for (final build in [1, 3, 4]) 'delete ${_apk(build)}',
+      ]);
+    });
+
+    test('or else the next time', () async {
+      storage.before = (request) => request.startsWith('delete')
+          ? throw const StorageException(StorageProblem.offline)
+          : null;
+      final file = await chosen(apkOf());
+      await send(file);
+      expect(noted(), file.note);
+      expect(folder.names, containsAll([_apk(1), _apk(3), _apk(4), _apk(5)]));
+
+      storage.before = null;
+      await send(await chosen(apkOf(version: '1.3.0', build: 6)));
+      expect(folder.names.toSet(), {...others, _note, _apk(6), _apk(9)});
+    });
+
+    test('but not before the new one is announced', () async {
+      storage.before = (request) => request == 'write $_note'
+          ? throw const StorageException(StorageProblem.offline)
+          : null;
+      await expectLater(send(await chosen(apkOf())), _offline);
+      expect(noted()?.build, 4);
+      expect(folder.names, containsAll([_apk(1), _apk(3), _apk(4)]));
+    });
   });
 
   test('a debug build is another app', () async {
