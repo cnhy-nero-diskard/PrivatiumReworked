@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../sync/hlc.dart';
+import 'changes.dart';
 import 'columns.dart';
 import 'day.dart';
 import 'entry.dart';
@@ -11,7 +12,11 @@ import 'ids.dart';
 import 'imported.dart';
 import 'journal_database.dart';
 import 'known_entries.dart';
+import 'merge.dart';
 import 'records.dart';
+
+/// What an entry says, and the stamp of the version that says it.
+typedef EntryVersion = ({EntryContent content, String stamp});
 
 /// The entries, folders and tags of an open journal.
 ///
@@ -21,11 +26,15 @@ import 'records.dart';
 class Journal {
   Journal(this._database, {this._now = DateTime.now});
 
-  /// The row of meta with the newest stamp so far.
-  static const _lastStampRow = 'last_hlc';
-
   final JournalDatabase _database;
   final DateTime Function() _now;
+  late final _changes = Changes(_database, _now);
+  late final _merge = Merge(_database, _changes);
+
+  /// By the id of each entry that was saved from here: the stamp of the version
+  /// that someone was changing, and the last one that came of it. The id of the
+  /// device in there doesn't say that, as a copy of this one can have the same.
+  final _saves = <String, ({String from, String to})>{};
 
   /// Makes everything that is being watched read again, as if it had changed.
   void readAgain() => _database.markTablesUpdated(_database.allTables);
@@ -55,119 +64,195 @@ class Journal {
   );
 
   /// What there is to edit in an entry, or null if it isn't there any more. A
-  /// folder or tag that has been deleted since is left out.
-  Future<EntryContent?> readEntry(String id) => explained(
-    _database.transaction(() async {
-      final row = await _liveEntry(id);
-      if (row == null) return null;
-      final content = _contentOf(row);
-      final folder = switch (content.folderId) {
-        final id? => await _liveFolder(id),
-        null => null,
-      };
-      final tags =
-          await (_database.select(_database.tags)..where(
-                (tag) => tag.deletedHlc.isNull() & tag.id.isIn(row.tagIds),
-              ))
-              .get();
-      final liveTags = {for (final tag in tags) tag.id};
-      return content.copyWith(
-        folderId: () => folder?.id,
-        tagIds: [...content.tagIds.where(liveTags.contains)],
-      );
-    }),
-  );
+  /// folder or tag that has been deleted since is left out, and one that another
+  /// took the place of is that one.
+  Future<EntryVersion?> readEntry(String id) => _database.read(() async {
+    final row = await _entryRow(id);
+    if (row == null || row.deletedHlc != null) return null;
+    return (content: await _shown(row), stamp: row.updatedHlc);
+  });
+
+  /// The stamp of the newest version of an entry, whenever that changes. Null if
+  /// the entry isn't there, or not any more.
+  Stream<String?> watchStamp(String id) {
+    final entries = _database.entries;
+    final query = _database.selectOnly(entries)
+      ..addColumns([entries.updatedHlc])
+      ..where(entries.id.equals(id) & entries.deletedHlc.isNull());
+    return explainedStream(
+      query
+          .watchSingleOrNull()
+          .map((row) => row?.read(entries.updatedHlc))
+          .distinct(),
+    );
+  }
 
   /// Writes [content] as the entry called [id], which is a new one if there is
-  /// none yet. Does nothing if it says the same already.
+  /// none yet. Does nothing if it says the same already. Returns the stamp of
+  /// the version that the journal has now.
   ///
   /// Its tags can be new ones. Then [newTags] has their names, by the id that
   /// each is to get, and they are made together with the entry.
   ///
+  /// [madeFrom] is the stamp of the version that someone has been changing. If
+  /// another device has changed the entry since that was read, the words from
+  /// there are kept as a copy.
+  ///
   /// This also brings back an entry that has been deleted, as the later change
   /// is the one that counts.
-  Future<void> saveEntry(
+  Future<String> saveEntry(
     String id,
     EntryContent content, {
     Map<String, String> newTags = const {},
+    String? madeFrom,
   }) => _database.change(() async {
-    final old = await _liveEntry(id);
+    final old = await _entryRow(id);
     final tagIds = await _madeTags(content.tagIds, newTags);
-    if (old != null && _contentOf(old) == content.copyWith(tagIds: tagIds)) {
-      return;
+    final wanted = content.copyWith(tagIds: tagIds);
+    if (old != null && old.deletedHlc == null && await _shown(old) == wanted) {
+      return old.updatedHlc;
     }
-    final changed = EntriesCompanion(
-      kind: Value(content.kind),
-      entryDate: Value(content.day),
-      entryTime: Value(content.time),
-      title: Value(content.title),
-      bodyDelta: Value(content.body.delta),
-      bodyText: Value(content.body.text),
-      mood: Value(content.mood),
-      folderId: Value(content.folderId),
-      tagIds: Value(tagIds),
-      updatedHlc: Value(await _stamp()),
-      deletedHlc: const Value(null),
+    final stamp = await _changes.stamp();
+    await _writeEntry(
+      EntryRow(
+        localId: 0, // The table gives it one.
+        id: id,
+        kind: wanted.kind,
+        entryDate: wanted.day,
+        entryTime: wanted.time,
+        title: wanted.title,
+        bodyDelta: wanted.body.delta,
+        bodyText: wanted.body.text,
+        mood: wanted.mood,
+        folderId: wanted.folderId,
+        tagIds: tagIds,
+        updatedHlc: stamp,
+        // The rest is only written once, and never changes.
+        createdAt: old?.createdAt ?? _now(),
+        source: old?.source ?? EntrySource.app,
+        sourceRef: old?.sourceRef,
+        extras: old?.extras ?? '{}',
+        madeFrom: const [],
+      ),
+      old: old,
+      madeFrom: madeFrom,
     );
-    final row = await _database
-        .into(_database.entries)
-        .insertReturning(
-          // The rest is only written once, and never changes.
-          changed.copyWith(
-            id: Value(id),
-            createdAt: Value(_now()),
-            source: const Value(EntrySource.app),
-            extras: const Value('{}'),
-          ),
-          onConflict: DoUpdate((_) => changed, target: [_database.entries.id]),
-        );
-    await _queueEntry(row);
+    return stamp;
   });
 
   /// Leaves a tombstone without what the entry said. It does keep where the
   /// entry came from, so that importing it again won't bring it back. If that was
   /// a row of a CSV file, it is a hash of the words.
-  Future<void> deleteEntry(String id) => _database.change(() async {
-    if (await _liveEntry(id) == null) return;
-    final stamp = await _stamp();
-    final rows =
-        await (_database.update(
-          _database.entries,
-        )..where((entry) => entry.id.equals(id))).writeReturning(
-          EntriesCompanion(
-            entryTime: const Value(null),
-            title: const Value(''),
-            bodyDelta: Value(EntryBody.empty.delta),
-            bodyText: const Value(''),
-            mood: const Value(null),
-            folderId: const Value(null),
-            tagIds: const Value([]),
-            updatedHlc: Value(stamp),
-            deletedHlc: Value(stamp),
-            extras: const Value('{}'),
+  ///
+  /// For [madeFrom], see [saveEntry]. Returns the stamp of the tombstone, or null
+  /// if there is no such entry.
+  Future<String?> deleteEntry(String id, {String? madeFrom}) =>
+      _database.change(() async {
+        final old = await _entryRow(id);
+        if (old == null) return null;
+        // Another device can have been first. Then there may still be a copy of
+        // what is deleted here.
+        final isCopied = madeFrom != null && madeFrom != old.updatedHlc;
+        if (old.deletedHlc != null && !isCopied) return old.updatedHlc;
+        final stamp = await _changes.stamp();
+        await _writeEntry(
+          EntryRow(
+            localId: 0,
+            id: id,
+            kind: old.kind,
+            entryDate: old.entryDate,
+            title: '',
+            bodyDelta: EntryBody.empty.delta,
+            bodyText: '',
+            tagIds: const [],
+            createdAt: old.createdAt,
+            updatedHlc: stamp,
+            deletedHlc: stamp,
+            source: old.source,
+            sourceRef: old.sourceRef,
+            extras: '{}',
+            madeFrom: const [],
           ),
+          old: old,
+          madeFrom: madeFrom,
         );
-    await _queueEntry(rows.single);
-  });
+        return stamp;
+      });
 
-  Future<EntryRow?> _liveEntry(String id) =>
-      (_database.select(_database.entries)
-            ..where((row) => row.id.equals(id) & row.deletedHlc.isNull()))
-          .getSingleOrNull();
+  /// Writes [row] in place of [old], and puts it in the outbox.
+  Future<void> _writeEntry(
+    EntryRow row, {
+    required EntryRow? old,
+    required String? madeFrom,
+  }) async {
+    // A page can save twice at once. Then it doesn't know yet, the second time,
+    // what has become of the version that it was changing.
+    final last = _saves[row.id];
+    final known = madeFrom == last?.from ? last?.to : madeFrom;
+    if (madeFrom != null) {
+      _saves[row.id] = (from: madeFrom, to: row.updatedHlc);
+    }
 
-  EntryContent _contentOf(EntryRow row) => EntryContent(
-    kind: row.kind,
-    day: row.entryDate,
-    time: row.entryTime,
-    title: row.title,
-    body: EntryBody(delta: row.bodyDelta, text: row.bodyText),
-    mood: row.mood,
-    folderId: row.folderId,
-    tagIds: row.tagIds,
-  );
+    final EntryRow version;
+    if (known != null &&
+        old != null &&
+        old.updatedHlc != known &&
+        old.updatedHlc != madeFrom) {
+      // Whoever has made the one here has seen to all that it was made from.
+      version = row.copyWith(madeFrom: _last({known, ...old.madeFrom}));
+      await _merge.addEntry(version);
+    } else if (old != null) {
+      // What no other device has seen can't be what they know this by. Unless it
+      // is the first version: others can have made the same conflict copy.
+      final isKnown =
+          old.madeFrom.isEmpty ||
+          !await _changes.isWaiting(RecordType.entry, row.id);
+      version = row.copyWith(
+        madeFrom: _last([if (isKnown) old.updatedHlc, ...old.madeFrom]),
+      );
+      await _merge.putEntry(version);
+    } else {
+      version = row;
+      await _merge.putEntry(version);
+    }
+    await _changes.queue(RecordType.entry, row.id, entryRecord(version));
+  }
 
-  Future<void> _queueEntry(EntryRow row) =>
-      _queue(RecordType.entry, row.id, entryRecord(row));
+  /// As many as a version says that it was made from. If a device has missed even
+  /// more of them, it keeps a copy that isn't needed, but loses nothing.
+  static List<String> _last(Iterable<String> stamps) => [...stamps.take(20)];
+
+  /// Also if it is a tombstone.
+  Future<EntryRow?> _entryRow(String id) => (_database.select(
+    _database.entries,
+  )..where((row) => row.id.equals(id))).getSingleOrNull();
+
+  Future<EntryContent> _shown(EntryRow row) async {
+    final replaced = {
+      for (final name in await _database.select(_database.replacedNames).get())
+        name.id: name.target,
+    };
+    final folder = switch (row.folderId) {
+      final id? => await _liveFolder(replaced[id] ?? id),
+      null => null,
+    };
+    // Two tags of an entry can have become one.
+    final tagIds = {for (final id in row.tagIds) replaced[id] ?? id};
+    final tags = await (_database.select(
+      _database.tags,
+    )..where((tag) => tag.deletedHlc.isNull() & tag.id.isIn(tagIds))).get();
+    final liveTags = {for (final tag in tags) tag.id};
+    return EntryContent(
+      kind: row.kind,
+      day: row.entryDate,
+      time: row.entryTime,
+      title: row.title,
+      body: EntryBody(delta: row.bodyDelta, text: row.bodyText),
+      mood: row.mood,
+      folderId: folder?.id,
+      tagIds: [...tagIds.where(liveTags.contains)],
+    );
+  }
 
   // Folders
 
@@ -207,7 +292,7 @@ class Journal {
               return folder.sortOrder >= last ? folder.sortOrder + 1 : last;
             }),
             createdAt: _now(),
-            updatedHlc: await _stamp(),
+            updatedHlc: await _changes.stamp(),
           ),
         );
     await _queueFolder(row);
@@ -236,7 +321,7 @@ class Journal {
       FoldersCompanion(
         name: Value(name.trim()),
         color: Value(color),
-        updatedHlc: Value(await _stamp()),
+        updatedHlc: Value(await _changes.stamp()),
       ),
     );
   });
@@ -246,7 +331,7 @@ class Journal {
   /// device has written in them in the meantime.
   Future<void> deleteFolder(String id) => _database.change(() async {
     if (await _liveFolder(id) == null) return;
-    final stamp = await _stamp();
+    final stamp = await _changes.stamp();
     await _writeFolder(
       id,
       FoldersCompanion(
@@ -279,7 +364,7 @@ class Journal {
   }
 
   Future<void> _queueFolder(FolderRow row) =>
-      _queue(RecordType.folder, row.id, folderRecord(row));
+      _changes.queue(RecordType.folder, row.id, folderRecord(row));
 
   // Tags
 
@@ -293,7 +378,7 @@ class Journal {
       _database.change(() => _tagNamed(name, newId: newRecordId(now: _now())));
 
   Future<String> _tagNamed(String name, {required String newId}) async {
-    if (await _tagWithKey(_nameKey(name)) case final tag?) return tag.id;
+    if (await _tagWithKey(keyOfName(name)) case final tag?) return tag.id;
     _checkName(name, taken: const []);
     final row = await _database
         .into(_database.tags)
@@ -301,9 +386,9 @@ class Journal {
           TagsCompanion.insert(
             id: newId,
             name: name.trim(),
-            nameKey: _nameKey(name),
+            nameKey: keyOfName(name),
             createdAt: _now(),
-            updatedHlc: await _stamp(),
+            updatedHlc: await _changes.stamp(),
           ),
         );
     await _queueTag(row);
@@ -329,14 +414,14 @@ class Journal {
   Future<void> renameTag(String id, String name) => _database.change(() async {
     final old = await _liveTag(id);
     if (old == null || old.name == name.trim()) return;
-    final other = await _tagWithKey(_nameKey(name));
+    final other = await _tagWithKey(keyOfName(name));
     _checkName(name, taken: [if (other != null && other.id != id) other.name]);
     await _writeTag(
       id,
       TagsCompanion(
         name: Value(name.trim()),
-        nameKey: Value(_nameKey(name)),
-        updatedHlc: Value(await _stamp()),
+        nameKey: Value(keyOfName(name)),
+        updatedHlc: Value(await _changes.stamp()),
       ),
     );
   });
@@ -345,7 +430,7 @@ class Journal {
   /// [deleteFolder], and read as not having it.
   Future<void> deleteTag(String id) => _database.change(() async {
     if (await _liveTag(id) == null) return;
-    final stamp = await _stamp();
+    final stamp = await _changes.stamp();
     await _writeTag(
       id,
       TagsCompanion(
@@ -380,14 +465,13 @@ class Journal {
   }
 
   Future<void> _queueTag(TagRow row) =>
-      _queue(RecordType.tag, row.id, tagRecord(row));
+      _changes.queue(RecordType.tag, row.id, tagRecord(row));
 
   // Imports
 
   /// The entries of [imported] that the journal doesn't have yet.
-  Future<List<ImportedEntry>> newIn(ImportedJournal imported) => explained(
-    _database.transaction(() async => (await _compared(imported)).missing),
-  );
+  Future<List<ImportedEntry>> newIn(ImportedJournal imported) =>
+      _database.read(() async => (await _compared(imported)).missing);
 
   /// Adds the entries of [imported] that the journal doesn't have yet, with the
   /// folders and tags that they need, and returns how many entries that were.
@@ -415,10 +499,10 @@ class Journal {
           newId: await _importedNameId(RecordType.tag, name),
         ),
     };
-    final stamps = await _stamps(entries.length);
+    final stamps = await _changes.stamps(entries.length);
     // The lowest there is. Where the entry was imported after all, such as on
     // another device, it wins over its tombstone.
-    final lowest = '${Hlc(0, 0, await _deviceId())}';
+    final lowest = '${Hlc(0, 0, await _changes.deviceId())}';
     final rows = [
       for (final (at, entry) in entries.indexed)
         EntryRow(
@@ -440,6 +524,7 @@ class Journal {
           source: imported.source,
           sourceRef: entry.ref,
           extras: jsonEncode(entry.extras),
+          madeFrom: const [],
         ),
       for (final entry in same)
         EntryRow(
@@ -457,6 +542,7 @@ class Journal {
           source: imported.source,
           sourceRef: entry.ref,
           extras: '{}',
+          madeFrom: const [],
         ),
     ];
     // A few at a time, as all of them are copied to the database's isolate.
@@ -470,7 +556,7 @@ class Journal {
           ])
           ..insertAll(_database.outbox, [
             for (final row in some)
-              _outboxRow(RecordType.entry, row.id, entryRecord(row)),
+              _changes.outboxRow(RecordType.entry, row.id, entryRecord(row)),
           ]),
       );
     }
@@ -522,7 +608,7 @@ class Journal {
     final ids = <String, String>{};
     for (final name in names) {
       var folder = folders
-          .where((folder) => _nameKey(folder.name) == _nameKey(name))
+          .where((folder) => keyOfName(folder.name) == keyOfName(name))
           .firstOrNull;
       if (folder == null) {
         folder = await _addFolder(
@@ -543,7 +629,7 @@ class Journal {
   /// One that was deleted keeps its id, as there can be entries that still point
   /// to it and would then be in the new one.
   Future<String> _importedNameId(String type, String name) async {
-    final id = importedRecordId('$type ${_nameKey(name)}');
+    final id = importedRecordId('$type ${keyOfName(name)}');
     final used = switch (type) {
       RecordType.folder => await _folderRow(id),
       _ => await _tagRow(id),
@@ -555,60 +641,9 @@ class Journal {
 
   void _checkName(String name, {required Iterable<String> taken}) {
     if (name.trim().isEmpty) throw ArgumentError('A name is needed.');
-    if (taken.map(_nameKey).contains(_nameKey(name))) throw const NameTaken();
+    if (taken.map(keyOfName).contains(keyOfName(name))) throw const NameTaken();
   }
-
-  /// The stamp for a change that is made now.
-  Future<String> _stamp() async => (await _stamps(1)).single;
-
-  /// One for each of [count] changes that are made now.
-  Future<List<String>> _stamps(int count) async {
-    if (count == 0) return const [];
-    final last = await _database.readMeta(_lastStampRow);
-    final deviceId = await _deviceId();
-    var stamp = last == null ? null : Hlc.parse(last);
-    final stamps = [
-      for (var made = 0; made < count; made++)
-        '${stamp = Hlc.next(last: stamp, now: _now(), deviceId: deviceId)}',
-    ];
-    await _database.writeMeta(_lastStampRow, '$stamp');
-    return stamps;
-  }
-
-  Future<String> _deviceId() async =>
-      (await _database.readMeta(JournalDatabase.deviceIdRow))!;
-
-  /// Puts a changed record in the outbox.
-  ///
-  /// It takes the place of an older version that is still waiting there. Each
-  /// is the whole record, so only the last one matters, and someone who is
-  /// writing would otherwise leave one behind for every time it was saved.
-  Future<void> _queue(
-    String type,
-    String id,
-    Map<String, Object?> record,
-  ) async {
-    await (_database.delete(_database.outbox)..where(
-          (row) => row.recordType.equals(type) & row.recordId.equals(id),
-        ))
-        .go();
-    await _database.into(_database.outbox).insert(_outboxRow(type, id, record));
-  }
-
-  OutboxCompanion _outboxRow(
-    String type,
-    String id,
-    Map<String, Object?> record,
-  ) => OutboxCompanion.insert(
-    recordType: type,
-    recordId: id,
-    payload: jsonEncode(record),
-    writtenAt: _now(),
-  );
 }
-
-/// What makes two names the same, however they are typed.
-String _nameKey(String name) => name.trim().toLowerCase();
 
 /// There is already a folder or tag by that name.
 final class NameTaken implements Exception {

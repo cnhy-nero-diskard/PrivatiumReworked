@@ -45,6 +45,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // Signs in to Google, for the sync through Google Drive. See Packages in the README.
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+}
+
 flutter {
     source = "../.."
 }

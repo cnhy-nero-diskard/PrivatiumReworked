@@ -35,6 +35,9 @@ final class VaultCrypto {
   /// What [seal] adds to the length of a message.
   static const tagBytes = 16;
 
+  /// The length of what [authenticate] returns.
+  static const macBytes = 32;
+
   final SodiumSumo _sodium;
 
   SecureKey newKey() => _sodium.secureRandom(keyBytes);
@@ -80,6 +83,17 @@ final class VaultCrypto {
     }
   }
 
+  /// HMAC-SHA512 cut to [macBytes], which shows that a message was written by
+  /// someone who has [key].
+  Uint8List authenticate(Uint8List message, {required SecureKey key}) =>
+      _sodium.crypto.auth(message: message, key: key);
+
+  bool isAuthentic(
+    Uint8List message, {
+    required Uint8List mac,
+    required SecureKey key,
+  }) => _sodium.crypto.auth.verify(tag: mac, message: message, key: key);
+
   /// XChaCha20-Poly1305: the encrypted message, then its 16-byte tag.
   Uint8List seal(
     SecureKey message, {
@@ -94,6 +108,38 @@ final class VaultCrypto {
       additionalData: associatedData,
     ),
   );
+
+  /// Like [seal], for a message that isn't a key.
+  Uint8List encrypt(
+    Uint8List message, {
+    required SecureKey key,
+    required Uint8List nonce,
+    required Uint8List associatedData,
+  }) => _sodium.crypto.aeadXChaCha20Poly1305IETF.encrypt(
+    message: message,
+    nonce: nonce,
+    key: key,
+    additionalData: associatedData,
+  );
+
+  /// Undoes [encrypt]. Returns null if anything at all doesn't match.
+  Uint8List? decrypt(
+    Uint8List encrypted, {
+    required SecureKey key,
+    required Uint8List nonce,
+    required Uint8List associatedData,
+  }) {
+    try {
+      return _sodium.crypto.aeadXChaCha20Poly1305IETF.decrypt(
+        cipherText: encrypted,
+        nonce: nonce,
+        key: key,
+        additionalData: associatedData,
+      );
+    } on SodiumException {
+      return null;
+    }
+  }
 
   /// Undoes [seal]. Returns null if anything at all doesn't match.
   SecureKey? unseal(

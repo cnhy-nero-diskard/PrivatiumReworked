@@ -1,18 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/journal.dart';
+import '../sync/sync.dart';
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/page_keys.dart';
+import '../widgets/sync_status.dart';
 import 'change_password_screen.dart';
 import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
+import 'sync_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.vault});
+  const SettingsScreen({super.key, required this.vault, required this.sync});
 
   final Vault vault;
+  final Sync sync;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -60,6 +64,16 @@ class SettingsScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () =>
                     openPage(context, NewRecoveryCodeScreen(vault: vault)),
+              ),
+              ListenableBuilder(
+                listenable: sync,
+                builder: (context, _) => ListTile(
+                  title: const Text('Sync'),
+                  subtitle: Text(sync.isOn ? syncStatus(context, sync) : 'Off'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      openPage(context, SyncScreen(vault: vault, sync: sync)),
+                ),
               ),
               ListTile(
                 title: const Text('Import'),

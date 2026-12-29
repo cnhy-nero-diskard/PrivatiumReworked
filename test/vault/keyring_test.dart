@@ -35,6 +35,32 @@ const _fixedKeyring = '''
   }
 }''';
 const _fixedPassword = 'correct horse battery staple ñ';
+
+/// The same keyring as other devices get it, after a few changes. Its check is
+/// also from Python's hmac module.
+const _sharedKeyring = '''
+{
+  "format": "privatium-keyring-v1",
+  "key_id": "EBESExQVFhcYGRobHB0eHw==",
+  "password": {
+    "revision": 3,
+    "kdf": "argon2id",
+    "memory_kib": 65536,
+    "iterations": 3,
+    "parallelism": 1,
+    "salt": "oKGio6SlpqeoqaqrrK2urw==",
+    "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+    "wrapped_key": "B5zqUYXYdEtiqYLCeOV68NzN/HzcUFACLK6Wt+P9psao33L3QASCQdJGCcaTGfPR"
+  },
+  "recovery": {
+    "revision": 2,
+    "kdf": "hkdf-sha256",
+    "nonce": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaX",
+    "wrapped_key": "rEgYe9+17E9fmNQJn7hNfz70L8Zl9lkfxPXqML55I2e40B/EHJU796kBdY3jKHkR"
+  },
+  "check": "+fAmsk7dZ/zS9f9CnD8Oxo0NiS7xaLXwb1tGdmRZIMU="
+}''';
+const _checkOfFixed = 'o+UpncMmHQxQdUjuOXs1kjnZf/WuuPPEYTGbta3Auuw=';
 const _fixedCode =
     'hamster diagram private dutch cause delay private meat slide toddler '
     'razor book happy fancy gospel tennis maple dilemma loan word shrug '
@@ -119,6 +145,21 @@ void main() {
 
     test('is written back exactly as it was read', () {
       expect(keyring.encode(), _fixedKeyring);
+      expect(Keyring.decode(_sharedKeyring).encode(), _sharedKeyring);
+    });
+
+    test('gets the check that they compute', () {
+      final dataKey = crypto.protect(fromHex(_fixedDataKey));
+      expect(keyring.isGenuine(crypto, dataKey), isFalse);
+      final signed = keyring.signed(crypto, dataKey);
+      expect(signed.isGenuine(crypto, dataKey), isTrue);
+      final json = jsonDecode(signed.encode()) as Map<String, Object?>;
+      expect(json['check'], _checkOfFixed);
+      expect(json..remove('check'), jsonDecode(_fixedKeyring));
+
+      final shared = Keyring.decode(_sharedKeyring);
+      expect(shared.isGenuine(crypto, dataKey), isTrue);
+      expect(shared.signed(crypto, dataKey).encode(), _sharedKeyring);
     });
   });
 
@@ -228,6 +269,134 @@ void main() {
         hexOf(await changed.openWithPassword(crypto, 'first password')),
         hexOf(dataKey),
       );
+    });
+  });
+
+  group('a keyring that several devices change', () {
+    late SecureKey dataKey;
+    late Keyring first;
+
+    setUp(() async {
+      dataKey = crypto.newKey();
+      first = await Keyring.create(
+        crypto,
+        dataKey: dataKey,
+        password: 'first password',
+        recoveryCode: RecoveryCode.parse(_fixedCode),
+        settings: _quick,
+      );
+    });
+
+    Future<Keyring> withPassword(Keyring keyring, String password) =>
+        keyring.withPassword(
+          crypto,
+          dataKey: dataKey,
+          password: password,
+          settings: _quick,
+        );
+
+    Future<bool> opens(Keyring keyring, String password) async {
+      try {
+        (await keyring.openWithPassword(crypto, password)).dispose();
+        return true;
+      } on WrongPassword {
+        return false;
+      }
+    }
+
+    /// Checks that it makes no difference which device brings them together.
+    Keyring merged(Keyring a, Keyring b) {
+      final result = a.mergedWith(b, crypto, dataKey);
+      expect(b.mergedWith(a, crypto, dataKey).encode(), result.encode());
+      expect(result.isGenuine(crypto, dataKey), isTrue);
+      return result;
+    }
+
+    test('has the newest password', () async {
+      final second = await withPassword(first, 'second password');
+      expect(merged(first, second).encode(), second.encode());
+      final third = await withPassword(second, 'third password');
+      expect(merged(first, third).encode(), third.encode());
+    });
+
+    test('has the newest of each', () async {
+      final newPassword = await withPassword(first, 'second password');
+      final next = RecoveryCode(crypto.randomBytes(RecoveryCode.entropyBytes));
+      final newCode = first.withRecoveryCode(
+        crypto,
+        dataKey: dataKey,
+        recoveryCode: next,
+      );
+      final both = merged(newPassword, newCode);
+      expect(await opens(both, 'second password'), isTrue);
+      expect(await opens(both, 'first password'), isFalse);
+      both.openWithRecoveryCode(crypto, next).dispose();
+      expect(
+        () => both.openWithRecoveryCode(crypto, RecoveryCode.parse(_fixedCode)),
+        throwsA(isA<WrongRecoveryCode>()),
+      );
+    });
+
+    test('has one of two that were chosen at the same time', () async {
+      final one = await withPassword(first, 'chosen here');
+      final two = await withPassword(first, 'chosen there');
+      final result = merged(one, two);
+      expect(
+        await opens(result, 'chosen here'),
+        isNot(await opens(result, 'chosen there')),
+      );
+    });
+
+    test('takes over the one from before there was sync', () async {
+      final key = crypto.protect(fromHex(_fixedDataKey));
+      final old = Keyring.decode(_fixedKeyring).signed(crypto, key);
+      final changed = await old.withPassword(
+        crypto,
+        dataKey: key,
+        password: 'new',
+        settings: _quick,
+      );
+      final result = old.mergedWith(changed, crypto, key);
+      expect(await opens(result, 'new'), isTrue);
+    });
+
+    test('is not genuine when anything in it has changed', () {
+      final json = jsonDecode(first.encode()) as Map<String, Object?>;
+      Keyring read() => Keyring.decode(jsonEncode(json));
+      expect(read().isGenuine(crypto, dataKey), isTrue);
+
+      // The rest of it is what decode refuses to read.
+      for (final (wrap, field) in [
+        (null, 'key_id'),
+        (null, 'check'),
+        ('password', 'revision'),
+        ('password', 'memory_kib'),
+        ('password', 'iterations'),
+        ('password', 'salt'),
+        ('password', 'nonce'),
+        ('password', 'wrapped_key'),
+        ('recovery', 'revision'),
+        ('recovery', 'nonce'),
+        ('recovery', 'wrapped_key'),
+      ]) {
+        final part = wrap == null ? json : json[wrap]! as Map<String, Object?>;
+        final original = part[field];
+        part[field] = original is int
+            ? original + 1
+            : base64Encode(base64Decode(original! as String)..[0] ^= 1);
+        expect(
+          read().isGenuine(crypto, dataKey),
+          isFalse,
+          reason: '$wrap $field',
+        );
+        part[field] = original;
+      }
+      json.remove('check');
+      expect(read().isGenuine(crypto, dataKey), isFalse);
+    });
+
+    test('is not genuine for someone with another data key', () async {
+      expect(first.isGenuine(crypto, crypto.newKey()), isFalse);
     });
   });
 
@@ -365,12 +534,21 @@ void main() {
         () => Keyring.decode(jsonEncode(json)),
         throwsA(
           isA<KeyringUnreadable>().having(
-            (e) => e.reason,
+            (e) => (e.reason, e.isNewer),
             'reason',
-            contains('privatium-keyring-v2'),
+            ('its format is "privatium-keyring-v2"', true),
           ),
         ),
       );
+      for (final other in ['privatium-keyring-', 'v2', 'privatium-keyring-x']) {
+        json['format'] = other;
+        expect(
+          () => Keyring.decode(jsonEncode(json)),
+          throwsA(
+            isA<KeyringUnreadable>().having((e) => e.isNewer, 'newer', false),
+          ),
+        );
+      }
     });
   });
 

@@ -18,17 +18,34 @@ These are the fixed choices for the MVP. Adding or swapping one is a decision fo
 | Database encryption | `sqlite3`, built as SQLCipher 4 | Set by `source: sqlcipher4` under `hooks` in `pubspec.yaml`. This replaces `sqlcipher_flutter_libs`, which has reached end of life |
 | Rich text editor | `flutter_quill` | Stores entries as Quill Delta. It still uses the older `flutter/material.dart`, so the app must wrap it in `MaterialUiCompatibilityBridge` from `material_ui` |
 | Biometrics check | `local_auth` | Says whether the device has a fingerprint, face or Touch ID set up. The prompt and the key behind it are the app's own code, in `BiometricSeal.kt` and `BiometricSeal.swift`: `flutter_secure_storage` keeps the key in memory after one fingerprint, and on macOS neither it nor `biometric_storage` can ask for Touch ID in a build without an Apple signing identity |
-| Google sign-in token | `flutter_secure_storage` | Android Keystore and macOS Keychain. Used from M5 on |
 | Argon2id, XChaCha20-Poly1305 and HKDF-SHA256 | `sodium` | libsodium, compiled from the source inside the package. It also opens what the old Privatium had encrypted with AES-256-GCM, which is only for importing that |
 | SHA-256 | `crypto` | For the checksum in the recovery code, and for the ids of imported entries |
 | Where files go | `path_provider` | Finds the app's own folder on each platform |
 | Native memory | `ffi` | To give SQLCipher the key in memory that can be wiped, and to use the parts of libsodium that `sodium` has no API for |
 | Reading Diaro's backups | `xml` | They are XML in a ZIP file. The ZIP part is the app's own, in `lib/imports/zip.dart`, so that a backup with years of photos doesn't have to fit in memory |
-| Google Drive | `googleapis` | The Drive client only. The sign-in package is picked in M5 |
+| Google Drive | `googleapis` | The Drive client only |
+| HTTP | `http` | What `googleapis` talks through. The app's own client in `lib/sync/google_client.dart` goes underneath, and refuses every host but the two of Google's that sync needs |
+| Signing in to Google on Android | `com.google.android.gms:play-services-auth` | Google's own library, called from `GoogleAccount.kt`. It asks which account to use, and Google Play services on the phone keep the permission, so the app keeps nothing. On macOS that is the app's own code in `lib/sync/google_account.dart`: it opens the browser, and keeps the token that comes back in the encrypted journal |
 
 Two of these add native code while the app is being built, never while it runs: `sqlite3` downloads its SQLCipher library from the package's GitHub release and checks it against a SHA-256 hash, and `sodium` compiles libsodium once for each CPU type, so the first Android build takes a few minutes.
 
 Every plugin supports Swift Package Manager, so the macOS build doesn't need CocoaPods.
+
+## Set up Google Drive
+
+Sync needs a Google Cloud project of your own. Set it up in Personal mode: then only the account that made it can sign in, Google doesn't have to verify the app, and a sign-in doesn't end after 7 days. Turn on the Google Drive API in it, and make two OAuth clients:
+
+- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with. Google knows the app by these two, so there is nothing to build in.
+- One of the type **Desktop app**, for macOS. Put what it gives you in a file named `.env.google` in the root of this repository. Git ignores that file.
+
+```sh
+GOOGLE_DESKTOP_CLIENT_ID=...
+GOOGLE_DESKTOP_CLIENT_SECRET=...
+```
+
+Then add `--dart-define-from-file=.env.google` to `flutter run` and `flutter build`. Without it, the app works but can't sync on a Mac.
+
+The only scope that the app asks for is `drive.appdata`: a hidden folder of its own, and none of the other files in someone's Drive.
 
 ## Run the required checks
 

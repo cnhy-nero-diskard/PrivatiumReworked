@@ -1,0 +1,74 @@
+import 'dart:typed_data';
+
+/// The folder that a journal's devices share. It holds files that have a name
+/// and nothing else, all of them sealed, or locked with the password.
+///
+/// This is all that sync knows of the service behind it, so that there can be
+/// another one than Google Drive. Every call throws a [StorageException] if it
+/// can't be done.
+abstract interface class SyncStorage {
+  /// All the files. If there are two by the same name, the older one counts.
+  Future<List<StoredFile>> list();
+
+  Future<Uint8List> read(String name);
+
+  /// Adds the file, or replaces what is in it. Afterwards either all of [bytes]
+  /// is there or none of it. Returns the same as [list] would for it.
+  Future<StoredFile> write(String name, Uint8List bytes);
+
+  Future<void> delete(String name);
+
+  /// Ends whatever is still going on, which then fails. Nothing can be done with
+  /// this afterwards.
+  void close();
+}
+
+/// A file in a [SyncStorage].
+final class StoredFile {
+  const StoredFile({
+    required this.name,
+    required this.size,
+    required this.md5,
+    required this.addedAt,
+  });
+
+  final String name;
+  final int size;
+
+  /// The MD5 hash of what is in it, in hex. It is good enough to tell whether an
+  /// upload has arrived, but proves nothing about who made it.
+  final String md5;
+
+  /// When it was added, by the clock of the service.
+  final DateTime addedAt;
+}
+
+enum StorageProblem {
+  /// There is no connection, or the service doesn't answer.
+  offline,
+
+  /// Someone has to sign in again.
+  signedOut,
+
+  /// There is no room left.
+  full,
+
+  /// There is no file by that name.
+  missing,
+
+  /// The service says no, and will keep doing so.
+  refused,
+}
+
+final class StorageException implements Exception {
+  const StorageException(this.problem, [this.reason]);
+
+  final StorageProblem problem;
+
+  /// What the service calls it, for the log and for whoever has to look it up.
+  final String? reason;
+
+  @override
+  String toString() =>
+      'StorageException: ${problem.name}${reason == null ? '' : ' ($reason)'}';
+}

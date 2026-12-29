@@ -1,11 +1,16 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/data/records.dart';
+import 'package:privatium/sync/hlc.dart';
+import 'package:privatium/sync/journal_sync.dart';
+import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 
@@ -66,6 +71,45 @@ Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
 );
 
 extension JournalRows on TestVault {
+  /// Gets a new version of an entry from another device, as sync does. That one
+  /// was made from the version that is here now.
+  Future<void> getFromElsewhere(
+    WidgetTester tester,
+    String id, {
+    String? title,
+    String? text,
+    bool deleted = false,
+  }) => tester.finish(() async {
+    const device = '99999999-9999-4999-8999-999999999999';
+    final sync = JournalSync(database);
+    final here = await (database.select(
+      database.entries,
+    )..where((row) => row.id.equals(id))).getSingle();
+    // The other one can only know what was uploaded.
+    await database.delete(database.outbox).go();
+    final stamp =
+        '${Hlc(Hlc.parse(here.updatedHlc).milliseconds + 1, 0, device)}';
+    final body = text == null ? null : EntryBody.plain(text);
+    await sync.addOps(
+      OpsBatch(
+        deviceId: device,
+        seq: ((await sync.cursors())[device] ?? 0) + 1,
+        records: [
+          EntryRecord(
+            here.copyWith(
+              title: title,
+              bodyDelta: body?.delta,
+              bodyText: body?.text,
+              updatedHlc: stamp,
+              deletedHlc: Value(deleted ? stamp : null),
+              madeFrom: [here.updatedHlc, ...here.madeFrom],
+            ),
+          ),
+        ],
+      ),
+    );
+  });
+
   Future<List<EntryRow>> rows(WidgetTester tester) =>
       tester.finish(() => database.select(database.entries).get());
 

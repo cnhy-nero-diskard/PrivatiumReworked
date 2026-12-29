@@ -24,7 +24,7 @@ This plan is the brief for the agent that builds the MVP. It is a set of milesto
 | MVP features | Entries, tags, folders, mood, search, Diaro import, old-Privatium import |
 | Out of scope | AI of any kind, analytics, crash reporting, photos, sharing, web version |
 
-The recovery code and the sync timing are assumed yes. They were suggested and not yet confirmed (see Open questions).
+The recovery code is assumed yes. It was suggested and not yet confirmed (see Open questions).
 
 ## Architecture overview
 
@@ -53,20 +53,22 @@ The local database holds plain rows inside an encrypted SQLCipher file, so filte
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| entries | id, kind (entry or quick\_note), entry\_date (YYYY-MM-DD), entry\_time (HH:MM, optional), title, body\_delta (Quill Delta JSON), body\_text (plain text for search), mood (1 to 5, nullable), folder\_id (nullable), tag\_ids (JSON list), created\_at, updated\_hlc, deleted\_hlc, source, source\_ref, extras (JSON) | One row is one sync record, tag set included |
-| folders | id, name, color, sort\_order, created\_at, updated\_hlc, deleted\_hlc | Entries point at folders by id, never by name |
-| tags | id, name, name\_key (lowercase, trimmed), created\_at, updated\_hlc, deleted\_hlc | Unique on name\_key among live tags |
+| entries | id, kind (entry or quick\_note), entry\_date (YYYY-MM-DD), entry\_time (HH:MM, optional), title, body\_delta (Quill Delta JSON), body\_text (plain text for search), mood (1 to 5, nullable), folder\_id (nullable), tag\_ids (JSON list), created\_at, updated\_hlc, deleted\_hlc, source, source\_ref, extras (JSON), made\_from (JSON list) | One row is one sync record, tag set included |
+| folders | id, name, color, sort\_order, created\_at, updated\_hlc, deleted\_hlc, merged\_into | Entries point at folders by id, never by name |
+| tags | id, name, name\_key (lowercase, trimmed), created\_at, updated\_hlc, deleted\_hlc, merged\_into | Unique on name\_key among live tags |
 | entry\_tags | entry\_id, tag\_id | Rebuilt from entries.tag\_ids on every write, used for counts and filters |
 | entries\_fts | FTS5 over title, body\_text | Kept in step by triggers |
 | sync\_cursor | device\_id, last\_seq\_applied | One row per remote device seen |
 | outbox | seq, record\_type, record\_id, payload, written\_at | Local changes not yet uploaded |
+| uploads | seq, file | Sealed files that have their number, but may not be in Drive yet |
 | meta | key, value | schema\_version, this device’s id, data key id |
 
 - **Entry date vs created\_at:** entry\_date is the day the entry is about and can be edited. created\_at is when the row was made and never changes.
 - **Quick notes:** kind says so. An empty body no longer means quick note, which was how the old app decided.
 - **Mood:** an integer from 1 (very sad) to 5 (very happy). Labels and icons live in code, so they can change without touching data.
 - **Tags on the entry:** the entry carries its own tag id list. Adding or removing a tag changes the entry’s updated\_hlc, so tag edits sync and resolve like any other edit.
-- **Merging duplicate tags:** when two devices create the same tag offline, the one with the lower id wins. The other is tombstoned with a merged\_into pointer, and entries are repointed on read.
+- **Merging duplicate tags and folders:** when two devices create the same tag or folder offline, the one with the lower id wins. The other is tombstoned with a merged\_into pointer, and entries are repointed on read. The tombstone’s stamp is one tick after the newer of the two, so a name that someone has changed since wins over it.
+- **made\_from:** the stamps of the versions of the entry that this one was made from, as the other devices know them. The newest comes first, and there are 20 at most. See Merge rule.
 - **source and source\_ref:** record where an entry came from (app, diaro, privatium) and its id there, so an import can be run twice without duplicates.
 - **extras:** holds fields the MVP does not show, such as Diaro location or weather, so nothing from an import is thrown away.
 - **Migrations:** numbered, versioned schema migrations run at open (drift’s migration system). There are no ad-hoc scripts and no plaintext fallback: a value that fails to decrypt or parse is an error, never shown as data.
@@ -100,10 +102,11 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 | 46 to end | ciphertext + 16-byte tag | XChaCha20-Poly1305 |
 
 - **Associated data:** the 46 header bytes plus the file name. A file renamed or swapped with another fails to decrypt.
-- **Plaintext:** a 4-byte length, then UTF-8 JSON, then zero bytes up to the bucket size.
+- **Plaintext:** a 4-byte length (the first byte is the highest), then UTF-8 JSON, then zero bytes up to the bucket size.
 - **Size buckets:** 4 KiB, 16 KiB, 64 KiB, 256 KiB, then whole multiples of 256 KiB. A short note and a long entry look the same from outside.
 - **No compression:** compressed sizes leak content, and padding already hides length.
-- **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs.
+- **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs. All folders and tags that have changed go into the same file, as two of them may have traded names.
+- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record.
 - **Batch size:** one file per push. A push over 256 KiB is split into several files with consecutive seq numbers.
 
 ### Hybrid logical clock (HLC)
@@ -118,15 +121,25 @@ An HLC stamp is wall-clock milliseconds, a 16-bit counter, and the device id, co
 
 For each record id, the version with the highest HLC wins. A delete is just a version with deleted set, kept as a tombstone. Applying the same file twice changes nothing.
 
-When an incoming version beats a local version that was never uploaded, the local one is saved as a separate entry titled “(conflict copy)”. Two devices editing the same entry offline then keep both texts. There is no copy if both say the same, as they do after the same import on two devices.
+Every version of an entry lists the versions it was made from. If one is on the list of the other, nothing is in conflict, and the newer one takes the other’s place. Otherwise neither device knew what the other had written. The highest HLC still wins, and the version that loses is saved as an entry of its own, with “(conflict copy)” after its title. Two devices editing the same entry offline then keep both texts, whichever of them syncs first.
+
+- **The same copy everywhere:** the copy’s id and stamp are made out of the version that lost. Every device that finds the conflict makes the same copy, so there is never more than one.
+- **Outdated copies:** a device may go on writing from a version that another one has already copied. The copy gets a tombstone then, unless someone has changed it.
+- **No copy of the same words:** there is none if both have the same title and text, as they do after the same import on two devices. If only the date, mood, folder or tags are different, the newest counts.
+- **A page that is open:** if an entry changes while someone is writing in it, what they write wins, and the other version is kept as a copy.
+- **When in doubt, a copy:** a version lists the last 20 that it was made from. A device that has missed even more, and gets only the last one out of a snapshot, keeps its own as a copy. An old text can then come back, but none is ever lost.
+
+This replaces the first version of the rule (decided on Dec 28, 2026). That one kept a copy only of what had never been uploaded, but uploaded everything before it looked. In a model of two devices, one of the texts was lost whichever synced first.
 
 ### Sync steps
 
-1. **Push:** if the outbox has rows, write the next ops file or files, upload, then clear those outbox rows. A failed upload leaves them for next time.
-2. **Pull:** list ops files for every device. For each device, download files with seq above its cursor, in order. Decrypt, check, merge, and move the cursor forward in one database transaction.
+1. **Pull:** list ops files for every device. For each device, download files with seq above its cursor, in order. Decrypt, check, merge, and move the cursor forward in one database transaction. Files of different devices are read in the order they were uploaded, so what a version was made from comes before it.
+2. **Push:** if the outbox has rows, seal the next ops file and give it its number, which takes those rows out of the outbox in the same transaction. Then upload it. A failed upload leaves the sealed file for next time, and the same bytes are sent again.
 3. **Gaps:** a missing seq stops that device’s pull at the gap and retries next sync. Nothing is skipped.
-4. **Snapshots:** after 500 ops files or 30 days, a device writes a snapshot. A new device starts from the newest snapshot, then pulls the ops after it. Deleting old ops files is left for after the MVP.
-5. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing.
+4. **Snapshots:** a device writes a snapshot when there are 500 ops files since the last one, or when a change comes 30 days after it. Both go by the times that Drive gives the files, as a device’s clock may be wrong. A new device starts from the newest snapshot, then pulls the ops after it. Every other device reads each new snapshot once too (about 4 MB for 1,000 entries), because nothing else may show that it has changes the device lacks. If the newest one can’t be read, all the older ones are looked at, and the device says that something may be missing. It goes on saying so until the device that wrote the damaged one has sent another, or until someone chooses Send everything again on this one. What is in the outbox is sealed first, so a snapshot only has versions that are in a file too. Deleting old ops files is left for after the MVP.
+5. **Repair:** Google deletes the whole app folder when someone removes Privatium from their Drive. A device that misses files it has already read or written uploads what is missing again: keyring.enc, its device record and a snapshot. That goes before its own changes, and is read before anyone’s. A device that is stopped at a gap goes on from a snapshot that covers it. A keyring.enc that is damaged or missing is only replaced if the folder has this journal in it, or nothing else at all. One file that opens with this journal’s key shows that. If none does, the device writes nothing and says so.
+6. **Two copies of a device:** a journal can be put back from a backup of the Mac, or be copied to a new one. If the next number of such a copy is taken already, or the folder doesn’t know its id, it goes on under a new id, and files that hadn’t arrived are sealed again under that. A text that someone replaced after the backup was made can come back as a conflict copy. If two copies upload for the first time within the same few seconds, they don’t notice each other. What one of them sent then stays on that device until it is changed again.
+7. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing.
 
 ## Key handling and unlock
 
@@ -140,6 +153,7 @@ This is a small JSON file in Drive. It holds only wrapped (encrypted) copies of 
 - **Password wrap:** the data key encrypted with XChaCha20-Poly1305 under a key from Argon2id(password, salt). The Argon2id settings sit beside it: memory, iterations, parallelism and a 16-byte salt. Start at 64 MiB, 3 iterations and parallelism 1, then tune at M1 so unlocking takes about 0.5 to 1 second on a mid-range Android phone.
 - **Recovery wrap:** the same data key encrypted under a key from HKDF-SHA256 over the recovery code’s 256 bits.
 - **Associated data:** each wrap is bound to “privatium-keyring-v1”, the key\_id and which wrap it is.
+- **revision and check:** each wrap counts how often it was changed, so that devices can tell which password is the newest. check is an HMAC-SHA512 over the rest of the file, cut to 32 bytes, with a key from HKDF-SHA256(data key, “privatium-keyring-check-v1”). A device only takes over a keyring.enc from Drive if it is right, as nobody without the data key can make one. Otherwise a damaged or swapped file could lock every device out.
 
 ### Recovery code
 
@@ -155,10 +169,11 @@ The recovery code is 24 words from the standard BIP39 English list: 256 random b
 ### Flows
 
 1. **First setup:** make the data key, key\_id and recovery code. Ask for a password, write keyring.enc, show the recovery code, then upload keyring.enc.
-2. **New device:** sign in to Google, download keyring.enc, enter the password or recovery code, unwrap the data key, save it in the secure store, then pull a snapshot and ops.
-3. **Change password:** unwrap with the old password, wrap again with a new salt, upload keyring.enc. Data files are untouched.
-4. **New recovery code:** same as changing the password, for the recovery wrap.
-5. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP.
+2. **New device:** sign in to Google, download keyring.enc, enter the password or recovery code, unwrap the data key, then pull a snapshot and ops.
+3. **A device with a journal of its own:** when Drive already has another journal, the two become one (decided on Dec 28, 2026). It takes the password or recovery code of the one in Drive, and the password of the one on the device, as for changing that. The database is copied, the copy is encrypted under that journal’s key and checked, and only then do it and the new keyring.enc take the place of the old ones, in one step. Then it syncs like any other device. Its old password and recovery code no longer work, and biometric unlock has to be turned on again.
+4. **Change password:** unwrap with the old password, wrap again with a new salt, upload keyring.enc. Data files are untouched.
+5. **New recovery code:** same as changing the password, for the recovery wrap.
+6. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP.
 
 ## Privacy rules
 
@@ -279,11 +294,16 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M5. Drive sync
 
-- [ ] Google sign-in with only the drive.appdata scope on both platforms; the token is kept in the secure store
-- [ ] A storage adapter interface (list, read, write, delete by name) with a Drive version and an in-memory version for tests
-- [ ] File format, HLC, merge rule, conflict copies, snapshots and sync timing exactly as in File and sync format
-- [ ] A second device can join with the password or recovery code and end up with the same journal
-- [ ] The two-device test plan below passes
+- [x] Google sign-in with only the drive.appdata scope on both platforms; the token is kept in the secure store
+  - Built: on Android, Google Play services ask which account to use and remember the permission. The app gets a token for an hour at a time, and keeps nothing. On macOS the browser asks, and comes back to an address on the Mac itself. The token that it brings back is kept in the encrypted journal, not in the Keychain. Without an Apple signing identity the newer Keychain fails (error -34018), and the older one only lets in the very build that wrote it. So nothing needs flutter\_secure\_storage any more, and it is gone from the app. The app connects to oauth2.googleapis.com and www.googleapis.com, and its client refuses any other host. Google’s library for Android also tells Google Play services on the phone how long its calls take. Turning sync off only makes the device forget the account. It doesn’t take the permission back at Google, as that could delete the app folder. On Dec 29, 2026, the user signed in on the phone and on the Mac, with a client of its own for each. Both use the same folder, and the Mac joined the phone’s journal.
+- [x] A storage adapter interface (list, read, write, delete by name) with a Drive version and an in-memory version for tests
+  - Built: the list also says how long each file is, its MD5 hash, and when Drive got it. Drive allows two files by the same name, such as when the answer to an upload got lost. Every device then takes the older one. Both versions have to pass the same tests, the Drive one with a stand-in that answers as Google’s documentation says.
+- [x] File format, HLC, merge rule, conflict copies, snapshots and sync timing exactly as in File and sync format
+  - Built: what turned out to be needed on the way was added to that section, with the merge rule as the biggest change. The app syncs when the journal is unlocked and whenever someone comes back to it. When they leave, it sends what is waiting, and what is saved after that, until the journal locks. Lock and Quit seal what is waiting first, and then send it without the key. Quitting waits 5 seconds for that at most. A new password goes out at once. On Android the Sync button is at the top, as the bar at the bottom has no room for it, and pulling the list down does the same. Besides the tests of each rule, there are made-up histories of two or three devices that write, delete, rename and lose their connection at random. All of them have to end up the same, without a text lost or there twice. The tests go through 60 of them, and thousands more have been tried. Whole copies of the app live through random days as well, in which they lock, end or lose their connection at any moment.
+- [x] A second device can join with the password or recovery code and end up with the same journal
+  - Built: in setup, or in the settings if the device has a journal of its own, which is then added to the first (see Flows). Tried with whole copies of the app that share a folder in memory, also by way of Drive’s own requests, and in an emulator with a journal that M4 had made.
+- [x] The two-device test plan below passes
+  - Built: all 14 cases pass automatically, in `test/sync/two_devices_test.dart`. By hand, on the phone and the Mac with a real Drive, joining (case 1) and writing on either one have worked. The user settled for that on Dec 29, 2026, as the automatic tests cover the rest.
 
 ### M6. Release for personal use
 
@@ -294,7 +314,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ## Two-device sync test plan
 
-Every case runs twice: automatically, with two app instances sharing the in-memory storage adapter, and by hand, on the Android phone and the Mac with a real Drive. A case passes when both devices show the same journal and no text is lost.
+Every case runs automatically, with two app instances sharing the in-memory storage adapter. By hand, on the Android phone and the Mac with a real Drive, it is only joining and writing on either one, which the devices themselves have a part in (decided on Dec 29, 2026). A case passes when both devices show the same journal and no text is lost.
 
 | # | Case | Steps | Expected |
 | --- | --- | --- | --- |
@@ -316,11 +336,11 @@ Every case runs twice: automatically, with two app instances sharing the in-memo
 ## Open questions
 
 - [ ] **Recovery code:** assumed yes (24 words, shown once). Confirm.
-- [ ] **Sync timing:** assumed on open, on leaving the app, and a Sync button. Confirm.
-- [ ] **Google sign-in setup:** the user creates a free Google Cloud project with an OAuth client for Android and one for macOS, with the consent screen set to In production so sign-in doesn’t expire after 7 days. Check whether drive.appdata needs Google’s app verification for a single-user app.
-- [ ] **Sign-in method:** the google\_sign\_in package on both platforms, or a system browser on Android and a loopback redirect on macOS. Pick in M5 by testing which keeps only the drive.appdata scope.
+- [x] **Sync timing:** on open, on leaving the app, and a Sync button.
+- [x] **Google sign-in setup:** the user has created a Google Cloud project in Personal mode, with an OAuth client for Android and one of the type Desktop app for macOS. In Personal mode only the account that made the project can sign in. It needs no verification, shows no warning, and sign-in doesn’t expire after 7 days. It can’t be changed later: to share the app, it takes another project, whose app folder starts out empty.
+- [x] **Sign-in method:** Google Play services on Android, and the browser with a loopback redirect on macOS. Both ask for nothing but drive.appdata. The google\_sign\_in package needs an Apple signing identity on macOS, and Google doesn’t allow the browser way on Android any more.
 - [ ] **Auto-lock default:** 5 minutes assumed.
-- [ ] **Conflict copies:** keeping the losing text as a “(conflict copy)” entry is assumed. Confirm that this is better than silently keeping the newest.
+- [x] **Conflict copies:** the losing text is kept as a “(conflict copy)” entry.
 - [ ] **macOS signing:** an unsigned or self-signed build runs on the user’s own Mac. Notarizing needs a paid Apple Developer account, so leave it out unless the app is shared.
 - [x] **Old data size:** how many entries are in the old Supabase project? This decides whether the old-Privatium import needs to run in pages. It always does: Supabase answers with 1,000 rows at most.
 - [x] **Diaro format:** CSV is assumed. Check whether the user also has Diaro’s own backup files that should be read. They do, so the app reads both.

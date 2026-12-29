@@ -221,6 +221,163 @@ void main() {
     });
   });
 
+  group('when another device changes it, an open entry', () {
+    testWidgets('shows that right away', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await test.getFromElsewhere(
+        tester,
+        'sea',
+        title: 'By the lake',
+        text: 'We rowed.',
+      );
+      final before = await test.everything(tester);
+      await tester.see(find.text('By the lake'));
+      expect(find.text('By the sea'), findsNothing);
+      expect(find.text('We rowed.', findRichText: true), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+
+      // It is the same page as before, to go on writing in.
+      await tester.write(' And fished.');
+      await tester.goBack();
+      final row = await test.row(tester);
+      expect(row.bodyText, 'We rowed. And fished.');
+      expect(before, isNot(await test.everything(tester)));
+      await tester.see(find.text('By the lake'));
+    });
+
+    testWidgets('changes nothing by showing it', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await test.getFromElsewhere(tester, 'sea', text: 'We rowed.');
+      final before = await test.everything(tester);
+      await tester.see(find.text('We rowed.', findRichText: true));
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.goBack();
+      expect(await test.everything(tester), before);
+    });
+
+    testWidgets('keeps what is being typed, and that as a copy', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.write(' It was cold.');
+      await test.getFromElsewhere(tester, 'sea', text: 'We rowed.');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        find.text('We swam. It was cold.', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('Saving…'), findsOneWidget);
+      await tester.see(find.text('Saved'));
+      expect(
+        [for (final row in await test.rows(tester)) (row.title, row.bodyText)],
+        unorderedEquals([
+          ('By the sea', 'We swam. It was cold.'),
+          ('By the sea (conflict copy)', 'We rowed.'),
+        ]),
+      );
+      // The page goes on from there, so the copy is made only once.
+      await tester.write(' Then it rained.');
+      await tester.goBack();
+      expect(await test.rows(tester), hasLength(2));
+    });
+
+    testWidgets('shows every change, also if it was made on this page', (
+      tester,
+    ) async {
+      final test = await openJournal(tester);
+      await tester.create();
+      tester.testTextInput.enterText('By the sea');
+      await tester.see(find.text('Saved'));
+      final id = (await test.row(tester)).id;
+      for (final text in ['We rowed.', 'We rowed, and fished.']) {
+        await test.getFromElsewhere(tester, id, text: text);
+        await tester.see(find.text(text, findRichText: true));
+        expect(find.text('Saved'), findsOneWidget);
+      }
+      // Nobody has written anything here since, so there is nothing to save.
+      final before = await test.everything(tester);
+      await tester.goBack();
+      expect(await test.everything(tester), before);
+      expect((await test.row(tester)).bodyText, 'We rowed, and fished.');
+    });
+
+    testWidgets('keeps that as a copy, also after it was emptied here', (
+      tester,
+    ) async {
+      final test = await openJournal(tester);
+      await tester.create();
+      tester.testTextInput.enterText('By the sea');
+      await tester.see(find.text('Saved'));
+      final id = (await test.row(tester)).id;
+      // A new entry is only in the journal while it says something.
+      tester.testTextInput.enterText('');
+      await tester.pump();
+      expect(find.text('Saving…'), findsOneWidget);
+      await tester.until(
+        () => find.text('Saving…').evaluate().isEmpty,
+        reason: 'for it to be gone',
+      );
+      expect((await test.row(tester)).deletedHlc, isNotNull);
+      expect(find.text('This has been deleted.'), findsNothing);
+
+      tester.testTextInput.enterText('In the hills');
+      await tester.pump();
+      await test.getFromElsewhere(tester, id, title: 'By the lake');
+      await tester.goBack();
+      expect([
+        for (final row in await test.rows(tester)) row.title,
+      ], unorderedEquals(['In the hills', 'By the lake (conflict copy)']));
+    });
+
+    testWidgets('says when it was deleted', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await test.getFromElsewhere(tester, 'sea', deleted: true);
+      await tester.see(find.text('This has been deleted.'));
+      await tester.pressIcon('Back');
+      await tester.see(find.text(emptyJournal));
+    });
+
+    testWidgets('comes back if someone is writing in it', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.write(' It was cold.');
+      await test.getFromElsewhere(tester, 'sea', deleted: true);
+      await tester.goBack();
+      final row = await test.row(tester);
+      expect((row.bodyText, row.deletedHlc), ('We swam. It was cold.', null));
+    });
+
+    testWidgets('can still be deleted here, and leaves that as a copy', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      // While the question is on the screen.
+      await test.getFromElsewhere(tester, 'sea', text: 'We rowed.');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+      await tester.until(
+        () => find.text('Saved').evaluate().isEmpty,
+        reason: 'for the page to close',
+      );
+      final live = [
+        for (final row in await test.rows(tester))
+          if (row.deletedHlc == null) row.bodyText,
+      ];
+      expect(live, ['We rowed.']);
+    });
+  });
+
   group('what was typed last is kept', () {
     Future<TestVault> writing(WidgetTester tester) async {
       final test = await openJournal(tester, {'sea': sea});

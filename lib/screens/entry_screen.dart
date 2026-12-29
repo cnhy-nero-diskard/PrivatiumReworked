@@ -53,7 +53,11 @@ class _EntryScreenState extends State<EntryScreen> {
   late final String _id = widget.id ?? newRecordId();
   late final List<StreamSubscription<Object?>> _lists;
   EntryContent? _content;
+  String? _stamp;
   RichTextController? _body;
+
+  /// How often what is on the page has been put there from the journal.
+  int _times = 0;
   List<FolderRow>? _folders;
   List<TagRow>? _tags;
   String? _problem;
@@ -96,21 +100,31 @@ class _EntryScreenState extends State<EntryScreen> {
 
   Future<void> _load() async {
     try {
-      final content = await widget.journal.readEntry(_id);
-      if (!mounted) return;
-      setState(() {
-        if (content == null) {
-          _problem = 'This has been deleted.';
-          return;
-        }
-        // If the text can't be shown, this fails, and there never is a page
-        // that could save something else over it.
-        _body = RichTextController(content.body);
-        _content = content;
-      });
+      final version = await widget.journal.readEntry(_id);
+      if (mounted) _show(version);
     } catch (error, stack) {
       _fail(error, stack);
     }
+  }
+
+  /// Starts the page over with what the journal says.
+  void _show(EntryVersion? version) {
+    // If the text can't be shown, this fails, and there never is a page that
+    // could save something else over it.
+    final body = version == null
+        ? null
+        : RichTextController(version.content.body);
+    if (_body case final old?) {
+      // The page still uses it until it has been drawn again.
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    setState(() {
+      _times++;
+      _body = body;
+      _content = version?.content;
+      _stamp = version?.stamp;
+      _problem = version == null ? 'This has been deleted.' : null;
+    });
   }
 
   void _fail(Object error, StackTrace stack) {
@@ -125,14 +139,24 @@ class _EntryScreenState extends State<EntryScreen> {
     _tags,
   )) {
     (final content?, final body?, final folders?, final tags?) => _EntryEditor(
+      key: ValueKey(_times),
       vault: widget.vault,
       journal: widget.journal,
       id: _id,
-      isNew: widget.id == null,
+      // If this was drawn again, another device has changed it.
+      isNew: widget.id == null && _times == 0,
       content: content,
+      stamp: _stamp,
       body: body,
       folders: folders,
       tags: tags,
+      onChangedElsewhere: (version) {
+        try {
+          _show(version);
+        } catch (error, stack) {
+          _fail(error, stack);
+        }
+      },
     ),
     // Empty only for the few milliseconds that reading it all takes.
     _ => Scaffold(
@@ -152,14 +176,17 @@ class _EntryScreenState extends State<EntryScreen> {
 /// when the journal locks.
 class _EntryEditor extends StatefulWidget {
   const _EntryEditor({
+    super.key,
     required this.vault,
     required this.journal,
     required this.id,
     required this.isNew,
     required this.content,
+    required this.stamp,
     required this.body,
     required this.folders,
     required this.tags,
+    required this.onChangedElsewhere,
   });
 
   final Vault vault;
@@ -169,8 +196,9 @@ class _EntryEditor extends StatefulWidget {
   /// Whether the journal doesn't have it yet.
   final bool isNew;
 
-  /// What it said when the page was opened.
+  /// What it said when the page was opened, and the stamp of that version.
   final EntryContent content;
+  final String? stamp;
 
   /// The text of [content], as it is being edited.
   final RichTextController body;
@@ -178,6 +206,10 @@ class _EntryEditor extends StatefulWidget {
   /// All there are to choose from.
   final List<FolderRow> folders;
   final List<TagRow> tags;
+
+  /// Called with what another device has made of the entry, or with null if it
+  /// was deleted there. That is only while nobody is changing it here.
+  final void Function(EntryVersion? version) onChangedElsewhere;
 
   @override
   State<_EntryEditor> createState() => _EntryEditorState();
@@ -202,9 +234,11 @@ class _EntryEditorState extends State<_EntryEditor>
 
   late final AppLifecycleListener _lifecycle;
   late final StreamSubscription<Object?> _bodyChanges;
+  late final StreamSubscription<Object?> _versions;
 
-  /// What the journal has, the way this page writes it.
+  /// What the journal has, the way this page writes it, and its stamp.
   EntryContent? _stored;
+  late String? _stamp = widget.stamp;
   Timer? _saveSoon;
   int _writes = 0;
   bool _unsaved = false;
@@ -234,6 +268,9 @@ class _EntryEditorState extends State<_EntryEditor>
       _changed();
     });
     _bodyChanges = widget.body.changes.listen((_) => _changed());
+    _versions = widget.journal
+        .watchStamp(widget.id)
+        .listen((_) => _follow(), onError: (_, _) {});
     _lifecycle = AppLifecycleListener(onInactive: _save);
     widget.vault.addListener(_onVaultChange);
   }
@@ -244,6 +281,7 @@ class _EntryEditorState extends State<_EntryEditor>
     _lifecycle.dispose();
     _saveSoon?.cancel();
     _bodyChanges.cancel();
+    _versions.cancel();
     _title.dispose();
     _bodyFocus.dispose();
     _scroll.dispose();
@@ -278,18 +316,41 @@ class _EntryEditorState extends State<_EntryEditor>
     }
     // More may have been typed in the meantime. That has a timer of its own.
     if (mounted) setState(() => _unsaved = _wanted != _stored);
+    await _follow();
   }
 
   Future<void> _write(EntryContent? content) async {
     _writes++;
     try {
-      await (content == null
-          ? widget.journal.deleteEntry(widget.id)
-          : widget.journal.saveEntry(widget.id, content, newTags: _newTags));
+      _stamp = content == null
+          ? await widget.journal.deleteEntry(widget.id, madeFrom: _stamp)
+          : await widget.journal.saveEntry(
+              widget.id,
+              content,
+              newTags: _newTags,
+              madeFrom: _stamp,
+            );
       _stored = content;
     } finally {
       _writes--;
     }
+  }
+
+  /// Shows what another device has made of the entry, if it has changed. If
+  /// something is being changed here too, that goes on, and saving it keeps what
+  /// the other one says as a copy.
+  Future<void> _follow() async {
+    bool isBusy() => !mounted || _writes > 0 || _wanted != _stored;
+    if (isBusy()) return;
+    final EntryVersion? version;
+    try {
+      version = await widget.journal.readEntry(widget.id);
+    } catch (_) {
+      return; // Such as when it locks. What is on the page is still right.
+    }
+    // If it isn't there, that is news only if this page hasn't deleted it.
+    final isNews = version == null ? _stored != null : version.stamp != _stamp;
+    if (!isBusy() && isNews) widget.onChangedElsewhere(version);
   }
 
   @override

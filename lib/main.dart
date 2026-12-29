@@ -5,6 +5,8 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'private_binding.dart';
+import 'sync/google_account.dart';
+import 'sync/sync.dart';
 import 'vault/auto_lock.dart';
 import 'vault/biometric_seal.dart';
 import 'vault/lock_alarm.dart';
@@ -20,5 +22,11 @@ Future<void> main() async {
     biometrics: const DeviceBiometricSeal(),
   );
   AutoLock(vault, alarm: Platform.isAndroid ? const LockAlarm() : null).start();
-  runApp(PrivatiumApp(vault: vault));
+  final sync = Sync(
+    vault,
+    Platform.isAndroid
+        ? const AndroidGoogleAccount()
+        : DesktopGoogleAccount.ofThisBuild(),
+  )..start();
+  runApp(PrivatiumApp(vault: vault, sync: sync));
 }

@@ -80,6 +80,43 @@ void main() {
     });
   });
 
+  group('one tick later', () {
+    String tick(String stamp) => '${Hlc.parse(stamp).tick}';
+
+    test('is the next stamp of the same device', () {
+      expect(
+        tick('001766710800000-0003-$_here'),
+        '001766710800000-0004-$_here',
+      );
+      expect(
+        tick('001766710800000-ffff-$_here'),
+        '001766710800001-0000-$_here',
+      );
+    });
+
+    test('sorts after what either device had at the time', () {
+      expect(
+        Hlc.parse(tick('001766710800000-0003-$_here'))
+            .compareTo(Hlc.parse('001766710800000-0003-$_there')),
+        greaterThan(0),
+      );
+    });
+  });
+
+  test('says how far a clock is ahead', () {
+    final stamp = Hlc.parse('001766710800000-0003-$_there');
+
+    expect(stamp.aheadOf(_at(1766710800000)), Duration.zero);
+    expect(
+      stamp.aheadOf(_at(1766710800000 - 7200000)),
+      const Duration(hours: 2),
+    );
+    expect(
+      stamp.aheadOf(_at(1766710800000 + 60000)),
+      const Duration(minutes: -1),
+    );
+  });
+
   test('is compared by time, then counter, then device', () {
     const inOrder = [
       '000000000000999-ffff-$_there',

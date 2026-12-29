@@ -5,6 +5,7 @@ import '../data/columns.dart';
 import '../data/entry_browser.dart';
 import '../data/entry_filter.dart';
 import '../data/journal.dart';
+import '../sync/sync.dart';
 import '../vault/vault.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/entry_list.dart';
@@ -13,10 +14,12 @@ import '../widgets/named_list.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/row_focus.dart';
+import '../widgets/sync_status.dart';
 import 'change_password_screen.dart';
 import 'entry_screen.dart';
 import 'folders_screen.dart';
 import 'settings_screen.dart';
+import 'sync_screen.dart';
 import 'tags_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 
@@ -27,9 +30,16 @@ import 'turn_on_biometrics_screen.dart';
 /// gets to. Elsewhere the filters are next to the list, and there are keys for
 /// everything.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.vault});
+  const HomeScreen({
+    super.key,
+    required this.vault,
+    required this.sync,
+    required this.onLock,
+  });
 
   final Vault vault;
+  final Sync sync;
+  final VoidCallback onLock;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -49,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _searching = false;
 
   Vault get _vault => widget.vault;
+  Sync get _sync => widget.sync;
 
   @override
   void initState() {
@@ -78,8 +89,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
-  void _openSettings() => _open(SettingsScreen(vault: _vault));
-  void _lock() => _vault.lock(byHand: true);
+  void _openSettings() => _open(SettingsScreen(vault: _vault, sync: _sync));
+  void _openSync() => _open(SyncScreen(vault: _vault, sync: _sync));
 
   /// Before something else comes to the front. Or it would be back, in front of
   /// what was found, as soon as that is closed.
@@ -132,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _entryKeys = command(LogicalKeyboardKey.keyN);
   final _noteKeys = command(LogicalKeyboardKey.keyN, shift: true);
   final _settingsKeys = command(LogicalKeyboardKey.comma);
+  final _syncKeys = command(LogicalKeyboardKey.keyR);
 
   @override
   Widget build(BuildContext context) => PageKeys(
@@ -140,6 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _entryKeys: () => _create(EntryKind.entry),
       _noteKeys: () => _create(EntryKind.quickNote),
       _settingsKeys: _openSettings,
+      _syncKeys: _sync.sync,
     },
     onEscape: _stopSearching,
     focus: _pageFocus,
@@ -168,17 +181,11 @@ class _HomeScreenState extends State<HomeScreen> {
               child: SafeArea(
                 top: false,
                 bottom: false,
-                child: _list(
-                  title: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Privatium',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                    ),
-                  ),
+                child: RefreshIndicator(
+                  onRefresh: _sync.sync,
+                  notificationPredicate: (scroll) =>
+                      _sync.isOn && defaultScrollNotificationPredicate(scroll),
+                  child: _list(title: _title),
                 ),
               ),
             ),
@@ -207,6 +214,40 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
+  /// Has the button to sync next to it. There is no room for that at the bottom,
+  /// where pulling the list down does the same.
+  late final Widget _title = Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+    child: ListenableBuilder(
+      listenable: _sync,
+      builder: (context, _) => Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'Privatium',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                ),
+                if (_sync.isOn) Text(syncStatus(context, _sync)),
+              ],
+            ),
+          ),
+          if (_sync.isOn)
+            IconButton(
+              tooltip: 'Sync',
+              icon: SyncIcon(_sync),
+              onPressed: _sync.isRunning ? null : _sync.sync,
+            ),
+        ],
+      ),
+    ),
+  );
+
   /// What is used most is the closest to the thumb.
   List<Widget> get _buttons => [
     IconButton(
@@ -217,7 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
     IconButton(
       tooltip: 'Lock',
       icon: const Icon(Icons.lock_outline),
-      onPressed: _lock,
+      onPressed: widget.onLock,
     ),
     _filterButton(_showFilters),
     IconButton(
@@ -374,12 +415,26 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const Divider(height: 1),
+        ListenableBuilder(
+          listenable: _sync,
+          builder: (context, _) => _sync.isOn
+              ? Tooltip(
+                  message: withKeys(context, 'Sync', _syncKeys),
+                  child: ListTile(
+                    leading: SyncIcon(_sync),
+                    title: const Text('Sync'),
+                    subtitle: Text(syncStatus(context, _sync)),
+                    onTap: _sync.isRunning ? null : _sync.sync,
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
         Tooltip(
           message: withKeys(context, 'Lock', lockKeys),
           child: ListTile(
             leading: const Icon(Icons.lock_outline),
             title: const Text('Lock'),
-            onTap: _lock,
+            onTap: widget.onLock,
           ),
         ),
         Tooltip(
@@ -454,6 +509,15 @@ class _HomeScreenState extends State<HomeScreen> {
     onOpen: (entry) =>
         _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id)),
     onClear: _clear,
+    empty: ListenableBuilder(
+      listenable: _sync,
+      builder: (context, _) => Text(
+        _sync.isRunning && _sync.lastDone == null
+            ? 'Getting your journal from Google Drive…'
+            : 'Your journal is open, and still empty.',
+        textAlign: TextAlign.center,
+      ),
+    ),
     above: [
       // Not in the way of what someone is looking for.
       SliverVisibility(
@@ -475,26 +539,33 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
-  /// What to do about the vault, if anything.
+  /// What to do about sync and the vault, if anything.
   Widget get _notices => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ListenableBuilder(
+          listenable: _sync,
+          // One at a time. The page that this leads to has them all.
+          builder: (context, _) => switch (syncNotices(_sync).firstOrNull) {
+            null => const SizedBox.shrink(),
+            final notice => _NoticeCard(
+              title: notice.title,
+              text: notice.text,
+              onTap: _openSync,
+            ),
+          },
+        ),
         if (_vault.unlockedWith == UnlockedWith.recoveryCode)
-          Card.outlined(
-            margin: const EdgeInsets.only(bottom: 16),
-            child: ListTile(
-              title: const Text('Forgot your password?'),
-              subtitle: const Text(
+          _NoticeCard(
+            title: 'Forgot your password?',
+            text:
                 'You used your recovery code. Choose a new password so you '
                 "don't need the code next time.",
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openPage(
-                context,
-                ChangePasswordScreen(vault: _vault, forgotten: true),
-              ),
+            onTap: () => openPage(
+              context,
+              ChangePasswordScreen(vault: _vault, forgotten: true),
             ),
           ),
         BiometricOffer(
@@ -503,6 +574,30 @@ class _HomeScreenState extends State<HomeScreen> {
               openPage(context, TurnOnBiometricsScreen(vault: _vault)),
         ),
       ],
+    ),
+  );
+}
+
+/// Something to do that has a page of its own.
+class _NoticeCard extends StatelessWidget {
+  const _NoticeCard({
+    required this.title,
+    required this.text,
+    required this.onTap,
+  });
+
+  final String title;
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card.outlined(
+    margin: const EdgeInsets.only(bottom: 16),
+    child: ListTile(
+      title: Text(title),
+      subtitle: Text(text),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap,
     ),
   );
 }

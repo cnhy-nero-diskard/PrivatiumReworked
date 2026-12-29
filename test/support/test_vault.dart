@@ -8,12 +8,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/app.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/sync/sync.dart';
+import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 import 'package:privatium/widgets/private_text_field.dart';
 
+import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'memory_storage.dart';
 
 /// The least work Argon2id allows, to keep the tests quick.
 const quickArgon2 = Argon2Settings(memoryKib: 8, iterations: 1);
@@ -27,6 +31,14 @@ final class TestVault {
   final Vault vault;
   final Directory folder;
   final FakeBiometricSeal biometrics;
+
+  /// The Google account of whoever uses the app. Nothing is in it yet.
+  final account = FakeAccount(MemoryFolder()..now = DateTime.now().toUtc());
+  late final sync = Sync(
+    vault,
+    account,
+    thisDevice: () async => const DeviceInfo(name: 'Phone', platform: 'test'),
+  );
 
   /// The code from setup. Only there if the vault started with a journal.
   late final RecoveryCode recoveryCode;
@@ -102,7 +114,11 @@ extension AppTester on WidgetTester {
     addTearDown(view.reset);
     // A list from the journal ends with a timer, right after the page is gone.
     addTearDown(() => pump(Duration.zero));
-    await pumpWidget(PrivatiumApp(vault: test.vault, end: test._end));
+    test.sync.start();
+    addTearDown(test.sync.stop);
+    await pumpWidget(
+      PrivatiumApp(vault: test.vault, sync: test.sync, end: test._end),
+    );
     await pump();
   }
 
