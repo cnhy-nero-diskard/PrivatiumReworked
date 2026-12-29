@@ -1,8 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/vault/biometric_seal.dart';
+import 'package:privatium/vault/journal_copy.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/vault/vault_crypto.dart';
+import 'package:privatium/widgets/action_state.dart';
 
+import '../support/old_journal.dart';
 import '../support/test_vault.dart';
 
 const _home = 'Your journal is open, and still empty.';
@@ -93,6 +99,37 @@ void main() {
     await tester.scrollAndTap(find.text('Unlock'));
     await tester.see(find.textContaining('A newer version of Privatium'));
     expect(test.vault.status, VaultStatus.locked);
+  });
+
+  testWidgets('says so if the journal cannot be copied for an upgrade', (
+    tester,
+  ) async {
+    final test = await TestVault.empty(tester);
+    final obstacle = Directory('${test.folder.path}/copying');
+    await tester.runAsync(() async {
+      final crypto = await VaultCrypto.load();
+      await OldJournal.make(test.folder, crypto, tables: 3);
+      File('${obstacle.path}/file').createSync(recursive: true);
+      await test.vault.reload();
+    });
+    await tester.pumpApp(test);
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.textContaining('has to copy your journal'));
+    expect(find.textContaining('still as it was'), findsOneWidget);
+    expect(test.vault.status, VaultStatus.locked);
+    // On a full device, it says that this is why.
+    expect(
+      explain(const JournalNotCopied(isFull: true)),
+      contains('there is too little space for that'),
+    );
+
+    // Another try is one press away.
+    obstacle.deleteSync(recursive: true);
+    await tester.type('Password', testPassword);
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.until(() => test.vault.status == VaultStatus.unlocked);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('asks for a fingerprint by itself', (tester) async {
