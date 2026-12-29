@@ -1113,6 +1113,63 @@ void main() {
       expect(utf8.decode(folder['keyring.enc'].bytes), 'damaged');
     });
 
+    group('a missing one', () {
+      late SyncDevice a;
+
+      setUp(() async {
+        a = device();
+        await a.write('one');
+        await a.run();
+        folder.pass(const Duration(days: 31));
+        await a.write('two');
+        await a.run();
+        expect(folder.snapshots, hasLength(1));
+        folder.remove('keyring.enc');
+      });
+
+      void keepOnly(String start) =>
+          folder.files.removeWhere((file) => !file.name.startsWith(start));
+
+      Future<void> expectStop(SyncDevice device) async {
+        List<(String, String)> all() => [
+          for (final file in folder.files)
+            (file.name, latin1.decode(file.bytes)),
+        ];
+        final before = all();
+        await device.write('two');
+        await expectLater(device.run(), throwsA(isA<KeyringUnreadable>()));
+        expect(all(), before);
+      }
+
+      // Whatever is left of it.
+      for (final start in ['', 'device.', 'ops.', 'snap.']) {
+        test('is only put back by its own journal ($start*)', () async {
+          keepOnly(start);
+          final other = SyncDevice(
+            sealerFor(await VaultCrypto.load(), keyId: 2),
+            folder,
+          );
+          await expectStop(other);
+          expect(await a.run(), isEmpty);
+          expect(utf8.decode(folder['keyring.enc'].bytes), 'the keyring');
+        });
+      }
+
+      test('is put back by a device that is new there', () async {
+        final b = device();
+        expect(await b.run(), isEmpty);
+        expect(folder.names, contains('keyring.enc'));
+        expect(await b.shown(), hasLength(2));
+      });
+
+      test('stays missing if nothing says whose the rest is', () async {
+        for (final file in folder.files) {
+          file.bytes = utf8.encode('damaged');
+        }
+        await expectStop(a);
+      });
+    });
+
     test('two at once: the first one counts', () async {
       final a = device();
       final b = device()..keyring.shared = utf8.encode('another');

@@ -184,7 +184,11 @@ final class SyncEngine {
 
   Future<void> _mergeKeyring() async {
     final there = _folder.keyring;
-    if (there == null || there.md5 == _hash(_keyring.sharedKeyring())) return;
+    if (there == null) {
+      if (await _isOurs()) return;
+      throw const KeyringUnreadable('missing in the shared folder');
+    }
+    if (there.md5 == _hash(_keyring.sharedKeyring())) return;
     final file = await _read(SyncFileName.keyring);
     try {
       await _keyring.mergeKeyring(file);
@@ -194,19 +198,28 @@ final class SyncEngine {
     }
   }
 
-  /// Whether the journal in the folder is this one, going by what the devices
-  /// have written about themselves. Each does that before anything else.
+  /// Whether the journal in the folder is this one, or there is none, going by
+  /// the files next to the keyring. If all of them are damaged, nobody can tell,
+  /// and then it may be someone else's.
   Future<bool> _isOurs() async {
-    for (final id in _folder.devices.keys) {
-      final file = await _read(SyncFileName.device(id));
+    final SyncFolder(:devices, :ops, :snapshots) = _folder;
+    // Mostly the first one is enough, and these are the smallest.
+    final files = [
+      for (final file in devices.values) (file.name, SealedType.device),
+      for (final some in ops.values)
+        for (final file in some.values) (file.name, SealedType.ops),
+      for (final file in snapshots) (file.name, SealedType.snapshot),
+    ];
+    for (final (name, type) in files) {
+      final file = await _read(name);
       try {
-        DeviceInfo.open(_sealer, id, file);
+        _sealer.openEncoded(name, type, file);
         return true;
       } on SealedFileException catch (error) {
         if (error.problem != SealedFileProblem.damaged) return false;
       }
     }
-    return true;
+    return files.isEmpty;
   }
 
   static String _hash(Uint8List file) => '${md5.convert(file)}';

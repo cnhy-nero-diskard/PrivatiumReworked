@@ -564,6 +564,21 @@ void main() {
       expect(await b.shown(), hasLength(2));
     });
 
+    test('nor does a missing one', () async {
+      shared.remove('keyring.enc');
+      final files = [...shared.names];
+      expect(await b.sync.connect(), isNull);
+      await b.idle();
+      expect(b.sync.failure, isA<KeyringUnreadable>());
+      expect(shared.names, files);
+
+      // As above.
+      await a.syncNow();
+      expect(shared.names, contains('keyring.enc'));
+      await b.sync.sync();
+      expect(b.sync.failure, isA<OtherJournal>());
+    });
+
     test('they become one', () async {
       final found = await b.sync.connect();
       await b.sync.joinWithRecoveryCode(
