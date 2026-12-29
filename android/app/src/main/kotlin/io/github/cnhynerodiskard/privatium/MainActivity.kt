@@ -13,6 +13,7 @@ class MainActivity : FlutterActivity() {
     private var lockAlarm: LockAlarm? = null
     private val importFile = ImportFile(this)
     private val googleAccount = GoogleAccount(this)
+    private val appUpdate = AppUpdate(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots and screen recording of every screen, and blanks the
@@ -28,6 +29,7 @@ class MainActivity : FlutterActivity() {
         lockAlarm = LockAlarm(applicationContext, messenger)
         importFile.register(messenger)
         googleAccount.register(messenger)
+        appUpdate.register(messenger)
         // The Dart side is lib/sync/this_device.dart.
         MethodChannel(messenger, "privatium/device").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -56,15 +58,27 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        appUpdate.onResume()
+    }
+
+    override fun onPause() {
+        appUpdate.onPause()
+        super.onPause()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         importFile.onActivityResult(requestCode, data)
         googleAccount.onActivityResult(requestCode, data)
+        appUpdate.onActivityResult(requestCode)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         lockAlarm?.dispose()
         importFile.dispose()
+        appUpdate.dispose()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }
