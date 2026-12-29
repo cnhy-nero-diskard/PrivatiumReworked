@@ -147,12 +147,106 @@ void main() {
         expect(await storage.read('keyring.enc'), _bytes(2));
       });
 
+      group('a large file', () {
+        final file = _bytes((1 << 20) + 5);
+
+        setUp(() async {
+          await storage.write('update.apk', file);
+          await storage.write('empty', _bytes(0));
+          await storage.list();
+        });
+
+        Future<Uint8List> all(Stream<List<int>> bytes) async {
+          final builder = BytesBuilder();
+          await bytes.forEach(builder.add);
+          return builder.takeBytes();
+        }
+
+        test('arrives whole', () async {
+          final (:from, :bytes) = await storage.download('update.apk');
+          expect(from, 0);
+          expect(await all(bytes), file);
+        });
+
+        test('can go on from anywhere in it', () async {
+          for (final start in [1, 4096, file.length - 1]) {
+            final (:from, :bytes) = await storage.download(
+              'update.apk',
+              from: start,
+            );
+            expect(from, start);
+            expect(await all(bytes), file.sublist(start));
+          }
+        });
+
+        test('has nothing left at its end', () async {
+          for (final (name, start) in [
+            ('update.apk', file.length),
+            ('empty', 0),
+          ]) {
+            final (:from, :bytes) = await storage.download(name, from: start);
+            expect(from, start);
+            expect(await all(bytes), isEmpty);
+          }
+        });
+
+        test('is another one if it is shorter than that', () async {
+          final (:from, :bytes) = await storage.download(
+            'update.apk',
+            from: file.length + 1,
+          );
+          expect(from, 0);
+          expect(await all(bytes), file);
+        });
+
+        test('may be missing', () async {
+          final other = newStorage();
+          await other.list();
+          await other.delete('update.apk');
+          for (final name in ['update.apk', 'never there']) {
+            await expectLater(
+              storage.download(name),
+              _problem(StorageProblem.missing),
+            );
+          }
+        });
+
+        test('goes no further once it is closed', () async {
+          drive.stallsAfter = 300000;
+          final (from: _, :bytes) = await storage.download('update.apk');
+          var arrived = 0;
+          await expectLater(
+            bytes.forEach((part) {
+              arrived += part.length;
+              storage.close();
+            }),
+            _problem(StorageProblem.offline),
+          );
+          expect(arrived, inInclusiveRange(1, 300000));
+        });
+
+        test('ends at once for someone who has changed their mind', () async {
+          drive.stallsAfter = 300000;
+          final (from: _, :bytes) = await storage.download('update.apk');
+          final first = Completer<void>();
+          final download = bytes.listen((_) {
+            if (!first.isCompleted) first.complete();
+          });
+          await first.future;
+          await download.cancel();
+          // And that is all: everything else goes on.
+          drive.stallsAfter = null;
+          expect(await storage.read('update.apk'), file);
+        });
+      });
+
       test('nothing works once it is closed', () async {
         await storage.write('a', _bytes(1));
         storage.close();
         for (final use in [
           storage.list,
           () => storage.read('a'),
+          () => storage.download('a'),
           () => storage.write('a', _bytes(2)),
           () => storage.delete('a'),
         ]) {
@@ -203,6 +297,100 @@ void main() {
     expect(await storage.read('snapshot'), _bytes(8 << 20));
     expect(drive.ranges, hasLength(2));
     expect(folder.names, ['snapshot']);
+  });
+
+  group('a download', () {
+    final file = _bytes((1 << 20) + 5);
+    late DriveStorage storage;
+
+    setUp(() async {
+      storage = newDriveOverHttp();
+      await storage.write('update.apk', file);
+      drive.requests.clear();
+    });
+
+    test('asks for what is missing, and for nothing compressed', () async {
+      for (final start in [0, 500000]) {
+        final (from: _, :bytes) = await storage.download(
+          'update.apk',
+          from: start,
+        );
+        await bytes.drain<void>();
+        final headers = drive.asksForPart.last;
+        expect(headers['range'], 'bytes=$start-${file.length - 1}');
+        expect(headers['accept-encoding'], 'identity');
+      }
+      expect(drive.asksForPart, hasLength(2));
+      expect(drive.requests, hasLength(2));
+      expect(waits, isEmpty);
+    });
+
+    test('goes on after the connection was lost', () async {
+      drive.losesAfter = 300000;
+      final (from: _, bytes: first) = await storage.download('update.apk');
+      final arrived = BytesBuilder();
+      await expectLater(
+        first.forEach(arrived.add),
+        _problem(StorageProblem.offline),
+      );
+      // How much of it gets out before that is up to the system.
+      expect(arrived.length, inInclusiveRange(1, 300000));
+      expect(arrived.toBytes(), file.sublist(0, arrived.length));
+
+      drive.losesAfter = null;
+      final (:from, bytes: second) = await storage.download(
+        'update.apk',
+        from: arrived.length,
+      );
+      expect(from, arrived.length);
+      await second.forEach(arrived.add);
+      expect(arrived.takeBytes(), file);
+    });
+
+    test('begins anew if the answer is not what it asked for', () async {
+      for (final wrong
+          in <http.StreamedResponse Function(MemoryFile, int, int)>[
+            // It may always send all of it.
+            (file, start, end) => drive.contentOf(file),
+            (file, start, end) => drive.contentOf(file, start + 1, end),
+            (file, start, end) => drive.contentOf(file, start, end - 1),
+          ]) {
+        drive
+          ..partOf = wrong
+          ..requests.clear();
+        final (:from, :bytes) = await storage.download(
+          'update.apk',
+          from: 1000,
+        );
+        expect(from, 0);
+        expect((await bytes.toList()).expand((part) => part), file);
+        expect(drive.requests, hasLength(2), reason: 'once is enough');
+      }
+      expect(waits, isEmpty);
+    });
+
+    test('gets a new token, and tries again what may pass', () async {
+      drive.tokens = {'token 2'};
+      final (from: _, :bytes) = await storage.download('update.apk');
+      expect((await bytes.toList()).expand((part) => part), file);
+
+      var times = 0;
+      drive.before = (_) =>
+          ++times == 1 ? FakeDrive.error(503, 'backendError') : null;
+      final (:from, bytes: rest) = await storage.download(
+        'update.apk',
+        from: 7,
+      );
+      expect(from, 7);
+      expect((await rest.toList()).expand((part) => part), file.sublist(7));
+      expect(waits, const [Duration(seconds: 1)]);
+
+      drive.before = (_) => FakeDrive.error(403, 'accessNotConfigured');
+      await expectLater(
+        storage.download('update.apk'),
+        _problem(StorageProblem.refused, '403 accessNotConfigured'),
+      );
+    });
   });
 
   group('a token', () {

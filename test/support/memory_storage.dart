@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
@@ -77,6 +78,10 @@ final class MemoryStorage implements SyncStorage {
   /// Called when it is done but nobody has been told yet, and may throw.
   void Function(String request)? after;
 
+  /// Called before each part of a [download], with where that is in the file, and
+  /// may throw instead.
+  void Function(String name, int at)? beforePart;
+
   Future<T> _ask<T>(String request, T Function() answer) async {
     // Never at once, or a test wouldn't notice what happens in the meantime.
     await Future<void>.delayed(Duration.zero);
@@ -119,6 +124,30 @@ final class MemoryStorage implements SyncStorage {
     }
     return Uint8List.fromList(file.bytes);
   });
+
+  @override
+  Future<Download> download(String name, {int from = 0}) =>
+      _ask('download $name from $from', () {
+        final file = _known[name];
+        if (file == null || !folder.files.contains(file)) {
+          throw const StorageException(StorageProblem.missing);
+        }
+        final start = from <= file.bytes.length ? from : 0;
+        return (from: start, bytes: _asItArrives(file, start));
+      });
+
+  Stream<List<int>> _asItArrives(MemoryFile file, int start) async* {
+    const size = 1000;
+    for (var at = start; at < file.bytes.length; at += size) {
+      await Future<void>.delayed(Duration.zero);
+      if (wait case final wait?) await Future.any([wait(), _closed.future]);
+      beforePart?.call(file.name, at);
+      if (isOffline || isClosed) {
+        throw const StorageException(StorageProblem.offline);
+      }
+      yield file.bytes.sublist(at, min(at + size, file.bytes.length));
+    }
+  }
 
   @override
   Future<StoredFile> write(String name, Uint8List bytes) =>

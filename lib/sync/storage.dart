@@ -12,6 +12,10 @@ abstract interface class SyncStorage {
 
   Future<Uint8List> read(String name);
 
+  /// Gets a file that is too large to be in memory, from the byte at [from] on.
+  /// So one that was cut off can go on where it was.
+  Future<Download> download(String name, {int from = 0});
+
   /// Adds the file, or replaces what is in it. Afterwards either all of [bytes]
   /// is there or none of it. Returns the same as [list] would for it.
   Future<StoredFile> write(String name, Uint8List bytes);
@@ -22,6 +26,12 @@ abstract interface class SyncStorage {
   /// this afterwards.
   void close();
 }
+
+/// What there is of a file from the byte at [from] on, as it arrives. That is 0
+/// if the service only has the whole file to give. If the connection is lost, the
+/// stream ends with a [StorageException], and what has arrived until then is
+/// right.
+typedef Download = ({int from, Stream<List<int>> bytes});
 
 /// A file in a [SyncStorage].
 final class StoredFile {

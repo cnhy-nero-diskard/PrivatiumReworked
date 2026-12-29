@@ -47,8 +47,9 @@ final class DriveStorage implements SyncStorage {
   final Future<void> Function(Duration) _wait;
   late final _files = drive.DriveApi(_WithToken(_client, _access)).files;
 
-  /// What Google calls the files, by their names. As of the last [list].
-  final _ids = <String, String>{};
+  /// What Google calls the files, and how long they are, by their names. As of
+  /// the last [list].
+  final _known = <String, ({String id, int size})>{};
   bool _isClosed = false;
 
   @override
@@ -74,18 +75,19 @@ final class DriveStorage implements SyncStorage {
       final byAge = a.createdTime!.compareTo(b.createdTime!);
       return byAge != 0 ? byAge : a.id!.compareTo(b.id!);
     });
-    _ids.clear();
+    _known.clear();
     return [
       for (final file in found)
-        if (!_ids.containsKey(file.name)) _remember(file),
+        if (!_known.containsKey(file.name)) _remember(file),
     ];
   }
 
   StoredFile _remember(drive.File file) {
-    _ids[file.name!] = file.id!;
+    final size = int.parse(file.size!);
+    _known[file.name!] = (id: file.id!, size: size);
     return StoredFile(
       name: file.name!,
-      size: int.parse(file.size!),
+      size: size,
       md5: file.md5Checksum!,
       addedAt: file.createdTime!,
     );
@@ -93,23 +95,50 @@ final class DriveStorage implements SyncStorage {
 
   @override
   Future<Uint8List> read(String name) => _try(() async {
-    final file = await _files.get(
-      _idOf(name),
-      downloadOptions: drive.DownloadOptions.fullMedia,
-    ) as drive.Media;
+    final file = await _get(_find(name).id, drive.DownloadOptions.fullMedia);
     final bytes = BytesBuilder(copy: false);
     await file.stream.forEach(bytes.add);
     return bytes.takeBytes();
   });
 
-  String _idOf(String name) =>
-      _ids[name] ?? (throw const StorageException(StorageProblem.missing));
+  Future<drive.Media> _get(String id, drive.DownloadOptions options) async =>
+      await _files.get(id, downloadOptions: options) as drive.Media;
+
+  ({String id, int size}) _find(String name) =>
+      _known[name] ?? (throw const StorageException(StorageProblem.missing));
+
+  @override
+  Future<Download> download(String name, {int from = 0}) => _try(() async {
+    final (:id, :size) = _find(name);
+    if (from == size) {
+      return (from: from, bytes: const Stream<List<int>>.empty());
+    }
+    if (from < size) {
+      final rest = drive.PartialDownloadOptions(
+        drive.ByteRange(from, size - 1),
+      );
+      try {
+        final file = await _get(id, rest);
+        return (from: from, bytes: _asItArrives(file));
+      } on drive.DetailedApiRequestError {
+        rethrow;
+      } on drive.ApiRequestError {
+        // The answer isn't the part that this has asked for.
+      }
+    }
+    final file = await _get(id, drive.DownloadOptions.fullMedia);
+    return (from: 0, bytes: _asItArrives(file));
+  });
+
+  Stream<List<int>> _asItArrives(drive.Media file) => file.stream
+      .map((part) => _isClosed ? throw _offline.error : part)
+      .handleError((Object _) => throw _offline.error);
 
   /// If the answer to this gets lost, the file can end up there twice, with the
   /// same in it. That does no harm.
   @override
   Future<StoredFile> write(String name, Uint8List bytes) async {
-    final id = _ids[name];
+    final id = _known[name]?.id;
     final options = bytes.length > _mostAtOnce
         ? drive.ResumableUploadOptions(chunkSize: _part)
         : drive.UploadOptions.defaultOptions;
@@ -136,7 +165,7 @@ final class DriveStorage implements SyncStorage {
     } on StorageException catch (error) {
       if (id == null || error.problem != StorageProblem.missing) rethrow;
       // Someone has deleted it since it was listed.
-      _ids.remove(name);
+      _known.remove(name);
       return write(name, bytes);
     }
   }
@@ -155,11 +184,11 @@ final class DriveStorage implements SyncStorage {
   @override
   Future<void> delete(String name) async {
     try {
-      await _try(() => _files.delete(_idOf(name)));
+      await _try(() => _files.delete(_find(name).id));
     } on StorageException catch (error) {
       if (error.problem != StorageProblem.missing) rethrow;
     }
-    _ids.remove(name);
+    _known.remove(name);
   }
 
   @override
@@ -259,6 +288,11 @@ final class _WithToken extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final token = await _access.token();
     request.headers['authorization'] = 'Bearer $token';
+    // Half of something that is compressed is of no use, and its length says
+    // nothing about the file.
+    if (request.headers.containsKey('range')) {
+      request.headers['accept-encoding'] = 'identity';
+    }
     final response = await _inner.send(request);
     if (response.statusCode == HttpStatus.unauthorized) {
       unawaited(response.stream.drain<void>().catchError((_) {}));

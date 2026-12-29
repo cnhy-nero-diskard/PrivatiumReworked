@@ -35,6 +35,7 @@ final class FakeAccount implements SyncAccount {
   Future<void> Function()? wait;
   void Function(String request)? before;
   void Function(String request)? after;
+  void Function(String name, int at)? beforePart;
 
   bool _isOffline = false;
   set isOffline(bool isOffline) {
@@ -66,7 +67,8 @@ final class FakeAccount implements SyncAccount {
         requests.add(request);
         before?.call(request);
       }
-      ..after = (request) => after?.call(request);
+      ..after = ((request) => after?.call(request))
+      ..beforePart = (name, at) => beforePart?.call(name, at);
     opened.add(storage);
     return storage;
   }

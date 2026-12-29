@@ -25,7 +25,7 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 4. Large files
 
-- [ ] 4.1 Add `download` to `SyncStorage` (design 6) for Google Drive and the storage in memory, and ranges to `test/support/fake_drive.dart`. Verify in the tests that every storage has to pass: a whole file, the rest of one, and a missing one. For Drive also: no gzip, an answer that isn't the part that was asked for, and a connection that is lost halfway. (Item 10)
+- [x] 4.1 Add `download` to `SyncStorage` (design 6) for Google Drive and the storage in memory, and ranges to `test/support/fake_drive.dart`. Verify in the tests that every storage has to pass: a whole file, the rest of one, and a missing one. For Drive also: no gzip, an answer that isn't the part that was asked for, and a connection that is lost halfway. (Item 10)
 - [ ] 4.2 Add `upload` to `SyncStorage`, which reads from a `FileBytes` and says how far it is. Move `FileBytes` out of `lib/imports/zip.dart`. Verify in the same tests: the same result as `write`, progress that ends at the full size, and no file in the folder when the upload was cut off. (Item 4)
 - [ ] 4.3 Add `Sync.openFolder()` (design 5). Verify in `test/sync/sync_test.dart` that it works while a sync is running, is closed when the journal locks and when sync is turned off, and isn't there without a sign-in. (Items 4 and 10)
 
