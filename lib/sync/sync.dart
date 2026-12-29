@@ -134,7 +134,7 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
         ..deviceId = await journal.deviceId()
         ..lastDone = await journal.lastDone()
         ..clocks = await journal.wrongClocks()
-        ..devices = await journal.devices();
+        ..devices = await _devicesOf(journal);
       if (session.isClosed) return;
       if (signIn != null && !isOn && isAvailable) {
         _open(session, signIn);
@@ -144,6 +144,15 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
       _fail(session, error, stack);
     }
     _changed(session);
+  }
+
+  /// What the devices have said about themselves, and for this one what it would
+  /// say now. The others only get that with the next sync, such as after an
+  /// update of the app.
+  Future<Map<String, DeviceInfo>> _devicesOf(JournalSync journal) async {
+    final devices = await journal.devices();
+    final me = await journal.deviceId();
+    return {...devices, if (devices.containsKey(me)) me: await _thisDevice()};
   }
 
   void _open(_Session session, String signIn) => session

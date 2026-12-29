@@ -10,6 +10,7 @@ import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
+import '../widgets/versions.dart';
 import 'change_password_screen.dart';
 import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
@@ -120,7 +121,7 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                 ),
               ),
               if (_installed case (:final version, :final build)?)
-                ListTile(title: Text('Version $version ($build)')),
+                ListTile(title: Text(versionText(version, build))),
             ],
           ),
         ),

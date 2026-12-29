@@ -14,6 +14,7 @@ import 'package:privatium/sync/google_client.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_engine.dart';
+import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault.dart';
 
@@ -207,7 +208,7 @@ void main() {
       expect(app.sync.lastDone, isNotNull);
       expect(seen, containsAllInOrder([true, false]));
       expect(shared.ops, hasLength(1));
-      expect(app.sync.devices.values.single.name, 'Phone');
+      expect(app.sync.devices.values.single, app.info);
 
       await app.write('After');
       await app.vault.lock();
@@ -221,6 +222,36 @@ void main() {
       await app.unlock();
       await app.until(() => shared.ops.length == 3);
       expect(app.account.asked, 1);
+    });
+
+    test('an update shows here at once, and elsewhere after a sync', () async {
+      final app = await InstalledApp.withJournal('Phone', shared);
+      final other = await InstalledApp.joined('Mac', shared);
+      final id = app.sync.deviceId!;
+      expect(other.sync.devices[id]!.version, isNull);
+
+      await app.vault.lock();
+      app
+        ..info = const DeviceInfo(
+          name: 'Phone',
+          platform: 'test',
+          version: '1.1.0',
+          build: 4,
+        )
+        ..account.isOffline = true;
+      await app.vault.unlockWithPassword(testPassword);
+      await app.until(() => app.sync.failure != null);
+      expect(app.sync.devices[id], app.info);
+      await other.syncNow();
+      expect(other.sync.devices[id]!.version, isNull);
+
+      app.account.isOffline = false;
+      await app.syncNow();
+      await other.syncNow();
+      for (final each in [app, other]) {
+        expect(each.sync.devices[id], app.info);
+        expect(each.sync.devices, hasLength(2));
+      }
     });
 
     test('what gets into the account is only in the journal', () async {

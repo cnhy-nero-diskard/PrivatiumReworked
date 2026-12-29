@@ -37,7 +37,12 @@ final class TestVault {
   late final sync = Sync(
     vault,
     account,
-    thisDevice: () async => const DeviceInfo(name: 'Phone', platform: 'test'),
+    thisDevice: () async => const DeviceInfo(
+      name: 'Phone',
+      platform: 'test',
+      version: '1.1.0',
+      build: 4,
+    ),
   );
 
   /// The code from setup. Only there if the vault started with a journal.

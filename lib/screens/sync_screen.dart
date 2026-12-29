@@ -9,6 +9,7 @@ import '../widgets/dialogs.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
+import '../widgets/versions.dart';
 import 'join_screen.dart';
 
 /// Turns sync on, and then shows how it is going. On a device without a journal,
@@ -136,9 +137,12 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
                       : Icons.computer,
                 ),
                 title: Text(device.name),
-                subtitle: id == _sync.deviceId
-                    ? const Text('This device')
-                    : null,
+                subtitle: Text(
+                  [
+                    if (id == _sync.deviceId) 'This device',
+                    versionText(device.version, device.build),
+                  ].join(' · '),
+                ),
               ),
             const Divider(),
             ListTile(

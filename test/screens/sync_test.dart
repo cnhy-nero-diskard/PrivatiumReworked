@@ -7,6 +7,7 @@ import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/sync/storage.dart';
+import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/vault.dart';
 
 import '../support/fake_account.dart';
@@ -87,7 +88,7 @@ void main() {
       await tester.tap(_connect);
       await tester.see(find.widgetWithText(FilledButton, 'Sync now'));
       expect(find.textContaining(RegExp('^Synced at ')), findsOneWidget);
-      expect(find.text('This device'), findsOneWidget);
+      expect(find.text('This device · Version 1.1.0 (4)'), findsOneWidget);
       expect(test.account.folder.ops, hasLength(1));
 
       await tester.scrollAndTap(find.text('Stop syncing this device'));
@@ -96,6 +97,40 @@ void main() {
       await tester.see(_connect);
       expect(test.sync.isOn, isFalse);
       expect(test.account.folder.ops, hasLength(1));
+    });
+
+    testWidgets('it shows which version each device has', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      Finder version(String device, String text) => find.descendant(
+        of: find.widgetWithText(ListTile, device),
+        matching: find.text(text),
+      );
+      Future<void> sync() => tester.finish(test.sync.sync);
+
+      final other = (await tester.runAsync(
+        () => InstalledApp.joined('The other one', test.account.folder),
+      ))!;
+      await sync();
+      await tester.openSync();
+      expect(
+        version('Phone', 'This device · Version 1.1.0 (4)'),
+        findsOneWidget,
+      );
+      // Version 1.0.1 doesn't say.
+      expect(version('The other one', 'Version unknown'), findsOneWidget);
+
+      other.info = const DeviceInfo(
+        name: 'The other one',
+        platform: 'test',
+        version: '1.1.1',
+        build: 5,
+      );
+      await tester.runAsync(other.syncNow);
+      await sync();
+      await tester.see(version('The other one', 'Version 1.1.1 (5)'));
+      expect(find.textContaining('unknown'), findsNothing);
     });
 
     testWidgets('it says what is wrong with the account', (tester) async {

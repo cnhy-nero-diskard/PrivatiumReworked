@@ -76,6 +76,9 @@ final class InstalledApp {
   late Sync sync;
   late RecoveryCode recoveryCode;
 
+  /// What it says about itself. Without a version, as up to 1.0.1.
+  late DeviceInfo info = DeviceInfo(name: name, platform: 'test');
+
   /// How far its clock is ahead.
   Duration ahead = Duration.zero;
   DateTime now() => account.folder.now.add(ahead);
@@ -94,7 +97,7 @@ final class InstalledApp {
     final sync = this.sync = Sync(
       vault,
       account,
-      thisDevice: () async => DeviceInfo(name: name, platform: 'test'),
+      thisDevice: () async => info,
       now: now,
     )..start();
     addTearDown(() async {
