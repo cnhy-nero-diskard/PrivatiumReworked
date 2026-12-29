@@ -119,6 +119,12 @@ tool/check_identity.sh debug build/app/outputs/flutter-apk/app-debug.apk
 tool/check_identity.sh debug build/macos/Build/Products/Debug/Privatium.app
 ```
 
+## Change the version
+
+The version and the build number are in `pubspec.yaml`, such as `1.0.1+3`. Raise both for a release: people see the version, and the build number decides what is newer.
+
+Then add a section for the new version to the top of `CHANGELOG.md`. The app shows it as what's new, so write it for whoever uses the app, in plain sentences without formatting. `test/updates/changelog_test.dart` fails if a version has none.
+
 ## Change the icon
 
 The icon is a folded letter: four flaps tucked under each other, with the words just visible inside. The drawings are in `docs/icon`.

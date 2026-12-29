@@ -40,3 +40,6 @@ hooks:
 
 flutter:
   uses-material-design: true
+  assets:
+    # What the app says is new in it. See lib/updates/changelog.dart.
+    - CHANGELOG.md
