@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../updates/updater.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/quit_guard.dart';
 import '../widgets/screen.dart';
 import '../widgets/update_status.dart';
 
@@ -46,6 +47,17 @@ class _UpdateScreenState extends State<UpdateScreen> {
     unawaited(keepScreenOn(on));
   }
 
+  /// Why something that is open couldn't be saved.
+  String? _unsaved;
+
+  Future<void> _openSetting() async {
+    // Android may end the app when that changes.
+    final unsaved = await QuitGuard.saveAll();
+    if (!mounted) return;
+    setState(() => _unsaved = unsaved);
+    if (unsaved == null) await _updater.askToAllow();
+  }
+
   String get _text {
     if (!_updater.isConnected) return 'You can turn it on in Settings > Sync.';
     final update = _updater.update;
@@ -56,6 +68,11 @@ class _UpdateScreenState extends State<UpdateScreen> {
     if (_updater.isDownloading) {
       return 'You can go on writing. If the journal locks, the download goes on '
           'after the next unlock.';
+    }
+    if (_updater.needsPermission) {
+      return "Android doesn't let Privatium install updates yet. You can allow "
+          'that in the setting for unknown apps. Privatium only uses it for new '
+          'versions of itself, and Android still asks before each one.';
     }
     if (_updater.isWanted) {
       return 'The rest comes after the next sync, or when you try again.';
@@ -96,6 +113,15 @@ class _UpdateScreenState extends State<UpdateScreen> {
       return [
         UpdateProgress(update: _updater.update!, arrived: _updater.arrived),
         OutlinedButton(onPressed: _updater.cancel, child: const Text('Cancel')),
+      ];
+    }
+    if (_updater.needsPermission) {
+      return [
+        if (_unsaved case final problem?) ProblemText(problem),
+        FilledButton(
+          onPressed: _openSetting,
+          child: const Text('Open the setting'),
+        ),
       ];
     }
     if (_updater.isReady) return const [];

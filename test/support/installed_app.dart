@@ -20,6 +20,7 @@ import 'package:privatium/vault/vault_crypto.dart';
 
 import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'fake_installer.dart';
 import 'memory_storage.dart';
 import 'sync_device.dart';
 import 'test_vault.dart';
@@ -85,6 +86,7 @@ final class InstalledApp {
   /// What is in here may go at any time.
   Directory cache;
   final FakeAccount account;
+  final installer = FakeInstaller();
   final VaultCrypto _crypto;
 
   late Vault vault;
@@ -126,6 +128,7 @@ final class InstalledApp {
       sync,
       UpdateDownload(Directory('${cache.path}/updates')),
       isEnabled: isRelease,
+      installer: installer,
       installedVersion: () async => installed,
       now: now,
     );

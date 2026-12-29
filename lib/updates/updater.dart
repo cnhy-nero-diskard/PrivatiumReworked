@@ -11,6 +11,7 @@ import '../sync/sync_engine.dart';
 import '../sync/this_device.dart';
 import '../vault/keyring.dart';
 import '../vault/vault.dart';
+import 'app_installer.dart';
 import 'update_download.dart';
 import 'update_note.dart';
 
@@ -25,6 +26,7 @@ final class Updater extends ChangeNotifier {
     this._sync,
     this._download, {
     required this.isEnabled,
+    this._installer,
     this._installedVersion = installedVersion,
     this._now = DateTime.now,
   });
@@ -43,6 +45,9 @@ final class Updater extends ChangeNotifier {
   final Vault _vault;
   final Sync _sync;
   final UpdateDownload _download;
+
+  /// Null on a Mac, where the app is replaced by hand.
+  final AppInstaller? _installer;
   final Future<AppVersion?> Function() _installedVersion;
   final DateTime Function() _now;
 
@@ -88,6 +93,9 @@ final class Updater extends ChangeNotifier {
       }
       if (await session.database.readMeta(_wantedRow) case final row?) {
         session.wanted = int.parse(row);
+        // Android can end the app while someone is in the setting for that. If
+        // they said no, it doesn't open again by itself.
+        if (!await _installer!.isAllowed) await _want(session, null);
       }
     } catch (error) {
       // It has locked again, or else someone sees the update once more.
@@ -109,7 +117,9 @@ final class Updater extends ChangeNotifier {
       // Until all of that is known, there only seems to be no update.
       if (session.isRead && isConnected && installed != null) {
         _compare(session);
-        if (session.isReachable && session.wanted != null) {
+        if (session.isReachable &&
+            session.wanted != null &&
+            !session.needsPermission) {
           unawaited(_get(session));
         }
       }
@@ -125,6 +135,7 @@ final class Updater extends ChangeNotifier {
       ..hasCompared = true
       ..note = update
       ..problem = null
+      ..needsPermission = false
       ..isReady = update != null && _download.find(update) != null;
     if (session.getting case final getting? when getting.note != update) {
       getting.stop();
@@ -198,18 +209,44 @@ final class Updater extends ChangeNotifier {
   /// Why [update] couldn't be downloaded the last time. Null if that didn't fail.
   Object? get problem => _session?.problem;
 
+  /// Whether the system has to let this app install updates first. [askToAllow]
+  /// leads to that.
+  bool get needsPermission => _session?.needsPermission ?? false;
+
   /// Gets [update] onto this device, or what is missing of it.
   ///
   /// It goes on whatever page is on screen. If the journal is locked or the app
   /// ends, it goes on after the next unlock.
   Future<void> download() async {
     final session = _session;
-    if (session == null || update == null) return;
+    final installer = _installer;
+    if (session == null || installer == null || update == null) return;
     if (session.later != null) {
       session.later = null;
       unawaited(_write(session, _laterRow, null));
     }
+    // Or someone would download all of it for nothing.
+    session.needsPermission = !await installer.isAllowed;
+    if (session.needsPermission) return _changed(session);
     await _get(session);
+  }
+
+  /// Leads to the setting that lets this app install updates. If that is allowed,
+  /// the download begins. If not, the update is offered as before.
+  Future<void> askToAllow() async {
+    final session = _session;
+    final note = session?.note;
+    if (session == null || note == null || !session.needsPermission) return;
+    // The system may end the app when that changes. Then it goes on after the
+    // next unlock.
+    await _want(session, note.build);
+    final isAllowed = await _installer!.askToAllow();
+    // It has locked in the meantime, or there is an even newer version.
+    if (session != _session || session.note != note) return;
+    session.needsPermission = false;
+    if (isAllowed) return _get(session);
+    await _want(session, null);
+    _changed(session);
   }
 
   Future<void> _get(_Session session) async {
@@ -326,6 +363,7 @@ final class _Session {
   // How far that one is
   _Getting? getting;
   bool isReady = false;
+  bool needsPermission = false;
   Object? problem;
 
   /// Whether the shared folder could be reached the last time.

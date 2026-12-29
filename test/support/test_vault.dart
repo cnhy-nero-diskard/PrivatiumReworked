@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/app.dart';
@@ -20,6 +22,7 @@ import 'package:privatium/widgets/private_text_field.dart';
 
 import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'fake_installer.dart';
 import 'memory_storage.dart';
 
 /// The least work Argon2id allows, to keep the tests quick.
@@ -55,11 +58,15 @@ final class TestVault {
   /// What the system says about the version of the app.
   Future<AppVersion?> Function() installed = () async =>
       (version: '1.1.0', build: 4);
+  final installer = FakeInstaller();
   late final updater = Updater(
     vault,
     sync,
     UpdateDownload(Directory('${cache.path}/updates')),
     isEnabled: isRelease,
+    installer: defaultTargetPlatform == TargetPlatform.android
+        ? installer
+        : null,
     installedVersion: installed,
     now: () => DateTime.now().add(ahead),
   );

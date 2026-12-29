@@ -9,6 +9,7 @@ import 'app.dart';
 import 'private_binding.dart';
 import 'sync/google_account.dart';
 import 'sync/sync.dart';
+import 'updates/app_installer.dart';
 import 'updates/update_download.dart';
 import 'updates/updater.dart';
 import 'vault/auto_lock.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
     sync,
     UpdateDownload(Directory('${cache.path}/updates')),
     isEnabled: kReleaseMode,
+    installer: Platform.isAndroid ? const AndroidInstaller() : null,
   );
   unawaited(updater.start());
   runApp(PrivatiumApp(vault: vault, sync: sync, updater: updater));

@@ -7,8 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/screens/entry_screen.dart';
+import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
+import 'package:privatium/widgets/page_keys.dart';
 import 'package:privatium/widgets/private_text_field.dart';
 import 'package:privatium/widgets/update_status.dart';
 
@@ -288,6 +291,48 @@ void main() {
       expect(find.byType(BackButton), findsOneWidget);
       expect(find.text('Version 1.2.0 is ready to install'), findsOneWidget);
       expect(_screen, [true, false]);
+    });
+
+    testWidgets('Android has to allow it first', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      test.installer.allows = false;
+      await tester.choose(_update);
+      expect(_offer, findsOneWidget);
+      expect(find.textContaining('still asks before each one'), findsOneWidget);
+      expect(_update, findsNothing);
+      expect(test.installer.calls, isEmpty);
+
+      // They come back without having done that.
+      final setting = find.text('Open the setting');
+      await tester.choose(setting);
+      await tester.see(_update);
+      expect(setting, findsNothing);
+      expect(test.installer.calls, ['ask']);
+
+      test.installer.inSetting = () => test.installer.allows = true;
+      await tester.choose(_update);
+      await tester.tap(setting);
+      await tester.see(find.text('Version 1.2.0 is ready to install'));
+      expect(test.installer.calls, ['ask', 'ask']);
+    });
+
+    testWidgets('what is open is saved before the app may end', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      test.installer.allows = false;
+      await tester.openEntry('An entry');
+      await tester.enterText(find.byType(EditableText).first, 'Another title');
+      final page = tester.element(find.byType(EntryScreen));
+      openPage(page, UpdateScreen(updater: test.updater));
+      await tester.pumpAndSettle();
+      await tester.choose(_update);
+      final title = Completer<String?>();
+      test.installer.inSetting = () async {
+        title.complete((await test.journal.readEntry('one'))?.content.title);
+      };
+      await tester.tap(find.text('Open the setting'));
+      expect(await tester.finish(() => title.future), 'Another title');
     });
 
     testWidgets('it can be cancelled', (tester) async {

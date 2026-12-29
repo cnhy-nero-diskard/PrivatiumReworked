@@ -382,6 +382,134 @@ void main() {
     });
   });
 
+  group('while Android lets it install nothing', () {
+    setUp(() async {
+      shared.putUpdate(phone.vault.sealer);
+      await phone.syncNow();
+      phone.account.requests.clear();
+      phone.installer.allows = false;
+    });
+
+    Iterable<String> asked() => phone.account.requests.where(
+      (request) => request.startsWith('download'),
+    );
+
+    /// Taps "Update", and goes to the setting.
+    Future<void> goToSetting() async {
+      await phone.updater.download();
+      expect(phone.updater.needsPermission, isTrue);
+      await phone.updater.askToAllow();
+    }
+
+    test('an update only says so, and downloads nothing', () async {
+      await phone.updater.download();
+      expect(phone.updater.needsPermission, isTrue);
+      expect(phone.updater.isWanted, isFalse);
+      expect(status(), 'Version 1.2.0 is available');
+      await phone.syncNow();
+      await phone.vault.lock();
+      await phone.unlock();
+      await phone.idle();
+      expect(phone.updater.needsPermission, isFalse);
+      expect(phone.installer.calls, isEmpty);
+      expect(asked(), isEmpty);
+    });
+
+    test('it goes on by itself once that is allowed', () async {
+      phone.installer.inSetting = () => phone.installer.allows = true;
+      await goToSetting();
+      expect(phone.installer.calls, ['ask']);
+      expect(phone.updater.needsPermission, isFalse);
+      expect(status(), 'Version 1.2.0 is ready to install');
+      expect(asked(), hasLength(1));
+
+      // It doesn't ask when there is no need to.
+      await phone.updater.cancel();
+      await phone.updater.download();
+      expect(phone.installer.calls, ['ask']);
+      expect(status(), 'Version 1.2.0 is ready to install');
+    });
+
+    test('it is as before if someone says no', () async {
+      phone.installer.inSetting = () async {
+        // Not even if there is a connection meanwhile.
+        await phone.syncNow();
+        expect(phone.updater.isDownloading, isFalse);
+      };
+      await goToSetting();
+      expect(phone.updater.needsPermission, isFalse);
+      expect(phone.updater.isWanted, isFalse);
+      expect(phone.updater.isOffered, isTrue);
+      expect(status(), 'Version 1.2.0 is available');
+
+      // Whatever happens to the setting later.
+      phone.installer.allows = true;
+      await phone.syncNow();
+      await phone.kill();
+      await phone.unlock();
+      await phone.idle();
+      expect(asked(), isEmpty);
+      expect(phone.installer.calls, ['ask']);
+    });
+
+    /// Goes to the setting, where the app ends.
+    Future<void> endInSetting() async {
+      phone.installer.inSetting = () => Completer<void>().future;
+      await phone.updater.download();
+      unawaited(phone.updater.askToAllow());
+      await phone.until(() => phone.installer.calls.isNotEmpty);
+      await phone.kill();
+    }
+
+    test('it goes on after Android has ended the app for that', () async {
+      await endInSetting();
+      phone.installer.allows = true;
+      await phone.unlock();
+      await phone.until(() => phone.updater.isReady);
+      expect(phone.installer.calls, ['ask']);
+      expect(asked(), hasLength(1));
+    });
+
+    test('it does not ask again if that did not change it', () async {
+      await endInSetting();
+      await phone.unlock();
+      await phone.idle();
+      expect(phone.updater.isWanted, isFalse);
+      expect(status(), 'Version 1.2.0 is available');
+
+      phone.installer.allows = true;
+      await phone.vault.lock();
+      await phone.unlock();
+      await phone.idle();
+      expect(asked(), isEmpty);
+      expect(phone.installer.calls, ['ask']);
+    });
+
+    test('someone may lock the journal in the meantime', () async {
+      phone.installer.inSetting = () async {
+        await phone.vault.lock();
+        phone.installer.allows = true;
+        await phone.unlock();
+      };
+      await goToSetting();
+      await phone.until(() => phone.updater.isReady);
+      expect(asked(), hasLength(1));
+    });
+
+    test('an even newer version has to be wanted by itself', () async {
+      phone.installer.inSetting = () async {
+        shared.putUpdate(phone.vault.sealer, version: '1.3.0', build: 6);
+        await phone.syncNow();
+        phone.installer.allows = true;
+      };
+      await goToSetting();
+      await phone.syncNow();
+      expect(status(), 'Version 1.3.0 is available');
+      expect(phone.updater.isWanted, isFalse);
+      expect(asked(), isEmpty);
+    });
+  });
+
   test('a build that takes no part in it knows nothing', () async {
     shared.putUpdate(phone.vault.sealer);
     phone.isRelease = false;
