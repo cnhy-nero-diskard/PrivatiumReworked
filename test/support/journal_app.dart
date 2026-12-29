@@ -73,6 +73,9 @@ Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
 extension JournalRows on TestVault {
   /// Gets a new version of an entry from another device, as sync does. That one
   /// was made from the version that is here now.
+  ///
+  /// The test's clock stands still meanwhile. Or a page with something new on it
+  /// would save that before, if the computer is slow.
   Future<void> getFromElsewhere(
     WidgetTester tester,
     String id, {
@@ -108,7 +111,7 @@ extension JournalRows on TestVault {
         ],
       ),
     );
-  });
+  }, step: Duration.zero);
 
   Future<List<EntryRow>> rows(WidgetTester tester) =>
       tester.finish(() => database.select(database.entries).get());

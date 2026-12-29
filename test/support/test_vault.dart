@@ -123,28 +123,39 @@ extension AppTester on WidgetTester {
   }
 
   /// Pumps until [done]. The vault uses files and other isolates, which take
-  /// real time that the test's own clock knows nothing about.
-  Future<void> until(bool Function() done, {String? reason}) async {
+  /// real time that the test's own clock knows nothing about. That one moves by
+  /// [step] each time, so how far it gets depends on how fast the computer is.
+  Future<void> until(
+    bool Function() done, {
+    String? reason,
+    Duration step = const Duration(milliseconds: 20),
+  }) async {
     for (var tries = 0; !done(); tries++) {
       if (tries == 3000) fail('Gave up waiting: ${reason ?? 'no reason'}');
       await runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 1)),
       );
-      await pump(const Duration(milliseconds: 20));
+      await pump(step);
     }
   }
 
   Future<void> see(Finder finder) =>
       until(() => finder.evaluate().isNotEmpty, reason: 'to see $finder');
 
+  /// Lets [time] go by, and what takes real time go on.
+  Future<void> wait(Duration time) => finish(() => Future.delayed(time));
+
   /// Lets [action] finish. Timers that it starts follow the test's clock.
   ///
   /// Don't use the vault in [runAsync] once the app has used it: its queue then
   /// waits for the test's clock, which stands still in there.
-  Future<T> finish<T>(Future<T> Function() action) async {
+  Future<T> finish<T>(
+    Future<T> Function() action, {
+    Duration step = const Duration(milliseconds: 20),
+  }) async {
     var done = false;
     final result = action().whenComplete(() => done = true)..ignore();
-    await until(() => done, reason: 'for an action to finish');
+    await until(() => done, reason: 'for an action to finish', step: step);
     return result;
   }
 
