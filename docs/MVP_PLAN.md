@@ -378,6 +378,8 @@ With [issue 6](https://github.com/cnhy-nero-diskard/PrivatiumReworked/issues/6),
 
 - [x] Versions 1.0.1 and 1.1.0 can share a journal, and an update in Google Drive doesn’t disturb 1.0.1
   - Checked with the code of both versions, which took turns on the same files. 1.1.0 joined a journal that 1.0.1 had made, wrote in it, and sent a real APK. Then 1.0.1 went on for eight weeks, on its own device and on one that joined later: it wrote, synced, sent everything again and changed the password. All entries got to all devices without a problem. None of its 78 requests was about the update, whose files stayed as they were, byte for byte. Back in 1.1.0, the update was still there, and the devices with 1.0.1 were listed without a version.
+- [x] An update gets from the Mac to a phone, and leaves the journal as it was
+  - Rehearsed with release builds, in emulators with Android 15 and 17: a Mac app with an id of its own sent updates, and the app in the emulator went from 1.1.0 to a made-up 1.5.0. `tool/rehearsal/` puts a folder in the place of Google Drive, which a script carried from one to the other. The script also operated both apps. The one in the emulator found the update with its next sync, and downloaded nothing before someone had tapped “Update”. An entry that was written without a connection right before the install was still sent. Afterwards the fingerprint, the password and the recovery code opened the journal, all entries were there, and sync went on. The app said once what was new, also in the versions that had been skipped. The APK and Android’s part of the install were gone, and the Mac listed the phone with its new version.
 
 ## Two-device sync test plan
 
