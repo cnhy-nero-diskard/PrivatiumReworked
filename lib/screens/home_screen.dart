@@ -9,6 +9,7 @@ import '../data/entry_draft.dart';
 import '../data/entry_filter.dart';
 import '../data/journal.dart';
 import '../sync/sync.dart';
+import '../updates/updater.dart';
 import '../vault/drafts.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
@@ -39,11 +40,13 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.vault,
     required this.sync,
+    required this.updater,
     required this.onLock,
   });
 
   final Vault vault;
   final Sync sync;
+  final Updater updater;
   final VoidCallback onLock;
 
   @override
@@ -118,7 +121,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
-  void _openSettings() => _open(SettingsScreen(vault: _vault, sync: _sync));
+  void _openSettings() => _open(
+    SettingsScreen(vault: _vault, sync: _sync, updater: widget.updater),
+  );
   void _openSync() => _open(SyncScreen(vault: _vault, sync: _sync));
 
   /// Before something else comes to the front. Or it would be back, in front of

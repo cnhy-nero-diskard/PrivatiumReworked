@@ -11,6 +11,8 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
+import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -74,10 +76,15 @@ final class InstalledApp {
 
   late Vault vault;
   late Sync sync;
+  late Updater updater;
   late RecoveryCode recoveryCode;
 
   /// What it says about itself. Without a version, as up to 1.0.1.
   late DeviceInfo info = DeviceInfo(name: name, platform: 'test');
+
+  /// What the updater gets to know about the app, from the next start on.
+  AppVersion installed = (version: '1.1.0', build: 4);
+  bool isRelease = true;
 
   /// How far its clock is ahead.
   Duration ahead = Duration.zero;
@@ -101,7 +108,14 @@ final class InstalledApp {
       thisDevice: () async => info,
       now: now,
     )..start();
+    final updater = this.updater = Updater(
+      sync,
+      isEnabled: isRelease,
+      installedVersion: () async => installed,
+    );
+    await updater.start();
     addTearDown(() async {
+      updater.stop();
       sync.stop();
       await vault.lock();
     });
@@ -121,6 +135,7 @@ final class InstalledApp {
     for (final file in folder.listSync().whereType<File>()) {
       file.copySync('${left.path}/${file.uri.pathSegments.last}');
     }
+    updater.stop();
     sync.stop();
     folder = left;
     await _start();

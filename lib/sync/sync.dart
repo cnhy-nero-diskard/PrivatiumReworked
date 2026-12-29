@@ -101,6 +101,10 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
   /// Which of the [devices] this is. Null until that is known.
   String? get deviceId => _session?.deviceId;
 
+  /// What the shared folder has said about the newest version of the app. Null if
+  /// there is nothing, and while this device doesn't sync.
+  KnownUpdate? get update => isOn ? _session?.update : null;
+
   // When to sync
 
   void _onVaultChange() {
@@ -134,7 +138,8 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
         ..deviceId = await journal.deviceId()
         ..lastDone = await journal.lastDone()
         ..clocks = await journal.wrongClocks()
-        ..devices = await _devicesOf(journal);
+        ..devices = await _devicesOf(journal)
+        ..update = await journal.update();
       if (session.isClosed) return;
       if (signIn != null && !isOn && isAvailable) {
         _open(session, signIn);
@@ -233,6 +238,10 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
         sendsAll: sendsAll,
         onProgress: (progress) {
           session.progress = progress;
+          _changed(session);
+        },
+        onUpdate: (update) {
+          session.update = update;
           _changed(session);
         },
         now: _now,
@@ -530,6 +539,7 @@ final class _Session {
   Map<String, Duration> clocks = {};
   Map<String, DeviceInfo> devices = const {};
   String? deviceId;
+  KnownUpdate? update;
 
   /// Keeps the most that each clock was wrong.
   Future<void> addClocks(Iterable<WrongClock> wrong) async {

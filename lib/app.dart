@@ -13,6 +13,7 @@ import 'screens/missing_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'sync/sync.dart';
+import 'updates/updater.dart';
 import 'vault/vault.dart';
 import 'widgets/lock_cover.dart';
 import 'widgets/page_keys.dart';
@@ -27,11 +28,13 @@ class PrivatiumApp extends StatefulWidget {
     super.key,
     required this.vault,
     required this.sync,
+    required this.updater,
     this.end = _end,
   });
 
   final Vault vault;
   final Sync sync;
+  final Updater updater;
 
   /// Ends the app without asking anyone. A test does something else here.
   final Future<void> Function() end;
@@ -169,6 +172,7 @@ class _PrivatiumAppState extends State<PrivatiumApp>
           VaultStatus.unlocked => HomeScreen(
             vault: vault,
             sync: widget.sync,
+            updater: widget.updater,
             onLock: _lock,
           ),
           VaultStatus.joining => const JoiningScreen(),

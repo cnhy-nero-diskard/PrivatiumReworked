@@ -10,6 +10,8 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
+import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -43,6 +45,19 @@ final class TestVault {
       version: '1.1.0',
       build: 4,
     ),
+  );
+
+  /// Whether this is a release build, as only those take part in updates. It
+  /// counts from when the app is on screen.
+  bool isRelease = false;
+
+  /// What the system says about the version of the app.
+  Future<AppVersion?> Function() installed = () async =>
+      (version: '1.1.0', build: 4);
+  late final updater = Updater(
+    sync,
+    isEnabled: isRelease,
+    installedVersion: installed,
   );
 
   /// The code from setup. Only there if the vault started with a journal.
@@ -121,8 +136,15 @@ extension AppTester on WidgetTester {
     addTearDown(() => pump(Duration.zero));
     test.sync.start();
     addTearDown(test.sync.stop);
+    unawaited(test.updater.start());
+    addTearDown(test.updater.stop);
     await pumpWidget(
-      PrivatiumApp(vault: test.vault, sync: test.sync, end: test._end),
+      PrivatiumApp(
+        vault: test.vault,
+        sync: test.sync,
+        updater: test.updater,
+        end: test._end,
+      ),
     );
     await pump();
   }

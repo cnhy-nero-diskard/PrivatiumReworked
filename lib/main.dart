@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/widgets.dart' show runApp;
 import 'package:path_provider/path_provider.dart';
 
@@ -7,6 +9,7 @@ import 'app.dart';
 import 'private_binding.dart';
 import 'sync/google_account.dart';
 import 'sync/sync.dart';
+import 'updates/updater.dart';
 import 'vault/auto_lock.dart';
 import 'vault/biometric_seal.dart';
 import 'vault/lock_alarm.dart';
@@ -28,5 +31,7 @@ Future<void> main() async {
         ? const AndroidGoogleAccount()
         : DesktopGoogleAccount.ofThisBuild(),
   )..start();
-  runApp(PrivatiumApp(vault: vault, sync: sync));
+  final updater = Updater(sync, isEnabled: kReleaseMode);
+  unawaited(updater.start());
+  runApp(PrivatiumApp(vault: vault, sync: sync, updater: updater));
 }
