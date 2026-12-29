@@ -426,6 +426,37 @@ void main() {
       await tester.pump();
       expect(find.text('Some changes are damaged'), findsNothing);
     });
+
+    testWidgets('nor is a damaged snapshot, and it stays', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      final shared = test.account.folder;
+      await tester.runAsync(() async {
+        final other = await InstalledApp.withJournal('Mac', shared);
+        await other.write('Something');
+        await other.syncNow();
+        await other.sync.sendEverything();
+      });
+      shared[shared.snapshots.single].bytes[100] ^= 1;
+      final found = await tester.finish(test.sync.connect);
+      await tester.finish(
+        () => test.sync.joinWithPassword(
+          found!,
+          testPassword,
+          ownPassword: testPassword,
+        ),
+      );
+      await tester.synced(test);
+      await tester.finish(test.sync.sync);
+      const notice = 'Some changes may be missing';
+      await tester.see(find.text(notice));
+      expect(find.textContaining('A file from Mac'), findsOneWidget);
+      await tester.see(find.text('Something'));
+      // The Mac is gone, so what is here has to do.
+      await tester.finish(test.sync.sendEverything);
+      await tester.pump();
+      expect(find.text(notice), findsNothing);
+    });
   });
 
   group('what was written last still gets out', () {

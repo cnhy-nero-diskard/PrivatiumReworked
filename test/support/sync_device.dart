@@ -65,6 +65,7 @@ final class SyncDevice {
 
   SyncEngine engine({
     bool isLeaving = false,
+    bool sendsAll = false,
     void Function(SyncProgress progress)? onProgress,
   }) => SyncEngine(
     journal: sync,
@@ -73,6 +74,7 @@ final class SyncDevice {
     keyring: keyring,
     device: const DeviceInfo(name: 'Test', platform: 'test'),
     isLeaving: isLeaving,
+    sendsAll: sendsAll,
     onProgress: onProgress,
     now: now,
   );

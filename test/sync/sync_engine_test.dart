@@ -646,9 +646,122 @@ void main() {
       expect(problem.deviceId, await a.sync.deviceId());
       expect((problem as UnreadableChanges).reason, SealedFileProblem.damaged);
       expect(await b.shown(), ['Title: one', 'Title: two']);
-      // It says so once. Nobody needs that file.
+      // Nobody but A knows what else was in there, so it goes on saying so. But
+      // it doesn't get the file again.
+      b.storage.requests.clear();
+      final [still] = await b.run();
+      expect((still as UnreadableChanges).reason, SealedFileProblem.damaged);
+      expect(b.storage.requests, ['list']);
+      expect(await b.engine(isLeaving: true).sync(), hasLength(1));
+      await a.engine(sendsAll: true).sync();
       expect(await b.run(), isEmpty);
       await settle([a, b]);
+    });
+
+    group('if the newest is damaged,', () {
+      late SyncDevice a;
+
+      /// Damages the newest one there is.
+      void damage() => folder[folder.snapshots.last].bytes[100] ^= 1;
+
+      setUp(() async {
+        a = device();
+        await a.write('one');
+        await a.run();
+        // From now on, "one" is only in snapshots.
+        folder.files.clear();
+        await a.run();
+        folder.pass(const Duration(days: 31));
+        await a.write('two');
+        await a.run();
+        expect(folder.snapshots, hasLength(2));
+        expect(folder.ops, hasLength(1));
+        damage();
+      });
+
+      test('an older one has to do, with a warning', () async {
+        final b = device();
+        for (var times = 0; times < 3; times++) {
+          final [problem] = await b.run();
+          expect(problem.deviceId, await a.sync.deviceId());
+          expect(
+            (problem as UnreadableChanges).reason,
+            SealedFileProblem.damaged,
+          );
+          expect(await b.shown(), ['Title: one', 'Title: two']);
+        }
+        // Also after A was there, which doesn't know about it.
+        await a.run();
+        expect(await b.run(), hasLength(1));
+
+        await a.engine(sendsAll: true).sync();
+        expect(await b.run(), isEmpty);
+        await settle([a, b]);
+      });
+
+      test('the next device finds all of it too', () async {
+        await device().run();
+        final c = device();
+        await c.run();
+        expect(await c.shown(), ['Title: one', 'Title: two']);
+      });
+
+      test('and the one before it too, there is yet another', () async {
+        folder.pass(const Duration(days: 31));
+        await a.write('three');
+        await a.run();
+        expect(folder.snapshots, hasLength(3));
+        damage();
+        final b = device();
+        expect(await b.run(), hasLength(1));
+        expect(await b.shown(), hasLength(3));
+      });
+
+      test('each of the others can have something of its own', () async {
+        folder.files.clear();
+        final b = device();
+        await a.run();
+        final fromA = folder[folder.snapshots.single];
+        folder.files.clear();
+        await b.write('from B');
+        await b.run();
+        folder.files.clear();
+        await b.run();
+        folder.files.add(fromA);
+        await b.engine(sendsAll: true).sync();
+        damage();
+        final c = device();
+        expect(await c.run(), hasLength(1));
+        expect(await c.shown(), ['Title: from B', 'Title: one', 'Title: two']);
+      });
+
+      test('someone can settle for what is here', () async {
+        final b = device();
+        expect(await b.run(), hasLength(1));
+        // A is gone for good, so it can't send anything any more.
+        expect(await b.engine(sendsAll: true).sync(), isEmpty);
+        expect(await b.run(), isEmpty);
+        final c = device();
+        expect(await c.run(), isEmpty);
+        expect(await c.everything(), await b.everything());
+      });
+
+      test('one from a newer version is read later', () async {
+        folder[folder.snapshots.last].bytes
+          ..[100] ^= 1
+          ..[4] = 2;
+        final b = device();
+        for (var times = 0; times < 2; times++) {
+          final [problem] = await b.run();
+          expect(
+            (problem as UnreadableChanges).reason,
+            SealedFileProblem.newerVersion,
+          );
+          expect(await b.shown(), ['Title: one', 'Title: two']);
+        }
+        folder[folder.snapshots.last].bytes[4] = 1;
+        expect(await b.run(), isEmpty);
+      });
     });
 
     test('one helps a device that is stuck at a gap', () async {

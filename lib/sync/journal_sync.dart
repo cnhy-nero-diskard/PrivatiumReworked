@@ -379,27 +379,35 @@ final class JournalSync {
   // What is worth remembering, in rows of the meta table
 
   static const _rows = 'sync.';
-  static const _snapshotRow = '${_rows}snapshot';
+  static const _snapshotsRow = '${_rows}snapshots';
   static const _deviceRow = '${_rows}device.';
   static const _signInRow = '${_rows}sign_in';
   static const _lastRow = '${_rows}last';
   static const _clocksRow = '${_rows}clocks';
 
-  /// What the snapshot called [name] covers, if it is the last one that was read
-  /// or written here.
-  Future<Map<String, int>?> coversOf(String name) async {
-    final known = await _database.readMeta(_snapshotRow);
-    if (known == null) return null;
-    final json = jsonDecode(known) as Map<String, Object?>;
-    if (json['name'] != name) return null;
-    return (json['covers']! as Map<String, Object?>).cast();
-  }
+  /// What the snapshots cover that were read or written here, by their names. It
+  /// is null for one that is damaged.
+  Future<Map<String, Map<String, int>?>> snapshots() async => {
+    if (await _database.readMeta(_snapshotsRow) case final known?)
+      for (final MapEntry(:key, :value)
+          in (jsonDecode(known) as Map<String, Object?>).entries)
+        key: (value as Map<String, Object?>?)?.cast(),
+  };
 
-  Future<void> rememberSnapshot(String name, Map<String, int> covers) =>
+  Future<void> rememberSnapshot(String name, Map<String, int>? covers) async =>
       _database.writeMeta(
-        _snapshotRow,
-        jsonEncode({'name': name, 'covers': covers}),
+        _snapshotsRow,
+        jsonEncode({...await snapshots(), name: covers}),
       );
+
+  /// Forgets that some snapshots are damaged, as if there were nothing in them.
+  Future<void> settleForSnapshots() async => _database.writeMeta(
+    _snapshotsRow,
+    jsonEncode({
+      for (final MapEntry(:key, :value) in (await snapshots()).entries)
+        key: value ?? const <String, int>{},
+    }),
+  );
 
   /// What the devices call themselves, by their ids, as far as this one knows.
   Future<Map<String, DeviceInfo>> devices() async {

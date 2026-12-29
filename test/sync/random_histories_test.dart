@@ -287,7 +287,7 @@ final class _User {
 
   /// With [careless], the user goes on writing meanwhile, or locks the journal.
   /// And the connection is lost now and then, before or after something is done.
-  Future<void> sync({bool careless = false}) async {
+  Future<void> sync({bool careless = false, bool sendsAll = false}) async {
     final storage = device.storage;
     final folder = _history.folder;
     var writing = Future<void>.value();
@@ -312,7 +312,7 @@ final class _User {
         final rest = await SealedChanges.of(device.sync, device.sealer);
         await rest?.send(storage);
       } else {
-        problems = await device.run();
+        problems = await device.engine(sendsAll: sendsAll).sync();
       }
     } on StorageException {
       expect(careless, isTrue);
@@ -399,6 +399,11 @@ void main() {
       users.last.device.ahead = Duration(seconds: random.nextInt(400) - 200);
       final startsAt = random.nextInt(3) == 0 ? random.nextInt(60) : 0;
       var wasHidden = false;
+      // In some of them, snapshots get damaged. This has numbers of its own, so
+      // that the others are the same as without it.
+      final damage = Random(~seed);
+      final getsDamaged = damage.nextInt(3) == 0;
+      final damaged = <String>{};
       // What someone has replaced, but a copy of the device still had to send.
       final old = <String>{};
       final last = 60 + random.nextInt(60);
@@ -409,11 +414,23 @@ void main() {
         // After that, some changes are only back once the device that made them
         // has synced to the end.
         expect(
-          user.problems,
-          folder.wasEmptied || wasHidden
+          [
+            for (final problem in user.problems)
+              if (problem is! UnreadableChanges || !problem.isSnapshot) problem,
+          ],
+          folder.wasEmptied || wasHidden || damaged.isNotEmpty
               ? everyElement(isA<MissingChanges>())
               : isEmpty,
         );
+        if (damaged.isEmpty) {
+          expect(user.problems, everyElement(isNot(isA<UnreadableChanges>())));
+        }
+        if (getsDamaged && damage.nextInt(8) == 0) {
+          if (folder.snapshots.lastOrNull case final newest?
+              when damaged.add(newest)) {
+            folder[newest].bytes[100] ^= 1;
+          }
+        }
         switch (random.nextInt(150)) {
           case 0:
             folder.empty();
@@ -440,7 +457,8 @@ void main() {
               user.backup = null;
               old.addAll(unsent);
               folder.hidden.clear();
-              if (random.nextInt(3) == 0) {
+              // With damage, nobody else may have what only this device had.
+              if (random.nextInt(3) == 0 || damaged.isNotEmpty) {
                 // Both go on, such as on an old and a new Mac.
                 users.add(_User('${user.name}$step', device, history));
               } else {
@@ -457,6 +475,11 @@ void main() {
       }
 
       folder.hidden.clear();
+      if (damaged.isNotEmpty) {
+        for (final user in users) {
+          await user.sync(sendsAll: true);
+        }
+      }
       for (var round = 0; round < 4; round++) {
         for (final user in users) {
           await user.sync();

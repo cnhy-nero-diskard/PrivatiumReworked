@@ -351,7 +351,7 @@ void main() {
       expect(await again.cursors(), isEmpty);
       expect(await again.uploads(), isEmpty);
       expect(await again.devices(), isEmpty);
-      expect(await again.coversOf('a snapshot'), isNull);
+      expect(await again.snapshots(), isEmpty);
       expect(await again.countWaiting(1 << 32), 3);
       final entries = await b.database.select(b.database.entries).get();
       expect([for (final row in entries) row.madeFrom], everyElement(isEmpty));

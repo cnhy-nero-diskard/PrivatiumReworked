@@ -72,6 +72,15 @@ SyncNotice _notice(SyncProblem problem, String device) => switch (problem) {
     title: 'Update Privatium on this device',
     text: "$device has a newer version, and this one can't read what it sends.",
   ),
+  UnreadableChanges(isSnapshot: true) => (
+    about: problem,
+    title: 'Some changes may be missing',
+    text:
+        "A file from $device can't be opened. All of it may be in other files "
+        'too, but only that device can tell. Go to Settings > Sync there, and '
+        "choose Send everything again. If you don't have it any more, do that "
+        'here.',
+  ),
   UnreadableChanges() => (
     about: problem,
     title: 'Some changes are damaged',

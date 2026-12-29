@@ -43,11 +43,19 @@ final class MissingChanges extends SyncProblem {
   const MissingChanges(super.deviceId);
 }
 
-/// A file with changes of a device can't be used. The ones after it wait.
+/// A file of a device can't be used. If it has changes, the ones after it wait.
 final class UnreadableChanges extends SyncProblem {
-  const UnreadableChanges(super.deviceId, this.reason);
+  const UnreadableChanges(
+    super.deviceId,
+    this.reason, {
+    this.isSnapshot = false,
+  });
 
   final SealedFileProblem reason;
+
+  /// Whether it is a snapshot. Then nothing waits, but there may have been
+  /// changes in it that are nowhere else in the folder.
+  final bool isSnapshot;
 }
 
 /// The clock of a device was this far ahead of the one here, or the one here is
@@ -114,7 +122,9 @@ final class SyncEngine {
   /// What there is to say about each device.
   final _clocks = <String, WrongClock>{};
   Map<String, SyncProblem> _stuck = {};
-  UnreadableChanges? _unread;
+
+  /// A snapshot that only a newer version of the app can read.
+  UnreadableChanges? _tooNew;
 
   /// Makes [sync] end before its next step, with a [SyncStopped].
   void stop() => _stopped = true;
@@ -135,10 +145,10 @@ final class SyncEngine {
       final repairs = !_leavesSnapshots && await _needsSnapshot();
       if (repairs) await _writeSnapshot();
       await _push();
-      if (!_leavesSnapshots && !repairs && (_sendsAll || _isDue())) {
+      if (!_leavesSnapshots && !repairs && (_sendsAll || await _isDue())) {
         await _writeSnapshot();
       }
-      return [..._stuck.values, ?_unread, ..._clocks.values];
+      return [..._stuck.values, ?await _unreadSnapshot(), ..._clocks.values];
     } catch (_) {
       // When the journal closes, all kinds of things fail.
       _checkStopped();
@@ -358,9 +368,10 @@ final class SyncEngine {
   /// Nothing else may show that there are such changes: when the folder has been
   /// emptied, there is no gap where a device has no files left. So every new
   /// snapshot is looked at once.
+  ///
+  /// The newest one goes on from those before it. If it can't be read, nothing
+  /// says which of them it went on from, so then all of them are looked at.
   Future<bool> _addSnapshot({bool onlyWhatIsGone = false}) async {
-    final file = _folder.snapshots.firstOrNull;
-    if (file == null) return false;
     Future<bool> hasNews(Map<String, int> covers) async {
       final cursors = await _journal.cursors();
       return covers.entries.any((device) {
@@ -372,10 +383,30 @@ final class SyncEngine {
       });
     }
 
-    final known = await _journal.coversOf(file.name);
-    if (known != null && !await hasNews(known)) return false;
-    final snapshot = await _readSnapshot(file);
-    if (snapshot == null || !await hasNews(snapshot.covers)) return false;
+    var hasAdded = false;
+    var isNewestRead = true;
+    for (final file in _folder.snapshots) {
+      final known = await _journal.snapshots();
+      var covers = known[file.name];
+      final isDamaged = covers == null && known.containsKey(file.name);
+      if (!isDamaged && (covers == null || await hasNews(covers))) {
+        final snapshot = await _readSnapshot(file);
+        covers = snapshot?.covers;
+        if (snapshot != null && await hasNews(snapshot.covers)) {
+          await _addAll(snapshot);
+          hasAdded = true;
+        }
+      }
+      if (covers == null) {
+        isNewestRead = false;
+      } else if (isNewestRead) {
+        break;
+      }
+    }
+    return hasAdded;
+  }
+
+  Future<void> _addAll(Snapshot snapshot) async {
     final me = await _journal.deviceId();
     if ((snapshot.covers[me] ?? 0) > ((await _journal.cursors())[me] ?? 0)) {
       // As in _checkName: the next number for a file is taken.
@@ -385,24 +416,54 @@ final class SyncEngine {
     _checkClock(
       await _journal.addSnapshot(snapshot, checkStopped: _checkStopped),
     );
-    return true;
   }
 
-  /// Null if it can't be used. Then the files with changes have to do.
+  /// Null if it can't be used. Then the older ones have to do, and the files
+  /// with changes.
   Future<Snapshot?> _readSnapshot(StoredFile file) async {
     final bytes = await _read(file.name);
     Snapshot? snapshot;
     try {
       snapshot = await Snapshot.open(_sealer, file.name, bytes);
     } on SealedFileException catch (error) {
-      final id = SyncFileName.deviceOfSnapshot(file.name);
-      _unread = UnreadableChanges(id, error.problem);
-      // A newer version of the app will want to look at it again.
-      if (error.problem == SealedFileProblem.newerVersion) return null;
+      if (error.problem == SealedFileProblem.newerVersion) {
+        // That one will want to look at it again, so it isn't remembered.
+        _tooNew = UnreadableChanges(
+          SyncFileName.deviceOfSnapshot(file.name),
+          error.problem,
+          isSnapshot: true,
+        );
+        return null;
+      }
     }
     _checkStopped();
-    await _journal.rememberSnapshot(file.name, snapshot?.covers ?? const {});
+    await _journal.rememberSnapshot(file.name, snapshot?.covers);
     return snapshot;
+  }
+
+  /// The newest snapshot that can't be read, or null if nothing can be missing
+  /// because of that.
+  ///
+  /// There may have been something in it that only the device knows that wrote
+  /// it. So this doesn't go away until that has sent another one, or someone has
+  /// settled for what there is here.
+  Future<UnreadableChanges?> _unreadSnapshot() async {
+    if (_tooNew case final tooNew?) return tooNew;
+    final known = await _journal.snapshots();
+    final haveSentAnother = <String>{};
+    for (final StoredFile(:name) in _folder.snapshots) {
+      final id = SyncFileName.deviceOfSnapshot(name);
+      if (!known.containsKey(name) || known[name] != null) {
+        haveSentAnother.add(id);
+      } else if (!haveSentAnother.contains(id)) {
+        return UnreadableChanges(
+          id,
+          SealedFileProblem.damaged,
+          isSnapshot: true,
+        );
+      }
+    }
+    return null;
   }
 
   Future<void> _writeSnapshot() async {
@@ -412,10 +473,12 @@ final class SyncEngine {
     );
     await _write(name, file);
     await _journal.rememberSnapshot(name, covers);
+    // The devices that know more than this one see that, and add to it.
+    if (_sendsAll) await _journal.settleForSnapshots();
   }
 
   /// Whether files are gone that this device has read or uploaded, and that the
-  /// newest snapshot doesn't cover.
+  /// newest snapshot doesn't cover. A damaged one covers nothing.
   Future<bool> _needsSnapshot() async {
     final cursors = await _journal.cursors();
     final me = await _journal.deviceId();
@@ -432,16 +495,17 @@ final class SyncEngine {
     if (!isLost(const {})) return false;
     final newest = _folder.snapshots.firstOrNull;
     if (newest == null) return true;
-    final covers = await _journal.coversOf(newest.name);
+    final known = await _journal.snapshots();
     // Only a newer version of the app knows, if this one doesn't.
-    return covers != null && isLost(covers);
+    if (!known.containsKey(newest.name)) return false;
+    return isLost(known[newest.name] ?? const {});
   }
 
   /// Whether it is time for a new snapshot. It goes by the times of the service,
   /// as the clock here may be wrong.
-  bool _isDue() {
+  Future<bool> _isDue() async {
     // This one wouldn't be complete.
-    if (_stuck.isNotEmpty || _unread != null) return false;
+    if (_stuck.isNotEmpty || await _unreadSnapshot() != null) return false;
     final last = _folder.snapshots.firstOrNull?.addedAt;
     final since = [
       for (final files in _folder.ops.values)
