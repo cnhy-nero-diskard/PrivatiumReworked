@@ -24,3 +24,26 @@ Future<DeviceInfo> thisDevice() async {
     platform: isAndroid ? 'android' : 'macos',
   );
 }
+
+/// A version of the app: what people see, such as 1.1.0, and the build number,
+/// which goes up with every release and decides what is newer.
+typedef AppVersion = ({String version, int build});
+
+/// Which version of the app this is, as the system knows it. Null if it doesn't
+/// say, as nothing in the journal should have to wait for that.
+Future<AppVersion?> installedVersion() async {
+  try {
+    final app = await _channel.invokeMapMethod<String, Object?>('version');
+    return switch (app) {
+      {'version': final String version, 'build': final int build} => (
+        version: version,
+        build: build,
+      ),
+      _ => null,
+    };
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}

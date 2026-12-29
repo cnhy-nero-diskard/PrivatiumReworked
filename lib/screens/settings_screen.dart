@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/journal.dart';
 import '../sync/sync.dart';
+import '../sync/this_device.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
@@ -26,6 +29,20 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> with ActionState {
   Vault get vault => widget.vault;
   Sync get sync => widget.sync;
+
+  /// Null until it is known.
+  AppVersion? _installed;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_readVersion());
+  }
+
+  Future<void> _readVersion() async {
+    final installed = await installedVersion();
+    if (mounted) setState(() => _installed = installed);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -102,6 +119,8 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                   ImportScreen(journal: Journal(vault.database)),
                 ),
               ),
+              if (_installed case (:final version, :final build)?)
+                ListTile(title: Text('Version $version ($build)')),
             ],
           ),
         ),

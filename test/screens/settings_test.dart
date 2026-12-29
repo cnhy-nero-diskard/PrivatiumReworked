@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/vault/biometric_seal.dart';
@@ -16,6 +17,44 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     return test;
   }
+
+  group('the version of the app', () {
+    /// Stands in for the native half of this_device.dart.
+    void answer(WidgetTester tester, Object? Function() version) {
+      const channel = MethodChannel('privatium/device');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'version' => version(),
+          'name' => 'Phone',
+          _ => throw MissingPluginException(),
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+
+    testWidgets('is shown with its build number', (tester) async {
+      answer(tester, () => {'version': '1.1.0', 'build': 4});
+      await openSettings(tester);
+      await tester.see(find.text('Version 1.1.0 (4)'));
+    });
+
+    testWidgets('is not in the way if the system does not say', (tester) async {
+      for (final version in <Object? Function()>[
+        () => null,
+        () => {'version': '1.1.0', 'build': null},
+        () => throw PlatformException(code: 'error'),
+        () => throw MissingPluginException(),
+      ]) {
+        answer(tester, version);
+        await openSettings(tester);
+        expect(find.textContaining('Version'), findsNothing);
+        expect(find.text('Import'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+  });
 
   testWidgets('changes the auto-lock time', (tester) async {
     final test = await openSettings(tester);

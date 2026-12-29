@@ -28,11 +28,22 @@ class MainActivity : FlutterActivity() {
         lockAlarm = LockAlarm(applicationContext, messenger)
         importFile.register(messenger)
         googleAccount.register(messenger)
-        // The Dart side is thisDevice in lib/sync/this_device.dart.
-        MethodChannel(messenger, "privatium/device").setMethodCallHandler { _, result ->
-            // What someone has called it, or else what it was sold as.
-            val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
-            result.success(name ?: Build.MODEL)
+        // The Dart side is lib/sync/this_device.dart.
+        MethodChannel(messenger, "privatium/device").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "name" -> {
+                    // What someone has called it, or else what it was sold as.
+                    val name =
+                        Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+                    result.success(name ?: Build.MODEL)
+                }
+                "version" -> {
+                    val app = packageManager.getPackageInfo(packageName, 0)
+                    result.success(
+                        mapOf("version" to app.versionName, "build" to app.longVersionCode))
+                }
+                else -> result.notImplemented()
+            }
         }
         // The Dart side is keepScreenOn in lib/widgets/screen.dart.
         MethodChannel(messenger, "privatium/screen").setMethodCallHandler { call, result ->

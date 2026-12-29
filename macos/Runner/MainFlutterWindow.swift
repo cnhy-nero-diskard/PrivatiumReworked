@@ -18,9 +18,23 @@ class MainFlutterWindow: NSWindow {
     BiometricSeal.register(with: messenger)
     ImportFile.register(with: messenger, window: self)
     GoogleAccount.register(with: messenger)
-    // The Dart side is thisDevice in lib/sync/this_device.dart.
+    // The Dart side is lib/sync/this_device.dart.
     FlutterMethodChannel(name: "privatium/device", binaryMessenger: messenger)
-      .setMethodCallHandler { _, result in result(Host.current().localizedName) }
+      .setMethodCallHandler { call, result in
+        switch call.method {
+        case "name":
+          result(Host.current().localizedName)
+        case "version":
+          let app = Bundle.main.infoDictionary
+          let build = app?["CFBundleVersion"] as? String
+          result([
+            "version": app?["CFBundleShortVersionString"] as? String,
+            "build": build.flatMap { Int($0) },
+          ])
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
 
     super.awakeFromNib()
   }
