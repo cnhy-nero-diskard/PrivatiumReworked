@@ -18,6 +18,9 @@ abstract final class SyncFileName {
 
   static String snapshot(String deviceId, Hlc hlc) => 'snap.$deviceId.$hlc.enc';
 
+  /// What the newest version of the app is. See UpdateNote.
+  static const update = 'update.enc';
+
   /// The id of the device that wrote the snapshot called [name].
   static String deviceOfSnapshot(String name) => name.split('.')[1];
 }
@@ -79,7 +82,7 @@ final class OpsBatch {
     Uint8List file, {
     required String deviceId,
     required int seq,
-  }) => _read(() {
+  }) => readSealed(() {
     final name = SyncFileName.ops(deviceId, seq);
     final json = sealer.open(name, SealedType.ops, file);
     if (json['device_id'] != deviceId || json['seq'] != seq) {
@@ -141,7 +144,7 @@ final class Snapshot {
   /// There is a whole journal in it, so this is up to another isolate. It has a
   /// function to itself, because that gets a copy of all it can see.
   static Future<Snapshot> _parse(Uint8List text) => Isolate.run(
-    () => _read(() {
+    () => readSealed(() {
       final json = FileSealer.decoded(text);
       final covers = json['covers']! as Map<String, Object?>;
       return Snapshot(
@@ -223,7 +226,7 @@ final class DeviceInfo {
 
   /// Throws a [SealedFileException] if [file] isn't that.
   factory DeviceInfo.open(FileSealer sealer, String deviceId, Uint8List file) =>
-      _read(
+      readSealed(
         () => DeviceInfo.fromJson(
           sealer.open(SyncFileName.device(deviceId), SealedType.device, file),
         ),
@@ -272,15 +275,3 @@ final class DeviceInfo {
 List<SyncRecord> _records(Object? json) => [
   for (final record in json! as List<Object?>) SyncRecord.fromJson(record),
 ];
-
-/// Turns anything that isn't as it should be into a [SealedFileException]. Then
-/// none of the file is used.
-T _read<T>(T Function() read) {
-  try {
-    return read();
-  } on FormatException {
-    throw const SealedFileException(SealedFileProblem.damaged);
-  } on TypeError {
-    throw const SealedFileException(SealedFileProblem.damaged);
-  }
-}

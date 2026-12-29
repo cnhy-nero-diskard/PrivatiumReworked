@@ -95,8 +95,8 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 | Bytes | Field | Value |
 | --- | --- | --- |
 | 0 to 3 | magic | ASCII PRVT |
-| 4 | version | 1 |
-| 5 | type | 1 ops batch, 2 snapshot, 3 device record, 4 draft (never uploaded, see On each device) |
+| 4 | version | The version of the format, which each type has for itself. All are 1 so far |
+| 5 | type | 1 ops batch, 2 snapshot, 3 device record, 4 draft (never uploaded, see On each device), 5 update note |
 | 6 to 21 | key\_id | 16 bytes naming the data key used |
 | 22 to 45 | nonce | 24 random bytes |
 | 46 to end | ciphertext + 16-byte tag | XChaCha20-Poly1305 |
@@ -106,7 +106,8 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 - **Size buckets:** 4 KiB, 16 KiB, 64 KiB, 256 KiB, then whole multiples of 256 KiB. A short note and a long entry look the same from outside.
 - **No compression:** compressed sizes leak content, and padding already hides length.
 - **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs. All folders and tags that have changed go into the same file, as two of them may have traded names.
-- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record. That goes for records that every device can save. A device record is only ever written by the device that it is about, so it can get more fields without a new version, and an older app leaves out the ones it doesn’t know. They have to stay optional, as an older device doesn’t write them (decided on Dec 29, 2026, issue 6).
+- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record. That goes for records that every device can save. A device record and an update note are only ever written by whoever made them, so they can get more fields without a new version, and an older app leaves out the ones it doesn’t know. These have to stay optional, as an older app doesn’t write them (decided on Dec 29, 2026, issue 6).
+- **Update note JSON:** version (such as 1.2.0), build (the build number), size (of the APK, in bytes), sha256 (of the APK, in hex), and news (what’s new, as plain text). These five never change or go, and the version of this type stays 1 for good. The note is how an app that can’t read the other files any more finds out that there is a newer one. test/updates/sealed\_update.json is a sample that every version has to be able to read.
 - **Batch size:** one file per push. A push over 256 KiB is split into several files with consecutive seq numbers.
 
 ### Hybrid logical clock (HLC)
@@ -178,7 +179,7 @@ The recovery code is 24 words from the standard BIP39 English list: 256 random b
 3. **A device with a journal of its own:** when Drive already has another journal, the two become one (decided on Dec 28, 2026). It takes the password or recovery code of the one in Drive, and the password of the one on the device, as for changing that. The database is copied, the copy is encrypted under that journal’s key and checked, and only then do it and the new keyring.enc take the place of the old ones, in one step. Then it syncs like any other device. Its old password and recovery code no longer work, and biometric unlock has to be turned on again.
 4. **Change password:** unwrap with the old password, wrap again with a new salt, upload keyring.enc. Data files are untouched.
 5. **New recovery code:** same as changing the password, for the recovery wrap.
-6. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP.
+6. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP. It has to keep update.enc under the old key until every device has a version that knows about the rotation. Under the new key, a phone with an older one couldn’t read which update it needs.
 
 ## Privacy rules
 
