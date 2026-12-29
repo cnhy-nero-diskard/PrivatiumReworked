@@ -41,6 +41,9 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
   /// Null while the journal is locked.
   _Session? _session;
 
+  /// What [connect] is doing, until that is done.
+  _Connecting? _connecting;
+
   /// The journal that this device is becoming part of.
   FoundJournal? _joining;
 
@@ -278,21 +281,37 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
   /// If there is a journal in their account that isn't the one here, nothing
   /// has happened yet. It is returned, for [joinWithPassword] or
   /// [joinWithRecoveryCode]. Throws a [NoJournalFound] if there is none here
-  /// either. If they decide not to sign in, sync stays as it was.
+  /// either. If they decide not to sign in, or call [cancelConnect] before this
+  /// is done, sync stays as it was.
   Future<FoundJournal?> connect() async {
+    final connecting = _connecting = _Connecting();
+    try {
+      return await _connect(connecting);
+    } catch (_) {
+      // Nobody is waiting for it any more.
+      if (connecting.isCancelled) return null;
+      rethrow;
+    } finally {
+      if (_connecting == connecting) _connecting = null;
+    }
+  }
+
+  Future<FoundJournal?> _connect(_Connecting connecting) async {
     final session = _session;
+    bool isOver() => connecting.isCancelled || _session != session;
     // To look at the one that has turned up, nobody has to sign in again.
     final signIn = failure is OtherJournal
         ? session!.signIn
         : await _account.signIn();
-    if (signIn == null || _session != session) return null;
-    final storage = _account.open(signIn);
+    if (signIn == null || isOver()) return null;
+    final storage = connecting.storage = _account.open(signIn);
     try {
       final folder = SyncFolder(await storage.list());
       if (folder.keyring == null) {
         if (session == null) throw const NoJournalFound();
       } else if (_keyringIn(await storage.read(SyncFileName.keyring))
           case final keyring?) {
+        if (connecting.isCancelled) return null;
         if (!_vault.isFor(keyring)) return FoundJournal._(keyring, signIn);
       } else if (session == null) {
         throw const KeyringUnreadable('damaged in the shared folder');
@@ -300,9 +319,13 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       storage.close();
     }
-    if (session == null || session.isClosed) return null;
+    if (session == null || isOver()) return null;
     await session.journal.rememberSignIn(signIn);
     if (session.isClosed) return null;
+    if (connecting.isCancelled) {
+      await session.journal.rememberSignIn(session.signIn);
+      return null;
+    }
     _open(session, signIn);
     unawaited(sync());
     return null;
@@ -318,8 +341,11 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Takes back the question of [connect].
-  void cancelConnect() => _account.cancel();
+  /// Ends [connect], wherever it is, and nothing comes of it.
+  void cancelConnect() {
+    _connecting?.cancel();
+    _account.cancel();
+  }
 
   /// Opens the journal that [connect] has found, and starts to sync. If there is
   /// one on this device, that becomes part of it. See [Vault.joinWithPassword].
@@ -425,6 +451,19 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Done when nothing is on its way any more since [lock].
   Future<void> get sent => _sending?.done ?? Future.value();
+}
+
+/// One call of [Sync.connect].
+final class _Connecting {
+  bool isCancelled = false;
+
+  /// The way to the folder, once someone has signed in.
+  SyncStorage? storage;
+
+  void cancel() {
+    isCancelled = true;
+    storage?.close();
+  }
 }
 
 /// A journal in someone's account that this device can join.

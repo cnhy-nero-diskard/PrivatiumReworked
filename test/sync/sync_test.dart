@@ -86,6 +86,114 @@ void main() {
     });
   });
 
+  group('when connecting is cancelled', () {
+    /// Nothing has been turned on or sent, now or later.
+    Future<void> expectNothing(InstalledApp app, {int files = 0}) async {
+      await app.idle();
+      expect(app.sync.isOn, isFalse);
+      expect(app.sync.failure, isNull);
+      expect(shared.files, hasLength(files));
+      await app.vault.lock();
+      await app.vault.unlockWithPassword(testPassword);
+      await app.idle();
+      expect(app.sync.isOn, isFalse);
+      expect(shared.files, hasLength(files));
+    }
+
+    test('after the sign-in, nothing is turned on', () async {
+      final app = await InstalledApp.on('Phone', shared);
+      await app.setUp();
+      await app.write('Something');
+      final asked = Completer<void>();
+      final answer = Completer<void>();
+      app.account.wait = () {
+        if (!asked.isCompleted) asked.complete();
+        return answer.future;
+      };
+      final connecting = app.sync.connect();
+      await asked.future;
+      app.sync.cancelConnect();
+      // Nobody has to wait for the answer.
+      expect(await connecting, isNull);
+      expect(app.account.opened.single.isClosed, isTrue);
+      answer.complete();
+      await expectNothing(app);
+
+      app.account.wait = null;
+      expect(await app.sync.connect(), isNull);
+      await app.synced();
+      expect(shared.ops, hasLength(1));
+    });
+
+    test('while they sign in, whatever comes back', () async {
+      final app = await InstalledApp.on('Phone', shared);
+      await app.setUp();
+      for (final fails in [false, true]) {
+        final answer = Completer<String?>();
+        app.account.answer = () => answer.future;
+        final connecting = app.sync.connect();
+        app.sync.cancelConnect();
+        fails
+            ? answer.completeError(
+                const StorageException(StorageProblem.refused),
+              )
+            : answer.complete(FakeAccount.secret);
+        expect(await connecting, isNull);
+        expect(app.account.opened, isEmpty);
+        await expectNothing(app);
+      }
+    });
+
+    test('at any moment, it is all or nothing', () async {
+      final app = await InstalledApp.on('Phone', shared);
+      await app.setUp();
+      var cancelled = 0;
+      for (var turns = 0; ; turns++) {
+        var isDone = false;
+        final connecting = app.sync.connect().whenComplete(() => isDone = true);
+        for (var turn = 0; turn < turns && !isDone; turn++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        if (isDone) break;
+        app.sync.cancelConnect();
+        cancelled++;
+        expect(await connecting, isNull);
+        await expectNothing(app);
+      }
+      expect(cancelled, greaterThan(1));
+      await app.synced();
+      expect(app.sync.isOn, isTrue);
+    });
+
+    test('another journal that was found is not offered', () async {
+      await InstalledApp.withJournal('Phone', shared);
+      final files = shared.files.length;
+      final app = await InstalledApp.on('Mac', shared);
+      await app.setUp();
+      app.account.after = (request) {
+        if (request == 'read keyring.enc') app.sync.cancelConnect();
+      };
+      expect(await app.sync.connect(), isNull);
+      app.account.after = null;
+      await expectNothing(app, files: files);
+      expect(await app.sync.connect(), isNotNull);
+    });
+
+    test('a sync that is on stays as it was', () async {
+      final app = await InstalledApp.withJournal('Phone', shared);
+      app.account.after = (request) {
+        if (request == 'read keyring.enc') app.sync.cancelConnect();
+      };
+      expect(await app.sync.connect(), isNull);
+      app.account.after = null;
+      expect(app.sync.isOn, isTrue);
+      await app.write('Something');
+      await app.vault.lock();
+      await app.unlock();
+      expect(shared.ops, hasLength(1));
+    });
+  });
+
   group('once someone has signed in', () {
     test('the journal is sent, and again whenever it is opened', () async {
       final app = await InstalledApp.on('Phone', shared);
