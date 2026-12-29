@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:privatium/data/file_bytes.dart';
 import 'package:privatium/sync/storage.dart';
 
 /// What the devices of a journal share, in memory. As in Google Drive, there can
@@ -78,8 +79,8 @@ final class MemoryStorage implements SyncStorage {
   /// Called when it is done but nobody has been told yet, and may throw.
   void Function(String request)? after;
 
-  /// Called before each part of a [download], with where that is in the file, and
-  /// may throw instead.
+  /// Called before each part of a [download] or [upload], with where that is in
+  /// the file, and may throw instead.
   void Function(String name, int at)? beforePart;
 
   Future<T> _ask<T>(String request, T Function() answer) async {
@@ -136,22 +137,47 @@ final class MemoryStorage implements SyncStorage {
         return (from: start, bytes: _asItArrives(file, start));
       });
 
+  static const _part = 1000;
+
   Stream<List<int>> _asItArrives(MemoryFile file, int start) async* {
-    const size = 1000;
-    for (var at = start; at < file.bytes.length; at += size) {
-      await Future<void>.delayed(Duration.zero);
-      if (wait case final wait?) await Future.any([wait(), _closed.future]);
-      beforePart?.call(file.name, at);
-      if (isOffline || isClosed) {
-        throw const StorageException(StorageProblem.offline);
-      }
-      yield file.bytes.sublist(at, min(at + size, file.bytes.length));
+    for (var at = start; at < file.bytes.length; at += _part) {
+      await _nextPart(file.name, at);
+      yield file.bytes.sublist(at, min(at + _part, file.bytes.length));
+    }
+  }
+
+  Future<void> _nextPart(String name, int at) async {
+    await Future<void>.delayed(Duration.zero);
+    if (wait case final wait?) await Future.any([wait(), _closed.future]);
+    beforePart?.call(name, at);
+    if (isOffline || isClosed) {
+      throw const StorageException(StorageProblem.offline);
     }
   }
 
   @override
+  Future<StoredFile> upload(
+    String name,
+    FileBytes file, {
+    void Function(int sent)? onProgress,
+  }) async {
+    final bytes = BytesBuilder();
+    while (bytes.length < file.length) {
+      final at = bytes.length;
+      await _nextPart(name, at);
+      bytes.add(await file.read(at, min(_part, file.length - at)));
+      onProgress?.call(bytes.length);
+    }
+    // Nothing of it was there until now.
+    return _put('upload $name', name, bytes.takeBytes());
+  }
+
+  @override
   Future<StoredFile> write(String name, Uint8List bytes) =>
-      _ask('write $name', () {
+      _put('write $name', name, bytes);
+
+  Future<StoredFile> _put(String request, String name, Uint8List bytes) =>
+      _ask(request, () {
         folder.pass(const Duration(seconds: 1));
         final known = _known[name];
         if (known == null || !folder.files.contains(known)) {

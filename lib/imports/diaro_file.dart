@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../data/file_bytes.dart';
 import '../data/imported.dart';
 import 'diaro_backup.dart';
 import 'diaro_csv.dart';

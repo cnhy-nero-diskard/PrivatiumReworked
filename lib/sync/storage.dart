@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../data/file_bytes.dart';
+
 /// The folder that a journal's devices share. It holds files that have a name
 /// and nothing else, all of them sealed, or locked with the password.
 ///
@@ -19,6 +21,14 @@ abstract interface class SyncStorage {
   /// Adds the file, or replaces what is in it. Afterwards either all of [bytes]
   /// is there or none of it. Returns the same as [list] would for it.
   Future<StoredFile> write(String name, Uint8List bytes);
+
+  /// Does the same as [write] for a file that is too large to be in memory.
+  /// [onProgress] gets how many bytes have arrived.
+  Future<StoredFile> upload(
+    String name,
+    FileBytes file, {
+    void Function(int sent)? onProgress,
+  });
 
   Future<void> delete(String name);
 

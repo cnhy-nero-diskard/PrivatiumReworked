@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import '../data/file_bytes.dart';
 import '../data/imported.dart';
-import 'zip.dart';
 
 /// A file that someone has chosen to import.
 ///

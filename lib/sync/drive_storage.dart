@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 
+import '../data/file_bytes.dart';
 import 'google_client.dart';
 import 'storage.dart';
 
@@ -45,7 +46,7 @@ final class DriveStorage implements SyncStorage {
   final GoogleAccess _access;
   final http.Client _client;
   final Future<void> Function(Duration) _wait;
-  late final _files = drive.DriveApi(_WithToken(_client, _access)).files;
+  late final _files = _filesOf(_WithToken(_client, _access));
 
   /// What Google calls the files, and how long they are, by their names. As of
   /// the last [list].
@@ -134,26 +135,58 @@ final class DriveStorage implements SyncStorage {
       .map((part) => _isClosed ? throw _offline.error : part)
       .handleError((Object _) => throw _offline.error);
 
+  static drive.FilesResource _filesOf(http.Client client) =>
+      drive.DriveApi(client).files;
+
+  @override
+  Future<StoredFile> write(String name, Uint8List bytes) =>
+      _send(name, bytes.length, _files, (start, end) async {
+        return Uint8List.sublistView(bytes, start, end);
+      });
+
+  @override
+  Future<StoredFile> upload(
+    String name,
+    FileBytes file, {
+    void Function(int sent)? onProgress,
+  }) async {
+    final files = _filesOf(
+      _WithToken(_client, _access, onPartSent: onProgress),
+    );
+    final stored = await _send(
+      name,
+      file.length,
+      files,
+      (start, end) => file.read(start, end - start),
+    );
+    onProgress?.call(file.length);
+    return stored;
+  }
+
   /// If the answer to this gets lost, the file can end up there twice, with the
   /// same in it. That does no harm.
-  @override
-  Future<StoredFile> write(String name, Uint8List bytes) async {
+  Future<StoredFile> _send(
+    String name,
+    int length,
+    drive.FilesResource files,
+    Future<Uint8List> Function(int start, int end) read,
+  ) async {
     final id = _known[name]?.id;
-    final options = bytes.length > _mostAtOnce
+    final options = length > _mostAtOnce
         ? drive.ResumableUploadOptions(chunkSize: _part)
         : drive.UploadOptions.defaultOptions;
     try {
       final file = await _try(() {
         // A new one each time, as it can only be read once.
-        final content = drive.Media(_inParts(bytes), bytes.length);
+        final content = drive.Media(_inParts(length, read), length);
         return id == null
-            ? _files.create(
+            ? files.create(
                 drive.File(name: name, parents: [_folder]),
                 uploadMedia: content,
                 uploadOptions: options,
                 $fields: _fields,
               )
-            : _files.update(
+            : files.update(
                 drive.File(),
                 id,
                 uploadMedia: content,
@@ -166,18 +199,17 @@ final class DriveStorage implements SyncStorage {
       if (id == null || error.problem != StorageProblem.missing) rethrow;
       // Someone has deleted it since it was listed.
       _known.remove(name);
-      return write(name, bytes);
+      return _send(name, length, files, read);
     }
   }
 
-  static Stream<List<int>> _inParts(Uint8List bytes) async* {
+  static Stream<List<int>> _inParts(
+    int length,
+    Future<Uint8List> Function(int start, int end) read,
+  ) async* {
     const size = 64 << 10;
-    for (var start = 0; start < bytes.length; start += size) {
-      yield Uint8List.sublistView(
-        bytes,
-        start,
-        min(start + size, bytes.length),
-      );
+    for (var start = 0; start < length; start += size) {
+      yield await read(start, min(start + size, length));
     }
   }
 
@@ -223,6 +255,9 @@ final class DriveStorage implements SyncStorage {
         failed = _offline;
       } on http.ClientException {
         failed = _offline;
+      } on FileSystemException {
+        // That is about the file on this device.
+        rethrow;
       } on IOException {
         failed = _offline;
       } on TimeoutException {
@@ -279,10 +314,15 @@ final class _Refused implements Exception {
 
 /// Puts a token on everything that is sent.
 final class _WithToken extends http.BaseClient {
-  _WithToken(this._inner, this._access);
+  _WithToken(this._inner, this._access, {this._onPartSent});
 
   final http.Client _inner;
   final GoogleAccess _access;
+
+  /// Gets how much of a file has arrived, whenever another part of it has.
+  final void Function(int sent)? _onPartSent;
+
+  static final _partEnd = RegExp(r'^bytes \d+-(\d+)/');
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -297,6 +337,10 @@ final class _WithToken extends http.BaseClient {
     if (response.statusCode == HttpStatus.unauthorized) {
       unawaited(response.stream.drain<void>().catchError((_) {}));
       throw _Refused(token);
+    }
+    final part = _partEnd.firstMatch(request.headers['content-range'] ?? '');
+    if (part != null && response.statusCode < 400) {
+      _onPartSent?.call(int.parse(part[1]!) + 1);
     }
     return response;
   }
