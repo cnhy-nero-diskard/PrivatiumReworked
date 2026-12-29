@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/journal_database.dart' show JournalTooNew;
 import '../vault/recovery_code.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/password_or_code.dart';
+import '../widgets/update_status.dart';
 
 /// Covers the journal while it is locked.
 class UnlockScreen extends StatefulWidget {
@@ -56,6 +58,16 @@ class _UnlockScreenState extends State<UnlockScreen>
   /// to the prompt.
   Future<void> _useBiometrics() => attempt(widget.vault.unlockWithBiometrics);
 
+  /// Whether the journal is from a newer version than this one. Nothing syncs
+  /// while it is locked, so there is no update to lead to.
+  bool _isTooNew = false;
+
+  @override
+  String? say(Object error, StackTrace stack) {
+    _isTooNew = error is JournalTooNew;
+    return super.say(error, stack);
+  }
+
   @override
   Future<void> openWithPassword(String password) =>
       widget.vault.unlockWithPassword(password);
@@ -72,7 +84,10 @@ class _UnlockScreenState extends State<UnlockScreen>
         : null,
     children: [
       secretField(autofocus: !_promptAtOnce),
-      if (problem case final problem?) ProblemText(problem),
+      if (problem case final problem?) ...[
+        ProblemText(problem),
+        if (_isTooNew) Text(updateByHand),
+      ],
       ActionButton(label: 'Unlock', busy: busy, onPressed: open),
       if (widget.vault.biometricsOn)
         OutlinedButton.icon(

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../sync/storage.dart';
 import '../sync/sync.dart';
 import '../sync/sync_engine.dart';
+import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dialogs.dart';
@@ -11,14 +12,21 @@ import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/versions.dart';
 import 'join_screen.dart';
+import 'update_screen.dart';
 
 /// Turns sync on, and then shows how it is going. On a device without a journal,
 /// this gets the one that another device has synced.
 class SyncScreen extends StatefulWidget {
-  const SyncScreen({super.key, required this.vault, required this.sync});
+  const SyncScreen({
+    super.key,
+    required this.vault,
+    required this.sync,
+    required this.updater,
+  });
 
   final Vault vault;
   final Sync sync;
+  final Updater updater;
 
   @override
   State<SyncScreen> createState() => _SyncScreenState();
@@ -172,6 +180,12 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
       ),
       OtherJournal() => ('Open it', _connect),
       WrongClock() => ('OK', () => run(_sync.dismissClocks)),
+      final problem
+          when isFromNewerVersion(problem) && widget.updater.isEnabled =>
+        (
+          'How to update',
+          () => openPage(context, UpdateScreen(updater: widget.updater)),
+        ),
       _ => (null, null),
     };
     return Card.outlined(

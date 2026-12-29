@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../sync/sync.dart';
+import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/new_password_form.dart';
@@ -11,10 +12,16 @@ import 'sync_screen.dart';
 /// First run: choose a password, then write down the recovery code. Or get the
 /// journal that is on another device already.
 class SetupScreen extends StatelessWidget {
-  const SetupScreen({super.key, required this.vault, required this.sync});
+  const SetupScreen({
+    super.key,
+    required this.vault,
+    required this.sync,
+    required this.updater,
+  });
 
   final Vault vault;
   final Sync sync;
+  final Updater updater;
 
   @override
   Widget build(BuildContext context) {
@@ -40,8 +47,10 @@ class SetupScreen extends StatelessWidget {
         NewPasswordForm(button: 'Continue', choose: vault.prepare),
         if (sync.isAvailable)
           TextButton(
-            onPressed: () =>
-                openPage(context, SyncScreen(vault: vault, sync: sync)),
+            onPressed: () => openPage(
+              context,
+              SyncScreen(vault: vault, sync: sync, updater: updater),
+            ),
             child: const Text('I have a journal on another device'),
           ),
       ],

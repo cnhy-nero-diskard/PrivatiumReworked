@@ -70,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Vault get _vault => widget.vault;
   Sync get _sync => widget.sync;
+  Updater get _updater => widget.updater;
 
   @override
   void initState() {
@@ -123,11 +124,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
-  void _openSettings() => _open(
-    SettingsScreen(vault: _vault, sync: _sync, updater: widget.updater),
-  );
-  void _openSync() => _open(SyncScreen(vault: _vault, sync: _sync));
-  void _openUpdate() => _open(UpdateScreen(updater: widget.updater));
+  void _openSettings() =>
+      _open(SettingsScreen(vault: _vault, sync: _sync, updater: _updater));
+  void _openSync() =>
+      _open(SyncScreen(vault: _vault, sync: _sync, updater: _updater));
+  void _openUpdate() => _open(UpdateScreen(updater: _updater));
 
   /// Before something else comes to the front. Or it would be back, in front of
   /// what was found, as soon as that is closed.
@@ -619,17 +620,19 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_drafts case final drafts?) ..._draftNotices(drafts),
         ListenableBuilder(
           listenable: _sync,
-          // One at a time. The page that this leads to has them all.
+          // One at a time. The page about sync has them all.
           builder: (context, _) => switch (syncNotices(_sync).firstOrNull) {
             null => const SizedBox.shrink(),
             final notice => _NoticeCard(
               title: notice.title,
               text: notice.text,
-              onTap: _openSync,
+              onTap: isFromNewerVersion(notice.about) && _updater.isEnabled
+                  ? _openUpdate
+                  : _openSync,
             ),
           },
         ),
-        UpdateCard(updater: widget.updater, onOpen: _openUpdate),
+        UpdateCard(updater: _updater, onOpen: _openUpdate),
         if (_vault.unlockedWith == UnlockedWith.recoveryCode)
           _NoticeCard(
             title: 'Forgot your password?',

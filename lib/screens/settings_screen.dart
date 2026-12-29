@@ -100,8 +100,10 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                   title: const Text('Sync'),
                   subtitle: Text(sync.isOn ? syncStatus(context, sync) : 'Off'),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      openPage(context, SyncScreen(vault: vault, sync: sync)),
+                  onTap: () => openPage(
+                    context,
+                    SyncScreen(vault: vault, sync: sync, updater: updater),
+                  ),
                 ),
               ),
               ListTile(

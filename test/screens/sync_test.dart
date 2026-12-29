@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,14 +7,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/update_status.dart';
 
 import '../support/fake_account.dart';
 import '../support/installed_app.dart';
 import '../support/sync_device.dart' show shownIn;
 import '../support/test_vault.dart';
+import '../support/updates.dart';
 
 const _mac = TargetPlatformVariant({TargetPlatform.macOS});
 final _connect = find.widgetWithText(FilledButton, 'Connect Google Drive');
@@ -491,6 +495,104 @@ void main() {
       await tester.finish(test.sync.sendEverything);
       await tester.pump();
       expect(find.text(notice), findsNothing);
+    });
+  });
+
+  group('something that only a newer version can read', () {
+    /// The app after a sync that has come across that, on another device.
+    Future<TestVault> openApp(
+      WidgetTester tester, {
+      required bool isKeyring,
+      bool hasUpdate = false,
+      bool isRelease = true,
+    }) async {
+      final test = await TestVault.withJournal(tester);
+      test.isRelease = isRelease;
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      final shared = test.account.folder;
+      await tester.runAsync(() async {
+        final other = await InstalledApp.joined('The Mac', shared);
+        await other.write('Something');
+        await other.syncNow();
+      });
+      if (hasUpdate) shared.putUpdate(test.vault.sealer);
+      if (isKeyring) {
+        shared['keyring.enc'].bytes = utf8.encode(
+          '{"format": "privatium-keyring-v2"}',
+        );
+      } else {
+        shared[shared.ops.last].bytes[4] = 2;
+      }
+      await tester.finish(test.sync.sync);
+      await tester.pumpAndSettle();
+      return test;
+    }
+
+    for (final (isKeyring, notice) in [
+      (true, "Couldn't sync"),
+      (false, 'Update Privatium on this device'),
+    ]) {
+      testWidgets('leads to the update: $notice', (tester) async {
+        await openApp(tester, isKeyring: isKeyring, hasUpdate: true);
+        await tester.scrollAndTap(find.text(notice));
+        await tester.pumpAndSettle();
+        expect(find.byType(UpdateScreen), findsOneWidget);
+        expect(find.text('Version 1.2.0 is available'), findsOneWidget);
+        expect(find.text("What's new"), findsOneWidget);
+      });
+
+      testWidgets('or says how to send one: $notice', (tester) async {
+        await openApp(tester, isKeyring: isKeyring);
+        await tester.scrollAndTap(find.text(notice));
+        await tester.pumpAndSettle();
+        expect(find.text('Another device has a newer version'), findsOneWidget);
+        expect(
+          find.textContaining('Settings > Send update on the Mac'),
+          findsOneWidget,
+        );
+        expect(find.text(updateByHand), findsOneWidget);
+      });
+
+      testWidgets('so does the page about sync: $notice', (tester) async {
+        await openApp(tester, isKeyring: isKeyring);
+        await tester.openSync();
+        expect(find.text(notice), findsOneWidget);
+        await tester.scrollAndTap(find.text('How to update'));
+        await tester.pumpAndSettle();
+        expect(find.byType(UpdateScreen), findsOneWidget);
+      });
+
+      testWidgets('but not in a debug build: $notice', (tester) async {
+        await openApp(
+          tester,
+          isKeyring: isKeyring,
+          hasUpdate: true,
+          isRelease: false,
+        );
+        await tester.scrollAndTap(find.text(notice));
+        await tester.pumpAndSettle();
+        expect(find.byType(UpdateScreen), findsNothing);
+        expect(find.text('Sync now'), findsOneWidget);
+        expect(find.text(notice), findsOneWidget);
+        expect(find.text('How to update'), findsNothing);
+      });
+    }
+
+    testWidgets('is nothing like what else can be wrong', (tester) async {
+      final test = await TestVault.withJournal(tester);
+      test.isRelease = true;
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      test.account.folder.putUpdate(test.vault.sealer);
+      test.account.before = (_) =>
+          throw const StorageException(StorageProblem.full);
+      await tester.finish(test.sync.sync);
+      await tester.see(find.text("Couldn't sync"));
+      await tester.scrollAndTap(find.text("Couldn't sync"));
+      await tester.pumpAndSettle();
+      expect(find.text('Sync now'), findsOneWidget);
+      expect(find.text('How to update'), findsNothing);
     });
   });
 

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/vault/biometric_seal.dart';
@@ -7,11 +8,16 @@ import 'package:privatium/vault/journal_copy.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 import 'package:privatium/widgets/action_state.dart';
+import 'package:privatium/widgets/update_status.dart';
 
 import '../support/old_journal.dart';
 import '../support/test_vault.dart';
 
 const _home = 'Your journal is open, and still empty.';
+const _phoneAndMac = TargetPlatformVariant({
+  TargetPlatform.android,
+  TargetPlatform.macOS,
+});
 
 void main() {
   /// A locked journal, on screen.
@@ -94,12 +100,29 @@ void main() {
       await test.database.customStatement('PRAGMA user_version = 99');
       await test.vault.lock();
     });
+    final before = test.file('journal.db').readAsBytesSync();
     await tester.pumpApp(test);
     await tester.type('Password', testPassword);
     await tester.scrollAndTap(find.text('Unlock'));
     await tester.see(find.textContaining('A newer version of Privatium'));
     expect(test.vault.status, VaultStatus.locked);
-  });
+    // Nothing syncs now, so an update has to get here in another way.
+    final byHand = find.text(updateByHand);
+    expect(byHand, findsOneWidget);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      expect(find.textContaining('adb install -r'), findsOneWidget);
+      expect(find.textContaining('Never uninstall Privatium'), findsOneWidget);
+    } else {
+      expect(find.textContaining('Applications folder'), findsOneWidget);
+    }
+    expect(test.file('journal.db').readAsBytesSync(), before);
+
+    // It isn't the answer to everything.
+    await tester.type('Password', 'a wrong password');
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.text("That isn't the password."));
+    expect(byHand, findsNothing);
+  }, variant: _phoneAndMac);
 
   testWidgets('says so if the journal cannot be copied for an upgrade', (
     tester,

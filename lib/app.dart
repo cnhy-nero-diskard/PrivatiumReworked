@@ -167,7 +167,11 @@ class _PrivatiumAppState extends State<PrivatiumApp>
           ),
         ),
         home: switch (vault.status) {
-          VaultStatus.empty => SetupScreen(vault: vault, sync: widget.sync),
+          VaultStatus.empty => SetupScreen(
+            vault: vault,
+            sync: widget.sync,
+            updater: widget.updater,
+          ),
           VaultStatus.locked => UnlockScreen(vault: vault),
           VaultStatus.unlocked => HomeScreen(
             vault: vault,
