@@ -21,6 +21,7 @@ import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/row_focus.dart';
 import '../widgets/sync_status.dart';
+import '../widgets/update_status.dart';
 import 'change_password_screen.dart';
 import 'entry_screen.dart';
 import 'folders_screen.dart';
@@ -28,6 +29,7 @@ import 'settings_screen.dart';
 import 'sync_screen.dart';
 import 'tags_screen.dart';
 import 'turn_on_biometrics_screen.dart';
+import 'update_screen.dart';
 
 /// The open journal: its entries by month, with a search and filters to find
 /// them again.
@@ -125,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
     SettingsScreen(vault: _vault, sync: _sync, updater: widget.updater),
   );
   void _openSync() => _open(SyncScreen(vault: _vault, sync: _sync));
+  void _openUpdate() => _open(UpdateScreen(updater: widget.updater));
 
   /// Before something else comes to the front. Or it would be back, in front of
   /// what was found, as soon as that is closed.
@@ -626,6 +629,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           },
         ),
+        UpdateCard(updater: widget.updater, onOpen: _openUpdate),
         if (_vault.unlockedWith == UnlockedWith.recoveryCode)
           _NoticeCard(
             title: 'Forgot your password?',

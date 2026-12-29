@@ -31,7 +31,7 @@ Future<void> main() async {
         ? const AndroidGoogleAccount()
         : DesktopGoogleAccount.ofThisBuild(),
   )..start();
-  final updater = Updater(sync, isEnabled: kReleaseMode);
+  final updater = Updater(vault, sync, isEnabled: kReleaseMode);
   unawaited(updater.start());
   runApp(PrivatiumApp(vault: vault, sync: sync, updater: updater));
 }

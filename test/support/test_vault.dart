@@ -55,10 +55,15 @@ final class TestVault {
   Future<AppVersion?> Function() installed = () async =>
       (version: '1.1.0', build: 4);
   late final updater = Updater(
+    vault,
     sync,
     isEnabled: isRelease,
     installedVersion: installed,
+    now: () => DateTime.now().add(ahead),
   );
+
+  /// How far the clock of the updater is ahead.
+  Duration ahead = Duration.zero;
 
   /// The code from setup. Only there if the vault started with a journal.
   late final RecoveryCode recoveryCode;

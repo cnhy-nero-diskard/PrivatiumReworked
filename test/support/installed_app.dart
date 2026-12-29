@@ -109,9 +109,11 @@ final class InstalledApp {
       now: now,
     )..start();
     final updater = this.updater = Updater(
+      vault,
       sync,
       isEnabled: isRelease,
       installedVersion: () async => installed,
+      now: now,
     );
     await updater.start();
     addTearDown(() async {

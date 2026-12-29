@@ -15,6 +15,7 @@ import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
 import 'sync_screen.dart';
 import 'turn_on_biometrics_screen.dart';
+import 'update_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -116,11 +117,16 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                 listenable: updater,
                 builder: (context, _) => switch (updater.installed) {
                   null => const SizedBox.shrink(),
+                  (:final version, :final build) when updater.isEnabled =>
+                    ListTile(
+                      title: Text(versionText(version, build)),
+                      subtitle: Text(updateStatus(updater)),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          openPage(context, UpdateScreen(updater: updater)),
+                    ),
                   (:final version, :final build) => ListTile(
                     title: Text(versionText(version, build)),
-                    subtitle: updater.isEnabled
-                        ? Text(updateStatus(updater))
-                        : null,
                   ),
                 },
               ),
