@@ -27,12 +27,15 @@ import '../support/updates.dart';
 
 const _mac = TargetPlatformVariant({TargetPlatform.macOS});
 
-final _card = find.widgetWithText(Card, 'Later');
-final _offer = find.text('Version 1.2.0 is available');
-final _ready = find.text('Version 1.2.0 is ready to install');
+// These are new ones each time, as a finder remembers what it has found.
+Finder get _card => find.widgetWithText(Card, 'Later');
+Finder get _offer => find.text('Version 1.2.0 is available');
+Finder get _ready => find.text('Version 1.2.0 is ready to install');
+Finder get _asks =>
+    find.textContaining('Android asks whether to install version 1.2');
 
 /// The button, and not the title of the page.
-final _update = find.widgetWithText(FilledButton, 'Update');
+Finder get _update => find.widgetWithText(FilledButton, 'Update');
 
 /// What was asked of the screen of the phone.
 late List<bool> _screen;
@@ -116,6 +119,11 @@ extension on WidgetTester {
 
   Future<void> lockAndUnlock(TestVault test) async {
     await finish(test.vault.lock);
+    await unlock(test);
+  }
+
+  /// Unlocks the journal, and waits until the updater knows of the update.
+  Future<void> unlock(TestVault test) async {
     await finish(() => test.vault.unlockWithPassword(testPassword));
     await see(find.byType(EntryTile));
     await until(() => test.updater.update != null, reason: 'for the update');
@@ -598,6 +606,122 @@ void main() {
       // What was being written is still there.
       await tester.finish(() => test.vault.unlockWithPassword(testPassword));
       await tester.see(find.text('Another title'));
+    });
+
+    /// Locks the journal for the install, after which it is up to Android.
+    Future<TestVault> openAsking(WidgetTester tester) async {
+      final test = await openReady(tester);
+      await tester.finish(test.updater.install);
+      expect(test.installer.calls, ['prepare 5', 'commit 1']);
+      await tester.see(_asks);
+      test.installer.calls.clear();
+      test.account.requests.clear();
+      return test;
+    }
+
+    for (final (problem, words, byHand) in const [
+      (InstallProblem.unverified, 'registered with Google', true),
+      (InstallProblem.cancelled, 'You can try again at any time.', false),
+      (InstallProblem.blocked, 'Play Protect', true),
+      (InstallProblem.noSpace, 'too little space on this phone', false),
+      (InstallProblem.systemTooOld, 'needs a newer Android', false),
+      (InstallProblem.other, 'It says: INSTALL_FAILED_X', true),
+    ]) {
+      testWidgets('it says so if Android answers ${problem.name}', (
+        tester,
+      ) async {
+        final test = await openAsking(tester);
+        test.installer.refuse(problem, message: 'INSTALL_FAILED_X');
+        final why = find.textContaining(words);
+        await tester.see(why);
+        expect(_asks, findsNothing);
+        final hand = find.textContaining('adb install -r');
+        expect(hand, byHand ? findsOneWidget : findsNothing);
+
+        // Nothing starts by itself after that.
+        await tester.unlock(test);
+        expect(find.descendant(of: _card, matching: _ready), findsOneWidget);
+        expect(test.installer.calls, isEmpty);
+        expect(test.vault.status, VaultStatus.unlocked);
+
+        // It is still there for who looks for it, and the way by hand always is.
+        await tester.choose(find.text('Show'));
+        expect(why, findsOneWidget);
+        expect(hand, findsOneWidget);
+        await tester.tap(find.text('Try again'));
+        await tester.see(_asks);
+        expect(test.installer.calls, ['prepare 5', 'commit 2']);
+        expect(
+          test.account.requests.where((it) => it.startsWith('download')),
+          isEmpty,
+        );
+      });
+    }
+
+    testWidgets('what went wrong is only said once', (tester) async {
+      final test = await openAsking(tester);
+      test.installer.refuse(InstallProblem.cancelled);
+      await tester.see(find.byType(ProblemText));
+      await tester.unlock(test);
+      await tester.finish(test.vault.lock);
+      await tester.see(find.text('Your journal is locked'));
+      expect(find.byType(ProblemText), findsNothing);
+      expect(_asks, findsNothing);
+    });
+
+    for (final (problem, words) in const [
+      (InstallProblem.otherApp, "isn't Privatium"),
+      (InstallProblem.otherBuild, "isn't a newer version"),
+      (InstallProblem.otherKey, 'Never uninstall Privatium to install it'),
+      (InstallProblem.unreadable, "can't read this update"),
+      (InstallProblem.gone, "isn't on this phone any more"),
+      (InstallProblem.noSpace, 'too little space on this phone'),
+    ]) {
+      testWidgets('the journal stays open if the APK is ${problem.name}', (
+        tester,
+      ) async {
+        final test = await openReady(tester);
+        test.installer.onPrepare = (_) => throw NotInstalled(problem);
+        test.account.requests.clear();
+        await tester.choose(find.text('Show'));
+        await tester.tap(find.text('Install'));
+        await tester.see(find.textContaining(words));
+        await tester.pumpAndSettle();
+        expect(test.vault.status, VaultStatus.unlocked);
+        expect(test.installer.calls, ['prepare 5']);
+
+        // Another try only makes sense with another APK, if it is about that.
+        final isKept = problem == InstallProblem.noSpace;
+        expect(isKept ? _ready : _offer, findsOneWidget);
+        test.installer.onPrepare = null;
+        await tester.tap(find.text('Try again'));
+        await tester.until(() => test.ended, reason: 'for the install');
+        expect(
+          test.account.requests.where((it) => it.startsWith('download')),
+          hasLength(isKept ? 0 : 1),
+        );
+      });
+    }
+
+    testWidgets('unlocking takes it back, whatever Android says later', (
+      tester,
+    ) async {
+      final test = await openAsking(tester);
+      await tester.unlock(test);
+      expect(test.installer.calls, ['give up']);
+      expect(find.descendant(of: _card, matching: _ready), findsOneWidget);
+      test.installer.refuse(InstallProblem.cancelled);
+      await tester.choose(find.text('Show'));
+      expect(find.byType(ProblemText), findsNothing);
+
+      // Also when Android has the next one by then.
+      await tester.tap(find.text('Install'));
+      await tester.see(_asks);
+      test.installer.refuse(InstallProblem.cancelled, id: 1);
+      await tester.pump();
+      expect(_asks, findsOneWidget);
+      test.installer.refuse(InstallProblem.cancelled);
+      await tester.see(find.byType(ProblemText));
     });
 
     testWidgets('Android has to allow it still', (tester) async {

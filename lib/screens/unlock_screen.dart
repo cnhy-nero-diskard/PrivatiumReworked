@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/journal_database.dart' show JournalTooNew;
+import '../updates/updater.dart';
 import '../vault/recovery_code.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
@@ -13,9 +14,10 @@ import '../widgets/update_status.dart';
 
 /// Covers the journal while it is locked.
 class UnlockScreen extends StatefulWidget {
-  const UnlockScreen({super.key, required this.vault});
+  const UnlockScreen({super.key, required this.vault, required this.updater});
 
   final Vault vault;
+  final Updater updater;
 
   @override
   State<UnlockScreen> createState() => _UnlockScreenState();
@@ -77,25 +79,49 @@ class _UnlockScreenState extends State<UnlockScreen>
       widget.vault.unlockWithRecoveryCode(code);
 
   @override
-  Widget build(BuildContext context) => NarrowPage(
-    title: 'Your journal is locked',
-    text: forgotPassword
-        ? 'Type the 24 words of your recovery code, in order.'
-        : null,
-    children: [
-      secretField(autofocus: !_promptAtOnce),
-      if (problem case final problem?) ...[
-        ProblemText(problem),
-        if (_isTooNew) Text(updateByHand),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.updater,
+    builder: (context, _) => NarrowPage(
+      title: 'Your journal is locked',
+      text: forgotPassword
+          ? 'Type the 24 words of your recovery code, in order.'
+          : null,
+      children: [
+        ..._aboutUpdate,
+        secretField(autofocus: !_promptAtOnce),
+        if (problem case final problem?) ...[
+          ProblemText(problem),
+          if (_isTooNew) Text(updateByHand),
+        ],
+        ActionButton(label: 'Unlock', busy: busy, onPressed: open),
+        if (widget.vault.biometricsOn)
+          OutlinedButton.icon(
+            onPressed: _useBiometrics,
+            icon: const Icon(Icons.fingerprint),
+            label: Text('Use $biometricsName'),
+          ),
+        switchButton(),
       ],
-      ActionButton(label: 'Unlock', busy: busy, onPressed: open),
-      if (widget.vault.biometricsOn)
-        OutlinedButton.icon(
-          onPressed: _useBiometrics,
-          icon: const Icon(Icons.fingerprint),
-          label: Text('Use $biometricsName'),
-        ),
-      switchButton(),
-    ],
+    ),
   );
+
+  /// It locks before an update is installed. If that doesn't happen, this is the
+  /// first page to say why.
+  List<Widget> get _aboutUpdate {
+    if (widget.updater.installing case final version?) {
+      return [
+        Text(
+          'Android asks whether to install version $version. When that is done, '
+          'open Privatium again. If you unlock your journal now, nothing is '
+          'installed.',
+        ),
+      ];
+    }
+    final problem = widget.updater.problem;
+    if (problem == null) return const [];
+    return [
+      ProblemText(updateProblem(problem)!),
+      if (isUpToHand(problem)) Text(updateByHand),
+    ];
+  }
 }

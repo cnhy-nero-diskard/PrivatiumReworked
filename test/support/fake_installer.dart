@@ -30,24 +30,42 @@ final class FakeInstaller implements AppInstaller {
 
   int _last = 0;
 
+  /// What Android has, and could still install.
+  final sessions = <int>{};
+
+  /// It does one thing after the other.
+  Future<void> _busy = Future.value();
+
+  Future<T> _inTurn<T>(Future<T> Function() work) {
+    final result = _busy.then((_) => work());
+    _busy = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
   @override
-  Future<int> prepare(File apk, {required int build}) async {
+  Future<int> prepare(File apk, {required int build}) => _inTurn(() async {
     calls.add('prepare $build');
     await onPrepare?.call(apk);
-    return ++_last;
-  }
+    sessions.add(++_last);
+    return _last;
+  });
 
   /// From here on, Android can end the app at any time.
   FutureOr<void> Function()? onCommit;
 
   @override
-  Future<void> commit(int id) async {
+  Future<void> commit(int id) => _inTurn(() async {
     calls.add('commit $id');
+    if (!sessions.contains(id)) throw const NotInstalled(InstallProblem.other);
     await onCommit?.call();
-  }
+  });
 
+  /// Only counts as a call if there is something to give up.
   @override
-  Future<void> giveUp() async => calls.add('give up');
+  Future<void> giveUp() => _inTurn(() async {
+    if (sessions.isNotEmpty) calls.add('give up');
+    sessions.clear();
+  });
 
   void Function(int id, NotInstalled reason)? _onNotInstalled;
 
@@ -56,6 +74,8 @@ final class FakeInstaller implements AppInstaller {
       _onNotInstalled = onNotInstalled;
 
   /// Doesn't install what the app has committed last, or what had this [id].
-  void refuse(InstallProblem problem, {String? message, int? id}) =>
-      _onNotInstalled!(id ?? _last, NotInstalled(problem, message));
+  void refuse(InstallProblem problem, {String? message, int? id}) {
+    sessions.remove(id ?? _last);
+    _onNotInstalled!(id ?? _last, NotInstalled(problem, message));
+  }
 }

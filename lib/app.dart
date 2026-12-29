@@ -212,7 +212,10 @@ class _PrivatiumAppState extends State<PrivatiumApp>
             sync: widget.sync,
             updater: widget.updater,
           ),
-          VaultStatus.locked => UnlockScreen(vault: vault),
+          VaultStatus.locked => UnlockScreen(
+            vault: vault,
+            updater: widget.updater,
+          ),
           VaultStatus.unlocked => HomeScreen(
             vault: vault,
             sync: widget.sync,

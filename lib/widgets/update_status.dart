@@ -105,6 +105,17 @@ String _whyNotInstalled(
     "Android couldn't install the update. It says: ${message ?? 'nothing'}",
 };
 
+/// Whether another try is likely to end like the last one, so that only the way
+/// by hand is left.
+bool isUpToHand(Object error) => switch (error) {
+  NotInstalled(:final problem) => const {
+    InstallProblem.blocked,
+    InstallProblem.unverified,
+    InstallProblem.other,
+  }.contains(problem),
+  _ => false,
+};
+
 /// How far the download of an update is.
 class UpdateProgress extends StatelessWidget {
   const UpdateProgress({
