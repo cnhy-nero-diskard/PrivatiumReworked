@@ -182,6 +182,50 @@ void main() {
     expect(log.single, isNot(contains('a message with secrets')));
   });
 
+  group('without the file of the journal', () {
+    Future<TestVault> missing(WidgetTester tester) async {
+      final test = await locked(tester);
+      test.file('journal.db').renameSync(test.file('moved').path);
+      await tester.type('Password', testPassword);
+      await tester.scrollAndTap(find.text('Unlock'));
+      await tester.see(find.text('Your journal is missing'));
+      expect(find.text(test.file('journal.db').path), findsOneWidget);
+      expect(test.file('journal.db').existsSync(), isFalse);
+      return test;
+    }
+
+    testWidgets('it can be put back', (tester) async {
+      final test = await missing(tester);
+      await tester.scrollAndTap(find.text('Try again'));
+      await tester.until(
+        () => find.byType(CircularProgressIndicator).evaluate().isEmpty,
+        reason: 'it to have looked',
+      );
+      expect(find.text('Your journal is missing'), findsOneWidget);
+      test.file('moved').renameSync(test.file('journal.db').path);
+      await tester.scrollAndTap(find.text('Try again'));
+      await tester.see(find.text('Unlock'));
+    });
+
+    testWidgets('it starts empty only if someone says so twice', (
+      tester,
+    ) async {
+      final test = await missing(tester);
+      await tester.scrollAndTap(find.text('Start with an empty journal'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(test.vault.status, VaultStatus.missing);
+      await tester.scrollAndTap(find.text('Start with an empty journal'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start empty'));
+      await tester.see(find.text('Unlock'));
+      await tester.type('Password', testPassword);
+      await tester.scrollAndTap(find.text('Unlock'));
+      await tester.see(find.text(_home));
+    });
+  });
+
   testWidgets('tells a damaged journal from a wrong password', (tester) async {
     final test = await locked(tester);
     final journal = test.file('journal.db');

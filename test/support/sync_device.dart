@@ -116,8 +116,10 @@ final class SyncDevice {
 
   Future<List<String>> everything() => everythingIn(database);
 
-  /// The same device as it is now, put back somewhere later.
-  Future<SyncDevice> copy() async {
+  /// The same device as it is now, put back somewhere later. With [writerId],
+  /// both write as version 1.0.0 did if this one has the same: see
+  /// [asVersion100].
+  Future<SyncDevice> copy({String? writerId}) async {
     final folder = await Directory.systemTemp.createTemp('privatium_copy_');
     addTearDown(() => folder.delete(recursive: true));
     final file = File('${folder.path}/journal.db');
@@ -125,9 +127,24 @@ final class SyncDevice {
     return SyncDevice(
       sealer,
       storage.folder,
-      database: JournalDatabase(NativeDatabase(file)),
+      database: JournalDatabase(NativeDatabase(file), writerId: writerId),
     );
   }
+
+  /// A device whose stamps all have the same id, as in version 1.0.0. A copy of
+  /// it that has that too can make the same ones.
+  static Future<SyncDevice> asVersion100(
+    FileSealer sealer,
+    MemoryFolder shared,
+  ) async {
+    final id = newDeviceId();
+    final database = JournalDatabase(NativeDatabase.memory(), writerId: id);
+    await database.writeMeta(JournalDatabase.deviceIdRow, id);
+    return SyncDevice(sealer, shared, database: database);
+  }
+
+  /// What the stamps of [asVersion100] have.
+  String get writerId => database.writerId;
 }
 
 /// The entries of a journal that can be seen, as "title: text".

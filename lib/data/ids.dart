@@ -15,8 +15,9 @@ String newRecordId({DateTime? now, Random? random}) {
   return _written(bytes, version: 7);
 }
 
-/// A UUIDv4, which names this copy of the journal to its other copies. Unlike a
-/// record's id, it doesn't even say when it was made.
+/// A UUIDv4, which names this copy of the journal to its other copies, or one
+/// time that it is open. Unlike a record's id, it doesn't even say when it was
+/// made.
 String newDeviceId({Random? random}) =>
     _written(_randomBytes(random), version: 4);
 

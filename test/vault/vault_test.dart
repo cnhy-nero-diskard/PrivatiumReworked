@@ -281,6 +281,93 @@ void main() {
     });
   });
 
+  group('a journal whose file is gone', () {
+    /// A locked journal with something in it.
+    Future<Vault> withNote() async {
+      final (vault, _) = await setUpJournal();
+      await vault.database.writeMeta('note', 'still here');
+      await vault.lock();
+      return vault;
+    }
+
+    /// Takes the file away, or leaves an empty one.
+    void lose({required bool isEmpty}) {
+      file('journal.db').renameSync(file('moved').path);
+      if (isEmpty) file('journal.db').createSync();
+    }
+
+    for (final isEmpty in [false, true]) {
+      final how = isEmpty ? 'or has nothing in it' : 'or was moved';
+
+      test('is missing, not empty, until it is back, $how', () async {
+        await withNote();
+        lose(isEmpty: isEmpty);
+        final vault = await start();
+        expect(vault.status, VaultStatus.missing);
+        await vault.reload();
+        expect(vault.status, VaultStatus.missing);
+        // However someone gets here, nothing is made in its place.
+        await vault.unlockWithPassword(testPassword);
+        expect(vault.status, VaultStatus.missing);
+        expect(file('journal.db').existsSync(), isEmpty);
+        if (isEmpty) expect(file('journal.db').lengthSync(), 0);
+
+        file('moved').renameSync(file('journal.db').path);
+        await vault.reload();
+        expect(vault.status, VaultStatus.locked);
+        await vault.unlockWithPassword(testPassword);
+        expect(await vault.database.readMeta('note'), 'still here');
+      });
+
+      test('is noticed while the app is open, $how', () async {
+        final vault = await withNote();
+        lose(isEmpty: isEmpty);
+        await expectLater(
+          vault.unlockWithPassword(testPassword),
+          throwsA(isA<JournalMissing>()),
+        );
+        expect(vault.status, VaultStatus.missing);
+        expect(file('journal.db').existsSync(), isEmpty);
+      });
+
+      test('can be given up, $how', () async {
+        await withNote();
+        lose(isEmpty: isEmpty);
+        final vault = await start();
+        await vault.startEmpty();
+        expect(vault.status, VaultStatus.locked);
+        // Also after a restart in between.
+        final next = await start();
+        expect(next.status, VaultStatus.locked);
+        await next.unlockWithPassword(testPassword);
+        expect(next.status, VaultStatus.unlocked);
+        expect(await next.database.readMeta('note'), isNull);
+        await next.lock();
+
+        // The next time counts again.
+        file('journal.db').deleteSync();
+        expect((await start()).status, VaultStatus.missing);
+      });
+    }
+
+    test('was never there if setup was stopped before it was', () async {
+      final (vault, _) = await setUpJournal();
+      await vault.lock();
+      // As it is between keyring.enc and the first page of the journal.
+      for (final isEmpty in [false, true]) {
+        file('journal.db').deleteSync();
+        if (isEmpty) file('journal.db').createSync();
+        file('starting').createSync();
+        final next = await start();
+        expect(next.status, VaultStatus.locked);
+        await next.unlockWithPassword(testPassword);
+        expect(next.status, VaultStatus.unlocked);
+        expect(file('starting').existsSync(), isFalse);
+        await next.lock();
+      }
+    });
+  });
+
   group('unlocking', () {
     test('takes the password, and keeps what was written', () async {
       final (first, _) = await setUpJournal();
@@ -337,6 +424,7 @@ void main() {
 "wrapped_key": "rEgYe9+17E9fmNQJn7hNfz70L8Zl9lkfxPXqML55I2e40B/EHJU796kBdY3jKHkR"}}
 ''');
       final vault = await start();
+      await vault.startEmpty();
       await vault.unlockWithPassword('correct horse battery staple ñ');
       await vault.lock();
 
@@ -613,5 +701,43 @@ void main() {
     final vault = await start();
     await vault.unlockWithPassword(testPassword);
     expect(vault.autoLockAfter, const Duration(minutes: 1));
+  });
+
+  test('an auto-lock time that is not written does not count', () async {
+    final (vault, _) = await setUpJournal();
+    await vault.setAutoLockAfter(const Duration(minutes: 1));
+    for (final change in ['INSERT', 'UPDATE']) {
+      await vault.database.customStatement(
+        'CREATE TRIGGER full_$change BEFORE $change ON meta '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+    }
+    await expectLater(
+      vault.setAutoLockAfter(const Duration(minutes: 15)),
+      throwsA(isA<JournalUnavailable>()),
+    );
+    expect(vault.autoLockAfter, const Duration(minutes: 1));
+    await vault.lock();
+    await vault.unlockWithPassword(testPassword);
+    expect(vault.autoLockAfter, const Duration(minutes: 1));
+  });
+
+  test('of auto-lock times in a row the last one counts', () async {
+    final (vault, _) = await setUpJournal();
+    final shown = <int>[];
+    vault.addListener(() => shown.add(vault.autoLockAfter.inMinutes));
+    await Future.wait([
+      for (final choice in [...Vault.autoLockChoices, Vault.autoLockChoices[0]])
+        vault.setAutoLockAfter(choice),
+    ]);
+    final last = Vault.autoLockChoices.first;
+    expect(vault.autoLockAfter, last);
+    expect(shown.last, last.inMinutes);
+    // Even if it locks right after that.
+    final writing = vault.setAutoLockAfter(Vault.autoLockChoices.last);
+    await vault.lock();
+    await writing;
+    await vault.unlockWithPassword(testPassword);
+    expect(vault.autoLockAfter, Vault.autoLockChoices.last);
   });
 }

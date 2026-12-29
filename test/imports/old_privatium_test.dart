@@ -246,11 +246,10 @@ void main() {
     addTearDown(database.close);
     final journal = Journal(database);
 
-    expect(await journal.addImported(imported, colors: [1]), 6);
+    expect(await addNew(journal, imported), 6);
     final before = '${await database.select(database.entries).get()}';
     final again = await read(project);
-    expect(await journal.newIn(again), isEmpty);
-    expect(await journal.addImported(again, colors: [1]), 0);
+    expect(await addNew(journal, again), 0);
     expect('${await database.select(database.entries).get()}', before);
   });
 }

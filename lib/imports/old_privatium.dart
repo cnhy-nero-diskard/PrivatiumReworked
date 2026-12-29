@@ -131,6 +131,7 @@ final class OldPrivatium {
       entries.add(
         ImportedEntry(
           ref: '${row['id']}',
+          place: 'Entry ${row['id']}',
           // The old app had no other way to tell them apart.
           kind: text.isEmpty ? EntryKind.quickNote : EntryKind.entry,
           day: day,

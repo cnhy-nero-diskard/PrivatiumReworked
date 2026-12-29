@@ -361,16 +361,14 @@ final class SyncEngine {
 
   // Snapshots
 
-  /// Adds what is in the newest snapshot, if it has changes that this device
-  /// hasn't read. With [onlyWhatIsGone], only if some of them are in no file.
-  /// Returns whether it has.
+  /// Adds what is in the snapshots, the newest first, if they have changes that
+  /// this device hasn't read. With [onlyWhatIsGone], only if some of them are in
+  /// no file. Returns whether any has.
   ///
   /// Nothing else may show that there are such changes: when the folder has been
-  /// emptied, there is no gap where a device has no files left. So every new
-  /// snapshot is looked at once.
-  ///
-  /// The newest one goes on from those before it. If it can't be read, nothing
-  /// says which of them it went on from, so then all of them are looked at.
+  /// emptied, there is no gap where a device has no files left. So every snapshot
+  /// is looked at once. Mostly the newest one has all that is in the others, but
+  /// whoever wrote it may not have been shown one that had just been uploaded.
   Future<bool> _addSnapshot({bool onlyWhatIsGone = false}) async {
     Future<bool> hasNews(Map<String, int> covers) async {
       final cursors = await _journal.cursors();
@@ -384,23 +382,20 @@ final class SyncEngine {
     }
 
     var hasAdded = false;
-    var isNewestRead = true;
+    var hasNewer = false;
+    final known = await _journal.snapshots();
     for (final file in _folder.snapshots) {
-      final known = await _journal.snapshots();
-      var covers = known[file.name];
-      final isDamaged = covers == null && known.containsKey(file.name);
-      if (!isDamaged && (covers == null || await hasNews(covers))) {
-        final snapshot = await _readSnapshot(file);
-        covers = snapshot?.covers;
-        if (snapshot != null && await hasNews(snapshot.covers)) {
-          await _addAll(snapshot);
-          hasAdded = true;
-        }
+      if (known.containsKey(file.name)) {
+        final covers = known[file.name];
+        if (covers != null) hasNewer = true;
+        // It is damaged, or there is nothing new in it.
+        if (covers == null || !await hasNews(covers)) continue;
       }
-      if (covers == null) {
-        isNewestRead = false;
-      } else if (isNewestRead) {
-        break;
+      final snapshot = await _readSnapshot(file, hasNewer: hasNewer);
+      if (snapshot != null) hasNewer = true;
+      if (snapshot != null && await hasNews(snapshot.covers)) {
+        await _addAll(snapshot);
+        hasAdded = true;
       }
     }
     return hasAdded;
@@ -418,9 +413,15 @@ final class SyncEngine {
     );
   }
 
-  /// Null if it can't be used. Then the older ones have to do, and the files
-  /// with changes.
-  Future<Snapshot?> _readSnapshot(StoredFile file) async {
+  /// Null if it can't be used. Then the others have to do, and the files with
+  /// changes.
+  ///
+  /// If one is damaged that [hasNewer] ones after it, someone may have settled for
+  /// that long ago. So a device that comes across it now doesn't bring it up.
+  Future<Snapshot?> _readSnapshot(
+    StoredFile file, {
+    required bool hasNewer,
+  }) async {
     final bytes = await _read(file.name);
     Snapshot? snapshot;
     try {
@@ -428,7 +429,7 @@ final class SyncEngine {
     } on SealedFileException catch (error) {
       if (error.problem == SealedFileProblem.newerVersion) {
         // That one will want to look at it again, so it isn't remembered.
-        _tooNew = UnreadableChanges(
+        _tooNew ??= UnreadableChanges(
           SyncFileName.deviceOfSnapshot(file.name),
           error.problem,
           isSnapshot: true,
@@ -437,7 +438,10 @@ final class SyncEngine {
       }
     }
     _checkStopped();
-    await _journal.rememberSnapshot(file.name, snapshot?.covers);
+    await _journal.rememberSnapshot(
+      file.name,
+      snapshot?.covers ?? (hasNewer ? const {} : null),
+    );
     return snapshot;
   }
 

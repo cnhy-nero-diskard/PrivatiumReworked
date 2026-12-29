@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../sync/hlc.dart';
@@ -32,7 +34,8 @@ final class Merge {
   /// has made from an older one than there is by now.
   Future<void> addEntry(EntryRow incoming) async {
     final here = await _entry(incoming.id);
-    if (incoming.updatedHlc == here?.updatedHlc) {
+    if (here != null && here.updatedHlc == incoming.updatedHlc) {
+      if (_saysOf(here) != _saysOf(incoming)) return _addTwin(here, incoming);
       // Another device has made the same, such as the copy below. Now that it is
       // in a file, this one doesn't have to upload it.
       return _changes.unqueue(RecordType.entry, incoming.id);
@@ -56,6 +59,63 @@ final class Merge {
     );
   }
 
+  /// Brings together two versions that have the same stamp, and don't say the
+  /// same.
+  ///
+  /// With version 1.0.0 of the app, two copies of a device could make those, and
+  /// they can still be on their way: see [Hlc.next]. What was made from one of
+  /// them says so by that stamp, which doesn't tell which one it was. So neither
+  /// can keep it. They become a new version that was made from both, and a copy
+  /// of the one that lost, which are the same on every device that finds them.
+  Future<void> _addTwin(EntryRow here, EntryRow incoming) async {
+    final (winner, loser) = _comesBefore(here, incoming)
+        ? (here, incoming)
+        : (incoming, here);
+    final old = Hlc.parse(winner.updatedHlc);
+    final names = '${winner.id} $old ${_saysOf(winner)} ${_saysOf(loser)}';
+    // Later than both, like the one of a name in [_addName]. But one of the
+    // devices can have gone on by one tick too, so this has an id of its own.
+    final Hlc(:milliseconds, :counter) = old.tick;
+    final stamp = Hlc(milliseconds, counter, importedRecordId('twin $names'));
+    await _changes.haveSeen(stamp);
+    final madeFrom = {'$old', ...winner.madeFrom, ...loser.madeFrom};
+    final both = winner.copyWith(
+      updatedHlc: '$stamp',
+      deletedHlc: Value(winner.deletedHlc == null ? null : '$stamp'),
+      madeFrom: lastStamps([...madeFrom]..sort((a, b) => b.compareTo(a))),
+    );
+    await _putAndQueue(both);
+    if (_hasOtherWords(loser, winner)) {
+      // Under a name that only this one has. Nothing that was made from the
+      // other one may take it away.
+      await _keepCopy(
+        loser,
+        id: importedRecordId('conflict ${loser.id} $old ${_saysOf(loser)}'),
+      );
+    }
+    await _dropCopies(both, madeFrom);
+  }
+
+  /// Which of two with the same stamp counts. Any order would do that is the same
+  /// everywhere, but a deletion never wins, as nothing else has the words then.
+  static bool _comesBefore(EntryRow one, EntryRow other) {
+    if ((one.deletedHlc == null) != (other.deletedHlc == null)) {
+      return one.deletedHlc == null;
+    }
+    return _saysOf(one).compareTo(_saysOf(other)) > 0;
+  }
+
+  /// All that a version says. What it was made from is no part of that.
+  static String _saysOf(EntryRow row) =>
+      jsonEncode(entryRecord(row)..remove('made_from'));
+
+  /// As many as a version says that it was made from, out of [stamps]. If a
+  /// device has missed even more of them, it keeps a copy that isn't needed, but
+  /// loses nothing.
+  static List<String> lastStamps(Iterable<String> stamps) => [
+    ...stamps.take(20),
+  ];
+
   /// Whether something would be lost with [loser] that a person has written.
   static bool _hasOtherWords(EntryRow loser, EntryRow winner) {
     (String, String) words(EntryRow row) =>
@@ -69,20 +129,23 @@ final class Merge {
   ///
   /// Its id and its stamp come from that version, so that every device that
   /// finds the conflict makes the same copy.
-  Future<void> _keepCopy(EntryRow version) async {
-    final id = _copyId(version.id, version.updatedHlc);
-    if (await _entry(id) != null) return;
+  Future<void> _keepCopy(EntryRow version, {String? id}) async {
     const ending = '(conflict copy)';
     final title = version.title.trimRight();
-    await _putAndQueue(
-      version.copyWith(
-        id: id,
-        title: title.endsWith(ending) ? title : '$title $ending'.trim(),
-        source: EntrySource.app,
-        sourceRef: const Value(null),
-        madeFrom: const [],
-      ),
+    final copy = version.copyWith(
+      id: id ?? _copyId(version.id, version.updatedHlc),
+      title: title.endsWith(ending) ? title : '$title $ending'.trim(),
+      source: EntrySource.app,
+      sourceRef: const Value(null),
+      madeFrom: const [],
     );
+    final there = await _entry(copy.id);
+    if (there == null) return _putAndQueue(copy);
+    // That is of another version with the same stamp.
+    if (there.updatedHlc == copy.updatedHlc &&
+        _saysOf(there) != _saysOf(copy)) {
+      await _addTwin(there, copy);
+    }
   }
 
   /// Takes away the copies of the versions with [stamps]. Someone has gone on
@@ -163,7 +226,7 @@ final class Merge {
       final here = await _nameWithId(name);
       if (here == null || name.replaces(here)) {
         news.add(name);
-      } else if (here.hlc == name.hlc && here.mergedInto == name.mergedInto) {
+      } else if (here.isSameAs(name)) {
         await _changes.unqueue(name.type, name.id);
       }
     }

@@ -137,7 +137,9 @@ void main() {
         await tester.openImport('From Diaro');
         await tester.chooseFile();
         expect(find.text('Nothing new'), findsOneWidget);
-        expect(tester.counts['Skipped'], '1');
+        // The second time, that one is gone. Then someone may want this one.
+        expect(tester.counts['Skipped'], time == 1 ? '1' : '0');
+        expect(tester.counts['Not sure'], time == 1 ? null : '1');
         await tester.finishImport();
         final rows = await test.rows(tester);
         expect(rows, hasLength(2));
@@ -146,6 +148,66 @@ void main() {
         await tester.finish(() => test.journal.deleteEntry('mine'));
         await tester.pumpAndSettle();
       }
+    });
+
+    testWidgets('nothing is added that was not asked about', (tester) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Title,Text\n"8 JUNE 2025, 09:00 PM",A walk,By the river.\n',
+      );
+      final test = await openJournal(tester, {
+        'mine': EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2025, 6, 8),
+          time: const ClockTime(21, 0),
+          title: 'A walk',
+          body: plainText('By the river.'),
+        ),
+      });
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(find.text('Nothing new'), findsOneWidget);
+      // Such as by a sync.
+      await tester.finish(() => test.journal.deleteEntry('mine'));
+      await tester.tap(find.text('Done'));
+      await tester.see(find.text('Add these entries?'));
+      expect(find.textContaining('has changed in the meantime'), findsOne);
+      expect(tester.counts['To add'], '1');
+      expect(await test.rows(tester), hasLength(1));
+
+      await tester.add('Add 1 entry');
+      expect(tester.counts['Added'], '1');
+      expect(tester.counts['Skipped'], '0');
+      expect(find.textContaining('has changed in the meantime'), findsNothing);
+      expect(await test.rows(tester), hasLength(2));
+    });
+
+    testWidgets('someone decides about rows that may be there', (tester) async {
+      const top = 'Date,Text,Folder\n';
+      final picker = FakeFilePicker(tester)
+        ..chosen = FakeFile.text('${top}2025-06-08,Gym,A\n2025-06-08,Gym,B\n');
+      final test = await openJournal(tester, {
+        'mine': EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2025, 6, 8),
+          body: plainText('Gym'),
+        ),
+      });
+      expect(picker.isOpen, isFalse);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(find.text('Nothing new'), findsOneWidget);
+      expect(tester.counts['Not sure'], '2');
+      expect(tester.counts['Skipped'], '0');
+      expect(find.text('Done'), findsOneWidget);
+      final second = find.textContaining('Row 3 · Jun 8, 2025 · B');
+      await tester.scrollUntilVisible(second, 100);
+      await tester.tap(second);
+      await tester.pump();
+      await tester.add('Add 1 entry');
+      expect(tester.counts['Added'], '1');
+      expect(tester.counts['Skipped'], '1');
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(await test.rows(tester), hasLength(2));
     });
 
     testWidgets('a backup, whose photos stay behind', (tester) async {

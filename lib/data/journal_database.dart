@@ -30,7 +30,12 @@ class Meta extends Table {
 /// itself, and the steps from one version to the next are in [migration].
 @DriftDatabase(tables: [Meta], include: {'journal.drift'})
 class JournalDatabase extends _$JournalDatabase {
-  JournalDatabase(super.executor);
+  JournalDatabase(super.executor, {String? writerId})
+    : writerId = writerId ?? newDeviceId();
+
+  /// An id for the time that the file is open now. It isn't written down, so no
+  /// copy of the file can go by the same one. Hlc.next says what it is for.
+  final String writerId;
 
   /// Opens [file] with a 256-bit [key], creating it if it isn't there. A file
   /// from an older version of the app gets today's tables.
@@ -229,6 +234,14 @@ final class JournalTooNew implements Exception {
 
   @override
   String toString() => 'JournalTooNew: version $version';
+}
+
+/// The journal's file is gone, or there is nothing in it.
+final class JournalMissing implements Exception {
+  const JournalMissing();
+
+  @override
+  String toString() => 'JournalMissing';
 }
 
 /// Waits for [work] on the journal, and turns SQLite's errors into what they

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'screens/damaged_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/joining_screen.dart';
+import 'screens/missing_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'sync/sync.dart';
@@ -172,6 +173,7 @@ class _PrivatiumAppState extends State<PrivatiumApp>
           ),
           VaultStatus.joining => const JoiningScreen(),
           VaultStatus.damaged => DamagedScreen(vault: vault),
+          VaultStatus.missing => MissingScreen(vault: vault),
         },
       ),
     );

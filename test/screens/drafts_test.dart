@@ -1,0 +1,242 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/journal.dart';
+import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/vault/auto_lock.dart';
+import 'package:privatium/vault/vault.dart';
+import 'package:privatium/vault/vault_crypto.dart';
+
+import '../support/fake_biometric_seal.dart';
+import '../support/journal_app.dart';
+import '../support/rich_text.dart';
+import '../support/test_vault.dart';
+
+extension on WidgetTester {
+  /// Waits for the journal, and for what it may have to say.
+  Future<void> seeList() async {
+    await until(
+      () => newEntry.evaluate().isNotEmpty,
+      reason: 'to see the journal',
+    );
+    await runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await pumpAndSettle();
+  }
+
+  /// Changes the locked journal of [test] while the app doesn't look.
+  Future<void> behindTheApp(
+    TestVault test,
+    Future<void> Function(JournalDatabase database) change,
+  ) async => await runAsync(() async {
+    final vault = await Vault.open(
+      folder: test.folder,
+      crypto: await VaultCrypto.load(),
+      biometrics: FakeBiometricSeal(),
+    );
+    await vault.unlockWithPassword(testPassword);
+    await change(vault.database);
+    await vault.lock();
+  });
+}
+
+/// What happens to what couldn't be saved when the journal locks by itself.
+void main() {
+  final sea = EntryContent(
+    kind: EntryKind.entry,
+    day: const Day(2026, 6, 8),
+    time: const ClockTime(21, 0),
+    title: 'By the sea',
+    body: plainText('We swam.'),
+    mood: Mood.happy,
+  );
+  const saved = 'Your last changes are saved now';
+  const notSaved = "Your last changes still aren't saved";
+
+  /// On the page of an entry, with a change that can't be saved.
+  Future<TestVault> writing(WidgetTester tester) async {
+    final test = await openJournal(tester, {'sea': sea});
+    await tester.openEntry('By the sea');
+    await fillDisk(tester, test);
+    await tester.write(' It was cold.');
+    await tester.see(find.text('Not saved'));
+    return test;
+  }
+
+  List<File> draftsOf(TestVault test) => [
+    for (final file in test.folder.listSync().whereType<File>())
+      if (file.uri.pathSegments.last.startsWith('draft.')) file,
+  ];
+
+  Future<void> unlock(WidgetTester tester, TestVault test) async {
+    await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+    await tester.pump();
+  }
+
+  Future<void> emptyDisk(WidgetTester tester, TestVault test) =>
+      tester.finish(() => test.database.customStatement('DROP TRIGGER full'));
+
+  testWidgets('it locks on time, and says after that what is not saved', (
+    tester,
+  ) async {
+    final log = <String?>[];
+    final original = debugPrint;
+    debugPrint = (message, {wrapWidth}) => log.add(message);
+    addTearDown(() => debugPrint = original);
+
+    final test = await openJournal(tester, {'sea': sea});
+    var now = DateTime.utc(2026);
+    final lock = AutoLock(test.vault, clock: () => now)..start();
+    addTearDown(lock.stop);
+    await tester.openEntry('By the sea');
+    await fillDisk(tester, test);
+    await tester.write(' It was cold.');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.see(find.text('Not saved'));
+    now = now.add(const Duration(minutes: 6));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    // Right away, whatever is still being tried.
+    expect(test.vault.status, VaultStatus.locked);
+    expect(() => test.vault.sealer, throwsStateError);
+    await tester.see(find.text('Unlock'));
+    for (final secret in ['cold', 'swam', 'By the sea', 'saved', 'changes']) {
+      expect(find.textContaining(secret), findsNothing, reason: secret);
+    }
+
+    await unlock(tester, test);
+    await tester.see(find.text(notSaved));
+    final file = draftsOf(test).single;
+    // It is sealed, and nothing of it is in the log.
+    final written = String.fromCharCodes(file.readAsBytesSync());
+    for (final secret in ['cold', 'swam', 'sea']) {
+      expect(written, isNot(contains(secret)));
+      expect('$log', isNot(contains(secret)));
+    }
+
+    // Still no room for it.
+    await tester.tap(find.text(notSaved));
+    await tester.pump();
+    await tester.see(find.text(notSaved));
+    expect((await test.row(tester)).bodyText, 'We swam.');
+
+    await emptyDisk(tester, test);
+    await tester.tap(find.text(notSaved));
+    await tester.see(find.text(saved));
+    expect(find.text(notSaved), findsNothing);
+    final row = await test.row(tester);
+    expect((row.title, row.bodyText), ('By the sea', 'We swam. It was cold.'));
+    expect((row.mood, row.entryTime), (Mood.happy, const ClockTime(21, 0)));
+    expect(draftsOf(test), isEmpty);
+    await tester.tap(find.text(saved));
+    await tester.pump();
+    expect(find.text(saved), findsNothing);
+    debugPrint = original;
+  });
+
+  testWidgets('it is saved as soon as that works again', (tester) async {
+    final test = await writing(tester);
+    final database = test.database;
+    await tester.finish(test.vault.lock);
+    expect(draftsOf(test), hasLength(1));
+    expect(database.closed, completes);
+
+    // By the time that someone comes back, there is room again.
+    await tester.behindTheApp(test, (database) async {
+      await database.customStatement('DROP TRIGGER full');
+    });
+    await unlock(tester, test);
+    await tester.see(find.text(saved));
+    expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    expect(draftsOf(test), isEmpty);
+
+    // And said once.
+    await tester.finish(test.vault.lock);
+    await unlock(tester, test);
+    await tester.seeList();
+    expect(find.text(saved), findsNothing);
+  });
+
+  testWidgets('nothing is kept or said if the last try works', (tester) async {
+    final test = await writing(tester);
+    await emptyDisk(tester, test);
+    await tester.finish(test.vault.lock);
+    expect(draftsOf(test), isEmpty);
+    await unlock(tester, test);
+    await tester.seeList();
+    expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    expect(find.text(saved), findsNothing);
+    expect(find.text(notSaved), findsNothing);
+  });
+
+  testWidgets('nor if someone locks it without saving', (tester) async {
+    final test = await writing(tester);
+    await tester.finish(() => test.vault.lock(byHand: true));
+    expect(draftsOf(test), isEmpty);
+    await unlock(tester, test);
+    await tester.seeList();
+    expect(find.text(notSaved), findsNothing);
+  });
+
+  testWidgets('a new entry with a new tag comes back too', (tester) async {
+    final test = await openJournal(tester);
+    await tester.finish(
+      () => test.database.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON entries '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      ),
+    );
+    await tester.create();
+    tester.testTextInput.enterText('In the hills');
+    await tester.pump();
+    await tester.type('Add a tag', 'Lake');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.see(find.text('Not saved'));
+    await tester.finish(test.vault.lock);
+    await unlock(tester, test);
+    await tester.see(find.text(notSaved));
+    expect(await test.rows(tester), isEmpty);
+    await emptyDisk(tester, test);
+    await tester.tap(find.text(notSaved));
+    await tester.see(find.text(saved));
+    await tester.see(find.text('#Lake'));
+    final row = await test.row(tester);
+    expect(row.title, 'In the hills');
+    expect(row.tagIds, hasLength(1));
+  });
+
+  testWidgets('what the entry says by then is kept as a copy', (tester) async {
+    final test = await writing(tester);
+    await tester.finish(test.vault.lock);
+    await tester.behindTheApp(test, (database) async {
+      await database.customStatement('DROP TRIGGER full');
+      final journal = Journal(database);
+      final (:content, :stamp) = (await journal.readEntry('sea'))!;
+      await journal.saveEntry(
+        'sea',
+        content.copyWith(body: plainText('We rowed.')),
+        madeFrom: stamp,
+      );
+    });
+    await unlock(tester, test);
+    await tester.see(find.text(saved));
+    expect([
+      for (final row in await test.rows(tester)) row.bodyText,
+    ], unorderedEquals(['We swam. It was cold.', 'We rowed.']));
+  });
+
+  testWidgets('one that is damaged is said to be lost', (tester) async {
+    final test = await writing(tester);
+    await tester.finish(test.vault.lock);
+    final file = draftsOf(test).single;
+    file.writeAsBytesSync(file.readAsBytesSync()..[100] ^= 1);
+    await unlock(tester, test);
+    await tester.see(find.text('Some of your last changes are lost'));
+    expect((await test.row(tester)).bodyText, 'We swam.');
+    expect(draftsOf(test), isEmpty);
+  });
+}

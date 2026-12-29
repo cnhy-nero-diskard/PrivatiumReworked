@@ -67,6 +67,8 @@ String? explain(Object error, [StackTrace? stack]) {
     case JournalUnreadable():
       return "The journal file on this device is damaged, so this can't be "
           'read.';
+    case JournalMissing():
+      return 'The file with your journal is gone from this device.';
     case JournalTooNew() || KeyringUnreadable(isNewer: true):
       return 'A newer version of Privatium has changed this journal. Update '
           'the app on this device to open it.';

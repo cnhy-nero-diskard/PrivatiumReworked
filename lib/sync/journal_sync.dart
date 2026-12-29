@@ -143,19 +143,35 @@ final class JournalSync {
   }
 
   /// The files that may not have arrived yet, by their numbers and in their
-  /// order, and the device that they are from. It is only the first few if they
-  /// have more than [most] bytes.
+  /// order, and the device that they are from. Together they never have more than
+  /// [most] bytes, so it can be only the first few, or none.
   Future<({String deviceId, Map<int, Uint8List> files})> uploadFiles({
     required int most,
   }) => _database.read(() async {
     final files = <int, Uint8List>{};
     var size = 0;
-    for (final seq in await _uploadNumbers()) {
-      final file = files[seq] = await _uploadFile(seq);
-      if ((size += file.length) > most) break;
+    // One that is too large isn't left out for the next, as the other devices
+    // take them in order. It isn't even read.
+    for (final (:seq, :length) in await _uploadSizes()) {
+      if ((size += length) > most) break;
+      files[seq] = await _uploadFile(seq);
     }
     return (deviceId: await _changes.deviceId(), files: files);
   });
+
+  Future<List<({int seq, int length})>> _uploadSizes() async {
+    final uploads = _database.uploads;
+    final length = uploads.file.length;
+    final rows =
+        await (_database.selectOnly(uploads)
+              ..addColumns([uploads.seq, length])
+              ..orderBy([OrderingTerm.asc(uploads.seq)]))
+            .get();
+    return [
+      for (final row in rows)
+        (seq: row.read(uploads.seq)!, length: row.read(length)!),
+    ];
+  }
 
   Future<List<int>> _uploadNumbers() async {
     final uploads = _database.uploads;
@@ -364,12 +380,14 @@ final class JournalSync {
       last = some.last.localId;
     }
     // A stamp of its own, so that no two have the same name.
-    final stamp = Hlc.parse(await _database.change(_changes.stamp));
-    final name = SyncFileName.snapshot(stamp.deviceId, stamp);
+    final (deviceId, stamp) = await _database.change(
+      () async => (await _changes.deviceId(), await _changes.stamp()),
+    );
+    final name = SyncFileName.snapshot(deviceId, Hlc.parse(stamp));
     final file = Snapshot.seal(
       sealer,
       name,
-      deviceId: stamp.deviceId,
+      deviceId: deviceId,
       covers: covers,
       records: records,
     );

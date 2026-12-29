@@ -62,9 +62,9 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
         },
       );
       if (!mounted) return;
-      final entries = await widget.journal.newIn(imported);
+      final plan = await widget.journal.planImport(imported);
       if (mounted) {
-        ImportPreviewScreen.open(context, widget.journal, imported, entries);
+        ImportPreviewScreen.open(context, widget.journal, imported, plan);
       }
     } finally {
       old.stop();

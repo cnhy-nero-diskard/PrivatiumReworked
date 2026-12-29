@@ -80,6 +80,31 @@ void main() {
     },
   );
 
+  test('so does one for macOS', () {
+    final names = {
+      for (final match in RegExp(
+        r'^PRODUCT_BUNDLE_IDENTIFIER(?:\[config=(\w+)\])? = (.+)$',
+        multiLine: true,
+      ).allMatches(read('macos/Runner/Configs/AppInfo.xcconfig')))
+        match[1] ?? 'Release': match[2],
+    };
+    const release = 'io.github.cnhynerodiskard.privatium';
+    expect(names, {
+      'Release': release,
+      'Debug': '$release.debug',
+      'Profile': '$release.debug',
+    });
+    // Nothing further down may say something else.
+    final project = read('macos/Runner.xcodeproj/project.pbxproj');
+    expect(found(r'PRODUCT_BUNDLE_IDENTIFIER = ([\w.]+);', project), {
+      '$release.RunnerTests',
+    });
+    expect(
+      read('macos/Runner/Info.plist'),
+      contains(r'<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>'),
+    );
+  });
+
   test('the window on macOS is kept out of screen sharing', () {
     expect(
       read('macos/Runner/MainFlutterWindow.swift'),
