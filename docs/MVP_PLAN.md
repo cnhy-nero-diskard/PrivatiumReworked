@@ -308,9 +308,30 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 ### M6. Release for personal use
 
 - [ ] Signed Android release build installed from a local APK
+  - Built: `tool/android_key.sh` makes a signing key outside the repo, and without it a release build fails at once. The app on the phone is still signed with the debug key of the Mac, and Android only takes an update by another key if the old one vouches for it. So the first signed build carries both, once. Tried in an emulator on Android 17 with made-up entries and keys: the version on the phone, then the one with both keys, then an ordinary one. The journal, the password and the fingerprint came through each time. The old key can’t sign an update after that. Still open: the user’s own key, a second Android client at Google with its SHA-1, and the phone itself.
 - [ ] macOS build that runs on the user’s Mac
+  - Built: a release build that no other program can look into while it runs. Before, Xcode let debuggers in, also in a release build, and a small program of the same user could read the app’s memory. It is signed without an Apple account. Tried on the user’s Mac under another name, with made-up entries: it opens a journal that a debug build made, and writes to it. Still open: the user’s own journal, and Touch ID, which needs a finger.
 - [ ] Privacy rules checked one by one, including a network capture showing only Google hosts, and the old Supabase project during an import from it
-- [ ] A short README section on setup, the recovery code, and what happens if both password and code are lost
+  - Checked: each rule, with the release builds. How, and what came of it, is in the table below. One thing was wrong and is fixed: an error that nothing caught was logged with its whole message, and one from the database quotes the values that it couldn’t save. Still open: a capture while the user’s own devices sync with the real Drive. The import was captured with a stand-in for the old project, as the real one waits until the user wants it.
+- [x] A short README section on setup, the recovery code, and what happens if both password and code are lost
+
+How each privacy rule was checked, in December 2026. On Android it was the release build in an emulator, and on macOS the release build under another name. All entries were made up.
+
+| Rule | How | What came of it |
+| --- | --- | --- |
+| No AI, no telemetry | Read the code and the list of packages, and searched the finished APK for addresses | Only Google’s, those in links to documentation, and the example address on the import page |
+| Network, every day | Recorded every packet of the app during setup, writing and searching | None |
+| Network, sync | Recorded the app’s Drive requests with a made-up token | Only addresses that Google lists as its own |
+| Network, import | Recorded an import from a stand-in for the old project | Only that stand-in, and nothing but reading. With a certificate that the device doesn’t trust, the app asked for nothing |
+| Android screen | Took a screenshot and looked at the recent apps | Black, and blank |
+| Android keyboard | Read what each text field asks of the keyboard | No learning in any of them, and no suggestions for passwords |
+| macOS | Took a picture of the window in two ways, one of them ScreenCaptureKit | Empty both times, while a plain window next to it came out |
+| Backups | Asked Android for a backup of the app | Not allowed |
+| Drive scope | Searched the code for scopes | Only drive.appdata |
+| Metadata | Cases 10 and 14 of the test plan below | Pass |
+| Logs | Searched the log and the files of the app for the words of the entries, also after errors on purpose | None, after the fix above |
+
+`test/privacy_rules_test.dart` holds on to those that are a setting, so that a change to one of them doesn’t go unnoticed.
 
 ## Two-device sync test plan
 
