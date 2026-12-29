@@ -372,6 +372,13 @@ Version 1.0.1 has all of this. While it was being prepared, one more thing turne
 
 - [x] An entry can be deleted while a change to it comes in from another device. Until then, pressing Delete did nothing if that had happened while the question was on the screen.
 
+### After 1.0.1: updates from inside the app
+
+With [issue 6](https://github.com/cnhy-nero-diskard/PrivatiumReworked/issues/6), the Mac sends a new version through Google Drive, and the phone installs it. How that works is in the sections above, and the README says how to make a release. Before a real device got any of it, it was rehearsed with made-up journals:
+
+- [x] Versions 1.0.1 and 1.1.0 can share a journal, and an update in Google Drive doesn’t disturb 1.0.1
+  - Checked with the code of both versions, which took turns on the same files. 1.1.0 joined a journal that 1.0.1 had made, wrote in it, and sent a real APK. Then 1.0.1 went on for eight weeks, on its own device and on one that joined later: it wrote, synced, sent everything again and changed the password. All entries got to all devices without a problem. None of its 78 requests was about the update, whose files stayed as they were, byte for byte. Back in 1.1.0, the update was still there, and the devices with 1.0.1 were listed without a version.
+
 ## Two-device sync test plan
 
 Every case runs automatically, with two app instances sharing the in-memory storage adapter. By hand, on the Android phone and the Mac with a real Drive, it is only joining and writing on either one, which the devices themselves have a part in (decided on Dec 29, 2026). A case passes when both devices show the same journal and no text is lost.
