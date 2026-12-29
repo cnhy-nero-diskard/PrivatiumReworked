@@ -1,7 +1,8 @@
 #!/bin/sh
-# Makes a release out of what is on main. It stops at the first thing that is
-# wrong with it, and changes nothing but this Mac. See Release builds in the
-# README.
+# Makes a release out of what is on main: builds both apps, confirms that they
+# are what the installed ones take for an update, keeps the APK and tags the
+# commit. It stops at the first thing that is wrong, and changes nothing but this
+# Mac. See Release builds in the README.
 #
 #   tool/release.sh
 set -eu
@@ -13,6 +14,12 @@ kept=${PRIVATIUM_RELEASES:-$HOME/Privatium-releases}
 stop() {
   echo "$1" >&2
   exit 1
+}
+
+run() {
+  printf '\n> %s\n' "$*"
+  "$@" || stop "
+There is no release, because this has failed: $*"
 }
 
 # What is on main, and nothing else
@@ -61,7 +68,8 @@ earlier() {
   for tag in $(git tag --list 'v*'); do
     git show "$tag:pubspec.yaml" | sed -n 's/^version: *[0-9.]*+//p'
   done
-  [ ! -d "$kept" ] || find "$kept" -name '*.apk' | sed 's/.*+\(.*\)\.apk/\1/'
+  [ ! -d "$kept" ] || find "$kept" -name '*.apk' |
+    sed -n 's/.*+\([0-9]*\)\.apk$/\1/p'
 }
 last=$(earlier | sort -n | tail -n 1)
 [ "$build" -gt "${last:-0}" ] ||
@@ -75,20 +83,14 @@ section=$(sed -n "/^## $(echo "$version" | sed 's/\./\\./g') *\$/,/^## /p" \
 
 # The checks of the README. test/release_test.dart compares them.
 
-check() {
-  printf '\n> %s\n' "$*"
-  "$@" || stop "
-There is no release, because this has failed: $*"
-}
-check flutter pub get
-check dart format --output=none --set-exit-if-changed .
-check flutter analyze
-check flutter test
-check flutter build apk --debug
-check flutter build macos --debug
-check tool/check_identity.sh debug build/app/outputs/flutter-apk/app-debug.apk
-check tool/check_identity.sh debug \
-  build/macos/Build/Products/Debug/Privatium.app
+run flutter pub get
+run dart format --output=none --set-exit-if-changed .
+run flutter analyze
+run flutter test
+run flutter build apk --debug
+run flutter build macos --debug
+run tool/check_identity.sh debug build/app/outputs/flutter-apk/app-debug.apk
+run tool/check_identity.sh debug build/macos/Build/Products/Debug/Privatium.app
 
 # Or they were about something else than what is on main.
 changes=$(git status --porcelain)
@@ -96,5 +98,84 @@ changes=$(git status --porcelain)
 these:
 $changes"
 
+# Both apps, as in the README
+
+run flutter build apk --release --target-platform android-arm64
+run flutter build macos --release --dart-define-from-file=.env.google
+apk=build/app/outputs/flutter-apk/app-release.apk
+app=build/macos/Build/Products/Release/Privatium.app
+run tool/check_identity.sh release "$apk"
+run tool/check_identity.sh release "$app"
+
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+# The newest ones that are there.
+tools=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -n 1)
+tools=$(dirname "$tools")
+
+in_apk=$("$tools/aapt2" dump badging "$apk" | sed -n \
+  "s/^package:.* versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2+\1/p")
+[ "$in_apk" = "$full" ] || stop "$apk is $in_apk, and not $full."
+info() { plutil -extract "$1" raw -o - "$app/Contents/Info.plist"; }
+in_app=$(info CFBundleShortVersionString)+$(info CFBundleVersion)
+[ "$in_app" = "$full" ] || stop "$app is $in_app, and not $full."
+
+# The same key as before, or no phone takes it for an update
+
+# What macOS has by itself only says that there is no Java.
+export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr\
+/Contents/Home}"
+
+# The fingerprint of the key that an APK is signed with.
+key_of() {
+  signature=$("$tools/apksigner" verify --print-certs "$1" 2>&1) ||
+    stop "
+There is no release, because Android wouldn't accept $1:
+$signature"
+  printf '%s\n' "$signature" | sed -n "s/.*certificate $2 digest: //p"
+}
+key=$(key_of "$apk" SHA-256)
+
+before=$([ ! -d "$kept" ] || find "$kept" -name '*.apk' |
+  sed 's/.*+\(.*\)\.apk$/\1 &/' | sort -n | tail -n 1 | cut -d ' ' -f 2-)
+if [ -n "$before" ]; then
+  key_before=$(key_of "$before" SHA-256)
+  [ "$key" = "$key_before" ] ||
+    stop "
+There is no release, because it is signed with another key than
+$before.
+Phones would refuse this update, and uninstalling the app for it deletes the
+journal on them. Build it with the key of that one instead."
+else
+  echo "
+There is no APK of an earlier release in $kept,
+so compare the key yourself. This one is signed with the key that has the SHA-1
+$(key_of "$apk" SHA-1 | tr a-f A-F | sed 's/../&:/g; s/:$//')
+which has to be the one of the Android client in your Google Cloud project."
+  printf 'Is it? Type yes to go on: '
+  read -r answer || answer=
+  [ "$answer" = yes ] || stop "
+There is no release."
+fi
+
+# All is well, so it can be kept
+
+copy=$kept/Privatium-$full.apk
+mkdir -p "$kept"
+cp "$apk" "$copy.new"
+# Only a name for the commit. A signed one, or one with a message, would have
+# your name and address in it.
+git tag --no-sign "v$version"
+mv "$copy.new" "$copy"
+
 echo "
-$version ($build) can be released."
+Privatium $version ($build) is built, and this commit has the tag v$version. What is
+left to do, in this order:
+
+1. Push the tag:
+   git push origin v$version
+2. Send the APK to your phone. Open the Privatium that is still on this Mac, go to
+   Settings > Send update, and choose
+   $copy
+   Over a cable, adb install -r does the same.
+3. Only then replace that Privatium. Quit it first:
+   ditto $app /Applications/Privatium.app"

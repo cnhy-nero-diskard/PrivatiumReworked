@@ -29,7 +29,7 @@ class MainFlutterWindow: NSWindow {
           let build = app?["CFBundleVersion"] as? String
           result([
             "version": app?["CFBundleShortVersionString"] as? String,
-            "build": build.flatMap { Int($0) },
+            "build": build.flatMap { Int($0) } as Any,
           ])
         default:
           result(FlutterMethodNotImplemented)
