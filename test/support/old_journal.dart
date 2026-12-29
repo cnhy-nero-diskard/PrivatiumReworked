@@ -14,11 +14,12 @@ import 'big_journal.dart';
 import 'hex.dart';
 import 'test_vault.dart';
 
-/// The copies of the journal in [folder], by their names.
+/// The copies of the journal in [folder], by their names. While something is
+/// written in the journal itself, SQLite has a journal.db-journal next to it.
 Map<String, File> copiesIn(Directory folder) => {
   for (final file in folder.listSync().whereType<File>())
     if (file.uri.pathSegments.last case final name
-        when name != 'journal.db' && name.startsWith('journal.'))
+        when name.startsWith('journal.') && !name.startsWith('journal.db'))
       name: file,
 };
 
