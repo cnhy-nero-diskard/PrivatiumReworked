@@ -9,6 +9,7 @@ import 'app.dart';
 import 'private_binding.dart';
 import 'sync/google_account.dart';
 import 'sync/sync.dart';
+import 'sync/sync_account.dart';
 import 'updates/app_installer.dart';
 import 'updates/update_download.dart';
 import 'updates/updater.dart';
@@ -20,6 +21,15 @@ import 'vault/vault_crypto.dart';
 
 Future<void> main() async {
   PrivateBinding();
+  await start(
+    Platform.isAndroid
+        ? const AndroidGoogleAccount()
+        : DesktopGoogleAccount.ofThisBuild(),
+  );
+}
+
+/// Starts the app, with [account] as the way to the folder that devices share.
+Future<void> start(SyncAccount account) async {
   final appFolder = await getApplicationSupportDirectory();
   final vault = await Vault.open(
     folder: Directory('${appFolder.path}/vault'),
@@ -27,12 +37,7 @@ Future<void> main() async {
     biometrics: const DeviceBiometricSeal(),
   );
   AutoLock(vault, alarm: Platform.isAndroid ? const LockAlarm() : null).start();
-  final sync = Sync(
-    vault,
-    Platform.isAndroid
-        ? const AndroidGoogleAccount()
-        : DesktopGoogleAccount.ofThisBuild(),
-  )..start();
+  final sync = Sync(vault, account)..start();
   final cache = await getTemporaryDirectory();
   final updater = Updater(
     vault,

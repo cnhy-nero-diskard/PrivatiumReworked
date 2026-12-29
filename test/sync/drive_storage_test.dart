@@ -8,6 +8,7 @@ import 'package:privatium/sync/drive_storage.dart';
 import 'package:privatium/sync/google_client.dart';
 import 'package:privatium/sync/storage.dart';
 
+import '../../tool/rehearsal/folder_storage.dart';
 import '../support/fake_drive.dart';
 import '../support/import_files.dart' show FakeFile;
 import '../support/memory_storage.dart';
@@ -52,13 +53,41 @@ void main() {
     wait: (time) async => waits.add(time),
   );
 
-  // The tests of everything else use the one in memory, so it has to do the
-  // same.
-  for (final (name, newStorage) in <(String, SyncStorage Function())>[
-    ('Google Drive', newDrive),
-    ('Google Drive over HTTP', newDriveOverHttp),
-    ('in memory', () => MemoryStorage(folder)),
-  ]) {
+  late Directory onDisk;
+  setUp(() {
+    onDisk = Directory.systemTemp.createTempSync('privatium_folder_');
+    addTearDown(() => onDisk.deleteSync(recursive: true));
+  });
+
+  MemoryFolder inMemory() => folder;
+
+  /// All that is in the folder on disk, as if it were the one in memory.
+  MemoryFolder fromDisk() {
+    final all = MemoryFolder();
+    final files = [...onDisk.listSync().whereType<File>()]
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in files) {
+      final name = file.uri.pathSegments.last;
+      all.files.add(
+        MemoryFile(
+          name.replaceFirst(RegExp(r'^\d{16} '), ''),
+          file.readAsBytesSync(),
+          all.now,
+        ),
+      );
+    }
+    return all;
+  }
+
+  // The tests of everything else use the one in memory, and an update is
+  // rehearsed with the one on disk. So both have to do the same.
+  for (final (name, newStorage, look)
+      in <(String, SyncStorage Function(), MemoryFolder Function())>[
+        ('Google Drive', newDrive, inMemory),
+        ('Google Drive over HTTP', newDriveOverHttp, inMemory),
+        ('in memory', () => MemoryStorage(folder), inMemory),
+        ('on disk', () => FolderStorage(onDisk), fromDisk),
+      ]) {
     group('$name,', () {
       late SyncStorage storage;
       setUp(() => storage = newStorage());
@@ -93,12 +122,12 @@ void main() {
         final second = await storage.write('keyring.enc', _bytes(20, 1));
         expect(second.addedAt, first.addedAt);
         expect(second.md5, isNot(first.md5));
-        expect(folder.names, ['keyring.enc']);
+        expect(look().names, ['keyring.enc']);
 
         final other = newStorage();
         await other.list();
         await other.write('keyring.enc', _bytes(30, 2));
-        expect(folder.names, ['keyring.enc']);
+        expect(look().names, ['keyring.enc']);
         expect(await storage.read('keyring.enc'), _bytes(30, 2));
       });
 
@@ -109,7 +138,7 @@ void main() {
         final first = await storage.write('keyring.enc', _bytes(1));
         // It hasn't seen that there is one.
         await other.write('keyring.enc', _bytes(2));
-        expect(folder.names, ['keyring.enc', 'keyring.enc']);
+        expect(look().names, ['keyring.enc', 'keyring.enc']);
         for (final each in [storage, other]) {
           final file = (await each.list()).single;
           expect((file.size, file.addedAt), (1, first.addedAt));
@@ -117,7 +146,7 @@ void main() {
         }
         await other.write('keyring.enc', _bytes(3));
         expect(await storage.read('keyring.enc'), _bytes(3));
-        expect(folder.names, hasLength(2));
+        expect(look().names, hasLength(2));
       });
 
       test('a file can be deleted, and then it is missing', () async {
@@ -126,7 +155,7 @@ void main() {
         final other = newStorage();
         await other.list();
         await storage.delete('a');
-        expect(folder.names, ['b']);
+        expect(look().names, ['b']);
         // Another device, which still thinks that it is there.
         await expectLater(other.read('a'), _problem(StorageProblem.missing));
         await other.delete('a');
@@ -274,7 +303,7 @@ void main() {
             FakeFile(_bytes(600 << 10, 1)),
           );
           expect(second.addedAt, first.addedAt);
-          expect(folder.names, ['keyring.enc']);
+          expect(look().names, ['keyring.enc']);
           expect(await storage.read('keyring.enc'), _bytes(600 << 10, 1));
         });
 
@@ -288,7 +317,7 @@ void main() {
             },
           );
           await expectLater(upload, _problem(StorageProblem.offline));
-          expect(folder.names, isEmpty);
+          expect(look().names, isEmpty);
         });
 
         test('fails if the file can not be read', () async {
@@ -297,7 +326,7 @@ void main() {
             storage.upload('uploaded', _LostFile(file, failure)),
             throwsA(failure),
           );
-          expect(folder.names, isEmpty);
+          expect(look().names, isEmpty);
           expect(waits, isEmpty);
           // It isn't in the way of anything else.
           await storage.write('a', _bytes(1));
@@ -317,11 +346,55 @@ void main() {
         ]) {
           await expectLater(use(), _problem(StorageProblem.offline));
         }
-        expect(folder['a'].bytes, _bytes(1));
+        expect(look().names, ['a']);
+        expect(look()['a'].bytes, _bytes(1));
         expect(waits, isEmpty);
       });
     });
   }
+
+  test('a folder on disk can be carried to another device', () async {
+    await FolderStorage(onDisk).write('keyring.enc', _bytes(1));
+    // It hasn't seen that there is one.
+    await FolderStorage(onDisk).write('keyring.enc', _bytes(2));
+    await FolderStorage(onDisk).write('update.enc', _bytes(3));
+    // Someone can look into it on a Mac.
+    File('${onDisk.path}/.DS_Store').createSync();
+    final elsewhere = Directory('${onDisk.path}/elsewhere')..createSync();
+    for (final file in onDisk.listSync().whereType<File>()) {
+      file.copySync('${elsewhere.path}/${file.uri.pathSegments.last}');
+    }
+
+    List<Object> all(List<StoredFile> files) => [
+      for (final file in files) (file.name, file.size, file.md5, file.addedAt),
+    ];
+    final there = all(await FolderStorage(elsewhere).list());
+    expect(there, hasLength(2));
+    expect(there, all(await FolderStorage(onDisk).list()));
+  });
+
+  test('a folder on disk can be cut off, also in the middle', () async {
+    final storage = FolderStorage(onDisk);
+    final file = _bytes((1 << 20) + 5);
+    await storage.write('update.apk', file);
+    final offline = File('${onDisk.path}/offline');
+    final (from: _, :bytes) = await storage.download('update.apk');
+    var arrived = 0;
+    await expectLater(
+      bytes.forEach((part) {
+        arrived += part.length;
+        offline.createSync();
+      }),
+      _problem(StorageProblem.offline),
+    );
+    await expectLater(storage.list(), _problem(StorageProblem.offline));
+
+    offline.deleteSync();
+    final rest = await storage.download('update.apk', from: arrived);
+    final builder = BytesBuilder();
+    await rest.bytes.forEach(builder.add);
+    expect(builder.takeBytes(), file.sublist(arrived));
+  });
 
   test('only the hidden folder is ever used', () async {
     final storage = newDrive();

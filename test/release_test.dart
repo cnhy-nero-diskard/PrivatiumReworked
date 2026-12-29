@@ -232,6 +232,19 @@ echo "Signer #1 certificate SHA-1 digest: $key"
     ]);
   });
 
+  test('nothing of a rehearsal gets into it', () {
+    // Flutter builds lib/main.dart, unless it is told otherwise.
+    release();
+    expect(
+      calls.readAsStringSync(),
+      isNot(contains(RegExp(r' (-t|--target)[ =]'))),
+    );
+    for (final file in Directory('lib').listSync(recursive: true)) {
+      if (file is! File) continue;
+      expect(file.readAsStringSync(), isNot(contains('rehears')));
+    }
+  });
+
   test('without an earlier release, it asks about the key', () {
     kept('1.0.0+1').deleteSync();
     for (final answer in ['', 'no\n', 'y\n']) {
