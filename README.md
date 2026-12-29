@@ -27,6 +27,19 @@ All your devices share one password and one recovery code. To add one, connect G
 
 - **"Your journal is missing":** the app has your key, but the file with your entries is gone or empty. It never makes a new one by itself. Put the file back where it says, such as from a backup, and try again. If you have none, start with an empty journal, and turn on sync in the settings to get back what was in Google Drive.
 - **"Your last changes still aren't saved":** the journal locked while the storage was full or not working. What you had written is kept on the device, encrypted. Free some space, and tap it to try again.
+- **A new version has a mistake in it:** before a version changes the tables that your journal is in, it keeps a copy of the journal on the device for 30 days. If there is no room for that, it changes nothing, and says so. On a Mac, you can go back to the copy yourself, as described below. On a phone, nobody gets to the app's files, so a newer version without the mistake has to put things right. Don't uninstall the app to get rid of a version, as that deletes the journal and the copy.
+
+### Go back to the copy of your journal
+
+This is for a Mac. The copy is encrypted like the journal itself, and is never sent anywhere. It has all that was in there when the new version opened it for the first time. So it still has what you have deleted since then, until the 30 days are over.
+
+1. Quit Privatium. If the version with the mistake is still in Applications, put another one there: the one before it, or a newer one. Otherwise it would change the copy in the same way.
+2. In Finder, press Shift-Cmd-G and go to `~/Library/Containers/io.github.cnhynerodiskard.privatium/Data/Library/Application Support/io.github.cnhynerodiskard.privatium/vault`.
+3. Move `journal.db` out of that folder, and also `journal.db-journal`, if there is one. Keep both until you are sure that nothing is missing.
+4. The copy has a name like `journal.v4.2026-12-29.db`, with the version of its tables and the day that it was made. Rename it to `journal.db`.
+5. Open Privatium, and unlock it with your password.
+
+If the Mac syncs, the next sync brings back what was synced since the copy was made. What wasn't is only in the files that you have moved.
 
 ## Packages
 

@@ -14,6 +14,14 @@ import 'big_journal.dart';
 import 'hex.dart';
 import 'test_vault.dart';
 
+/// The copies of the journal in [folder], by their names.
+Map<String, File> copiesIn(Directory folder) => {
+  for (final file in folder.listSync().whereType<File>())
+    if (file.uri.pathSegments.last case final name
+        when name != 'journal.db' && name.startsWith('journal.'))
+      name: file,
+};
+
 /// What an older version of the app has left on a device: a journal with its
 /// tables, and the keyring for that. The password is [testPassword].
 final class OldJournal {
@@ -69,13 +77,7 @@ final class OldJournal {
 
   File get file => File('${folder.path}/journal.db');
 
-  /// The copies of it, by their names.
-  Map<String, File> get copies => {
-    for (final file in folder.listSync().whereType<File>())
-      if (file.uri.pathSegments.last case final name
-          when name != 'journal.db' && name.startsWith('journal.'))
-        name: file,
-  };
+  Map<String, File> get copies => copiesIn(folder);
 
   Database _open(File file, OpenMode mode) =>
       sqlite3.open(file.path, mode: mode)

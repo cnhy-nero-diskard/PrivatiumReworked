@@ -230,6 +230,90 @@ void main() {
     expect(copy.readAsBytesSync(), bytes);
   });
 
+  group('in the place of the journal', () {
+    /// Does what the README says under "Go back to the copy of your journal".
+    Future<void> goBack(InstalledApp app) async {
+      // 1. Quit Privatium.
+      await app.vault.lock();
+      // 3. Move the journal out of its folder.
+      final elsewhere = await Directory.systemTemp.createTemp('privatium_bad_');
+      addTearDown(() => elsewhere.delete(recursive: true));
+      for (final name in ['journal.db', 'journal.db-journal']) {
+        final file = File('${app.folder.path}/$name');
+        if (file.existsSync()) file.renameSync('${elsewhere.path}/$name');
+      }
+      // 4. Give its name to the copy.
+      final copy = copiesIn(app.folder).values.single;
+      copy.renameSync('${app.folder.path}/journal.db');
+      // 5. Open Privatium, and unlock it with the password.
+      await app.kill();
+      await app.vault.unlockWithPassword(testPassword);
+    }
+
+    test('it opens, and has everything from before the upgrade', () async {
+      final app = await InstalledApp.on('Mac', MemoryFolder());
+      final old = await OldJournal.make(app.folder, crypto, tables: 3);
+      final before = {
+        for (final row in old.read(old.file).rows['entries']!)
+          row['id']: row['body_text'],
+      };
+      await app.vault.reload();
+      await app.vault.unlockWithPassword(testPassword);
+      await app.write('After the upgrade');
+      await app.write('Not what it said', id: 'entry1');
+      await app.delete('entry2');
+
+      await goBack(app);
+      final entries = app.database.select(app.database.entries);
+      expect({
+        for (final row in await entries.get()) row.id: row.bodyText,
+      }, before);
+      expect(await app.shown(), hasLength(50));
+      // This version has changed the tables once more, and copied it before.
+      expect(copiesIn(app.folder), hasLength(1));
+    });
+
+    test('it gets back what was synced since', () async {
+      final shared = MemoryFolder();
+      final mac = await InstalledApp.withJournal('Mac', shared);
+      final phone = await InstalledApp.joined('Phone', shared);
+      final changed = await mac.write('before');
+      final gone = await mac.write('deleted later');
+      await mac.write('the same');
+      await mac.syncNow();
+      await phone.syncNow();
+
+      // As a version with other tables does before it changes them.
+      final tables = mac.database.schemaVersion;
+      await mac.vault.lock();
+      final journal = File('${mac.folder.path}/journal.db');
+      await JournalCopy(mac.folder, now: mac.now).make(journal, tables: tables);
+      await mac.unlock();
+      await mac.write('after', id: changed);
+      await mac.write('new on the Mac');
+      await mac.delete(gone);
+      await mac.syncNow();
+      await phone.syncNow();
+      await phone.write('new on the phone');
+      await phone.syncNow();
+
+      await goBack(mac);
+      await mac.synced();
+      expect(await mac.shown(), [
+        'Title: after',
+        'Title: new on the Mac',
+        'Title: new on the phone',
+        'Title: the same',
+      ]);
+      // And they go on together from there.
+      await mac.write('one more');
+      await mac.syncNow();
+      await phone.syncNow();
+      expect(await phone.shown(), contains('Title: one more'));
+      expect(await mac.everything(), await phone.everything());
+    });
+  });
+
   test('it is there even if the upgrade fails after that', () async {
     final (old, vault) = await withOldJournal();
     final before = old.read(old.file);
