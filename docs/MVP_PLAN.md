@@ -360,6 +360,10 @@ How each privacy rule was checked, in December 2026. On Android it was the relea
 - [x] Every push builds the app for Android and macOS, and checks which app each build is
   - Built: the jobs are in `.github/workflows/ci.yml`. They passed on GitHub on Dec 29, 2026.
 
+Version 1.0.1 has all of this. While it was being prepared, one more thing turned up:
+
+- [x] An entry can be deleted while a change to it comes in from another device. Until then, pressing Delete did nothing if that had happened while the question was on the screen.
+
 ## Two-device sync test plan
 
 Every case runs automatically, with two app instances sharing the in-memory storage adapter. By hand, on the Android phone and the Mac with a real Drive, it is only joining and writing on either one, which the devices themselves have a part in (decided on Dec 29, 2026). A case passes when both devices show the same journal and no text is lost.
