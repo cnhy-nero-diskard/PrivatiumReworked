@@ -9,6 +9,7 @@ import 'app.dart';
 import 'private_binding.dart';
 import 'sync/google_account.dart';
 import 'sync/sync.dart';
+import 'updates/update_download.dart';
 import 'updates/updater.dart';
 import 'vault/auto_lock.dart';
 import 'vault/biometric_seal.dart';
@@ -31,7 +32,13 @@ Future<void> main() async {
         ? const AndroidGoogleAccount()
         : DesktopGoogleAccount.ofThisBuild(),
   )..start();
-  final updater = Updater(vault, sync, isEnabled: kReleaseMode);
+  final cache = await getTemporaryDirectory();
+  final updater = Updater(
+    vault,
+    sync,
+    UpdateDownload(Directory('${cache.path}/updates')),
+    isEnabled: kReleaseMode,
+  );
   unawaited(updater.start());
   runApp(PrivatiumApp(vault: vault, sync: sync, updater: updater));
 }

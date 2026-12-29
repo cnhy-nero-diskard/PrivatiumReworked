@@ -1,35 +1,84 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../updates/updater.dart';
+import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/screen.dart';
 import '../widgets/update_status.dart';
 
 /// What there is to know about a newer version of the app, and how to get it.
-class UpdateScreen extends StatelessWidget {
+class UpdateScreen extends StatefulWidget {
   const UpdateScreen({super.key, required this.updater});
 
   final Updater updater;
 
-  String get _text => switch (updater.installed) {
-    _ when !updater.isConnected => 'You can turn it on in Settings > Sync.',
-    (:final version, build: _)? when updater.update != null =>
-      '$thisDeviceName still has version $version.',
-    _ =>
-      'To send a version to your other devices, go to Settings > Send update '
-          'on the Mac.',
-  };
+  @override
+  State<UpdateScreen> createState() => _UpdateScreenState();
+}
+
+class _UpdateScreenState extends State<UpdateScreen> {
+  Updater get _updater => widget.updater;
+
+  /// For as long as someone watches a download, the screen stays on.
+  bool _isScreenKept = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _updater.addListener(_onChange);
+    _onChange();
+  }
+
+  @override
+  void dispose() {
+    _updater.removeListener(_onChange);
+    _keepScreen(false);
+    super.dispose();
+  }
+
+  void _onChange() => _keepScreen(_updater.isDownloading);
+
+  void _keepScreen(bool on) {
+    if (on == _isScreenKept) return;
+    _isScreenKept = on;
+    unawaited(keepScreenOn(on));
+  }
+
+  String get _text {
+    if (!_updater.isConnected) return 'You can turn it on in Settings > Sync.';
+    final update = _updater.update;
+    if (update == null) {
+      return 'To send a version to your other devices, go to Settings > Send '
+          'update on the Mac.';
+    }
+    if (_updater.isDownloading) {
+      return 'You can go on writing. If the journal locks, the download goes on '
+          'after the next unlock.';
+    }
+    if (_updater.isWanted) {
+      return 'The rest comes after the next sync, or when you try again.';
+    }
+    return [
+      '$thisDeviceName still has version ${_updater.installed!.version}.',
+      if (canGetUpdates && !_updater.isReady)
+        'The new one has ${sizeText(update.size)}.',
+    ].join(' ');
+  }
 
   @override
   Widget build(BuildContext context) {
     final heading = Theme.of(context).textTheme.titleMedium;
     return ListenableBuilder(
-      listenable: updater,
+      listenable: _updater,
       builder: (context, _) => NarrowPage(
         appBar: AppBar(title: const Text('Update')),
-        title: updateStatus(updater),
+        title: updateStatus(_updater),
         text: _text,
         children: [
-          if (updater.update case final update?
+          if (canGetUpdates && _updater.update != null) ..._steps,
+          if (_updater.update case final update?
               when update.news.isNotEmpty) ...[
             Text("What's new", style: heading),
             Text(update.news),
@@ -39,5 +88,31 @@ class UpdateScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// What there is to press.
+  List<Widget> get _steps {
+    if (_updater.isDownloading) {
+      return [
+        UpdateProgress(update: _updater.update!, arrived: _updater.arrived),
+        OutlinedButton(onPressed: _updater.cancel, child: const Text('Cancel')),
+      ];
+    }
+    if (_updater.isReady) return const [];
+    final problem = switch (_updater.problem) {
+      final error? => updateProblem(error),
+      null => null,
+    };
+    return [
+      if (problem != null) ProblemText(problem),
+      FilledButton(
+        onPressed: _updater.download,
+        child: Text(
+          problem != null || _updater.isWanted ? 'Try again' : 'Update',
+        ),
+      ),
+      if (_updater.isWanted)
+        TextButton(onPressed: _updater.cancel, child: const Text('Cancel')),
+    ];
   }
 }

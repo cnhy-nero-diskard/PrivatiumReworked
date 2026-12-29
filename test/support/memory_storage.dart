@@ -80,8 +80,8 @@ final class MemoryStorage implements SyncStorage {
   void Function(String request)? after;
 
   /// Called before each part of a [download] or [upload], with where that is in
-  /// the file, and may throw instead.
-  void Function(String name, int at)? beforePart;
+  /// the file. It may throw instead, or take its time.
+  FutureOr<void> Function(String name, int at)? beforePart;
 
   Future<T> _ask<T>(String request, T Function() answer) async {
     // Never at once, or a test wouldn't notice what happens in the meantime.
@@ -149,7 +149,9 @@ final class MemoryStorage implements SyncStorage {
   Future<void> _nextPart(String name, int at) async {
     await Future<void>.delayed(Duration.zero);
     if (wait case final wait?) await Future.any([wait(), _closed.future]);
-    beforePart?.call(name, at);
+    if (beforePart?.call(name, at) case final Future<void> later) {
+      await Future.any([later, _closed.future]);
+    }
     if (isOffline || isClosed) {
       throw const StorageException(StorageProblem.offline);
     }

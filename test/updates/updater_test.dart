@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:privatium/sync/storage.dart';
+import 'package:privatium/updates/update_download.dart';
+import 'package:privatium/updates/update_note.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/widgets/update_status.dart';
 
@@ -142,6 +147,239 @@ void main() {
     await other.synced();
     expect(other.updater.update, isNull);
     expect(updateStatus(other.updater), 'Up to date');
+  });
+
+  group('a download', () {
+    late UpdateNote note;
+
+    /// Where it stops, until that is released.
+    late Completer<void> held;
+
+    setUp(() async {
+      note = shared.putUpdate(phone.vault.sealer);
+      await phone.syncNow();
+      phone.account.requests.clear();
+      held = Completer<void>();
+    });
+
+    void holdAt(int bytes) =>
+        phone.account.beforePart = (_, at) => at == bytes ? held.future : null;
+
+    /// What was asked for of the update itself.
+    Iterable<String> asked() => phone.account.requests
+        .where((request) => request.startsWith('download'))
+        .map((request) => request.split(' ').last);
+
+    /// What is on the device, and how much of it.
+    Map<String, int> kept() => {
+      if (phone.updates.existsSync())
+        for (final file in phone.updates.listSync().whereType<File>())
+          file.uri.pathSegments.last.split('.').last: file.lengthSync(),
+    };
+
+    Future<void> ready() => phone.until(() => phone.updater.isReady);
+
+    /// Starts it, and waits until [bytes] are here.
+    Future<void> begin({required int bytes}) async {
+      holdAt(bytes);
+      unawaited(phone.updater.download());
+      await phone.until(() => phone.updater.arrived == bytes);
+      expect(status(), 'Downloading version 1.2.0');
+    }
+
+    test('only begins if someone wants it', () async {
+      await phone.syncNow();
+      expect(asked(), isEmpty);
+      expect(phone.updater.isWanted, isFalse);
+
+      await phone.updater.download();
+      expect(asked(), ['0']);
+      expect(status(), 'Version 1.2.0 is ready to install');
+      expect(phone.updater.isWanted, isFalse);
+      expect(kept(), {'apk': note.size});
+      // Once is enough.
+      await phone.updater.download();
+      await phone.syncNow();
+      expect(asked(), ['0']);
+    });
+
+    test('goes on after the journal was locked', () async {
+      await begin(bytes: 4000);
+      await phone.vault.lock();
+      expect(phone.updater.isDownloading, isFalse);
+      phone.account.beforePart = null;
+      await phone.unlock();
+      await ready();
+      expect(asked(), ['0', '4000']);
+      expect(kept(), {'apk': note.size});
+      expect(phone.updater.isWanted, isFalse);
+    });
+
+    test('goes on after the app has ended', () async {
+      await begin(bytes: 4000);
+      await phone.kill();
+      phone.account.beforePart = null;
+      expect(phone.updater.isDownloading, isFalse);
+      await phone.unlock();
+      await ready();
+      expect(asked(), ['0', '4000']);
+      expect(kept(), {'apk': note.size});
+    });
+
+    test('is not in the way of anything else', () async {
+      await begin(bytes: 4000);
+      await phone.write('Meanwhile');
+      await phone.syncNow();
+      expect(shared.ops, isNotEmpty);
+      expect(await phone.shown(), ['Title: Meanwhile']);
+      expect(phone.updater.arrived, 4000);
+      held.complete();
+      await ready();
+      expect(asked(), ['0']);
+    });
+
+    test('goes on once there is a connection again', () async {
+      for (final again in [phone.sync.sync, () => phone.updater.download()]) {
+        var isLost = true;
+        phone.account.beforePart = (_, at) => isLost && at == 4000
+            ? throw const StorageException(StorageProblem.offline)
+            : null;
+        phone.account.requests.clear();
+        await phone.updater.download();
+        expect(status(), "Version 1.2.0 isn't all here yet");
+        expect(phone.updater.problem, isA<StorageException>());
+        expect(kept(), {'part': 4000});
+
+        // Not before, or it would try all the time.
+        phone.account.isOffline = true;
+        await phone.sync.sync();
+        await phone.idle();
+        expect(asked(), ['0']);
+
+        isLost = false;
+        phone.account.isOffline = false;
+        await again();
+        await ready();
+        expect(asked(), ['0', '4000']);
+        expect(phone.updater.problem, isNull);
+        await phone.updater.cancel();
+      }
+    });
+
+    test('can be cancelled, and then it is as before', () async {
+      await begin(bytes: 4000);
+      await phone.updater.cancel();
+      expect(kept(), isEmpty);
+      expect(status(), 'Version 1.2.0 is available');
+      expect(phone.updater.problem, isNull);
+      phone.account.beforePart = null;
+      await phone.syncNow();
+      await phone.kill();
+      await phone.unlock();
+      await phone.idle();
+      expect(asked(), ['0']);
+      expect(status(), 'Version 1.2.0 is available');
+
+      // Someone can want it again right after that.
+      final updater = phone.updater;
+      await begin(bytes: 4000);
+      unawaited(updater.cancel());
+      phone.account.beforePart = null;
+      await updater.download();
+      expect(asked(), ['0', '0', '0']);
+      expect(kept(), {'apk': note.size});
+      // Even when it is ready.
+      await updater.cancel();
+      expect(kept(), isEmpty);
+      expect(status(), 'Version 1.2.0 is available');
+    });
+
+    test('ends if there is an even newer version', () async {
+      await begin(bytes: 4000);
+      shared.putUpdate(phone.vault.sealer, version: '1.3.0', build: 6);
+      await phone.syncNow();
+      expect(status(), 'Version 1.3.0 is available');
+      await phone.until(() => kept().isEmpty);
+      await phone.syncNow();
+      await phone.kill();
+      phone.account.beforePart = null;
+      await phone.unlock();
+      await phone.idle();
+      expect(asked(), ['0']);
+      expect(status(), 'Version 1.3.0 is available');
+
+      // Or if that one is complete.
+      await phone.updater.download();
+      expect(kept(), hasLength(1));
+      shared.putUpdate(phone.vault.sealer, version: '1.4.0', build: 7);
+      await phone.syncNow();
+      expect(status(), 'Version 1.4.0 is available');
+      await phone.until(() => kept().isEmpty);
+    });
+
+    test('of something else is not tried again by itself', () async {
+      final apk = shared['update.000000000005.apk'];
+      apk.bytes[100] ^= 1;
+      await phone.updater.download();
+      expect(phone.updater.problem, isA<UpdateDamaged>());
+      expect(status(), 'Version 1.2.0 is available');
+      expect(kept(), isEmpty);
+      await phone.syncNow();
+      expect(asked(), ['0']);
+
+      apk.bytes[100] ^= 1;
+      await phone.updater.download();
+      expect(phone.updater.problem, isNull);
+      expect(status(), 'Version 1.2.0 is ready to install');
+    });
+
+    test('is only needed once', () async {
+      await phone.updater.download();
+      await phone.kill();
+      await phone.unlock();
+      await phone.idle();
+      expect(status(), 'Version 1.2.0 is ready to install');
+      expect(asked(), ['0']);
+
+      // Unless Android has needed the space.
+      await phone.vault.lock();
+      phone.updates.deleteSync(recursive: true);
+      await phone.unlock();
+      await phone.idle();
+      expect(status(), 'Version 1.2.0 is available');
+    });
+
+    test('waits while sync is off', () async {
+      await begin(bytes: 4000);
+      await phone.sync.turnOff();
+      expect(status(), 'Updates come through sync, which is off');
+      phone.account.beforePart = null;
+      await phone.updater.download();
+      expect(asked(), ['0']);
+      await phone.sync.connect();
+      await phone.synced();
+      await ready();
+      expect(asked(), ['0', '4000']);
+    });
+
+    test('shows that someone wants it after all', () async {
+      await phone.updater.later();
+      expect(phone.updater.isOffered, isFalse);
+      await begin(bytes: 4000);
+      expect(phone.updater.isOffered, isTrue);
+      await phone.vault.lock();
+      await phone.unlock();
+      expect(phone.updater.isOffered, isTrue);
+    });
+
+    test('is nothing for a debug build', () async {
+      phone.isRelease = false;
+      await phone.kill();
+      await phone.unlock();
+      await phone.updater.download();
+      expect(asked(), isEmpty);
+      expect(kept(), isEmpty);
+    });
   });
 
   test('a build that takes no part in it knows nothing', () async {

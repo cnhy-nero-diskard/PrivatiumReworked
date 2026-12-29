@@ -11,6 +11,7 @@ import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
@@ -57,10 +58,20 @@ final class TestVault {
   late final updater = Updater(
     vault,
     sync,
+    UpdateDownload(Directory('${cache.path}/updates')),
     isEnabled: isRelease,
     installedVersion: installed,
     now: () => DateTime.now().add(ahead),
   );
+
+  /// What is in here may go at any time.
+  late final cache = _newCache();
+
+  static Directory _newCache() {
+    final cache = Directory.systemTemp.createTempSync('privatium_cache_');
+    addTearDown(() => cache.deleteSync(recursive: true));
+    return cache;
+  }
 
   /// How far the clock of the updater is ahead.
   Duration ahead = Duration.zero;

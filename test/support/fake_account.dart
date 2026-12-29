@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync_account.dart';
 
@@ -35,7 +37,7 @@ final class FakeAccount implements SyncAccount {
   Future<void> Function()? wait;
   void Function(String request)? before;
   void Function(String request)? after;
-  void Function(String name, int at)? beforePart;
+  FutureOr<void> Function(String name, int at)? beforePart;
 
   bool _isOffline = false;
   set isOffline(bool isOffline) {

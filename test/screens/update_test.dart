@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,11 +23,18 @@ const _mac = TargetPlatformVariant({TargetPlatform.macOS});
 final _card = find.widgetWithText(Card, 'Later');
 final _offer = find.text('Version 1.2.0 is available');
 
+/// The button, and not the title of the page.
+final _update = find.widgetWithText(FilledButton, 'Update');
+
+/// What was asked of the screen of the phone.
+late List<bool> _screen;
+
 extension on WidgetTester {
   /// The app with an entry in the journal, as a release build that syncs.
   Future<TestVault> openApp({bool isRelease = true}) async {
     final test = await TestVault.withJournal(this);
     test.isRelease = isRelease;
+    _screen = watchScreen(this);
     await finish(
       () => test.journal.saveEntry(
         'one',
@@ -115,18 +123,25 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('0.0 MB'), findsOneWidget);
       expect(find.byType(EntryTile), findsOneWidget);
 
-      await tester.choose(find.text('Update'));
-      expect(find.byType(EntryTile), findsNothing);
-      expect(_offer, findsOneWidget);
-      expect(find.text('This phone still has version 1.1.0.'), findsOneWidget);
+      await tester.openSetting(_offer);
+      expect(
+        find.text(
+          'This phone still has version 1.1.0. The new one has 0.0 MB.',
+        ),
+        findsOneWidget,
+      );
+      expect(_update, findsOneWidget);
       expect(find.text("What's new"), findsOneWidget);
       expect(find.textContaining('It is quicker.'), findsOneWidget);
       expect(find.textContaining('adb install -r'), findsOneWidget);
       expect(find.textContaining('Never uninstall'), findsOneWidget);
       await tester.choose(find.byType(BackButton));
+      await tester.choose(find.byType(BackButton));
       expect(_card, findsOneWidget);
+      expect(test.updater.isWanted, isFalse);
     });
 
     testWidgets('it can wait for a week', (tester) async {
@@ -139,7 +154,7 @@ void main() {
 
       // The settings still have it.
       await tester.openSetting(_offer);
-      expect(find.text('This phone still has version 1.1.0.'), findsOneWidget);
+      expect(_update, findsOneWidget);
       await tester.choose(find.byType(BackButton));
       await tester.choose(find.byType(BackButton));
 
@@ -198,8 +213,8 @@ void main() {
       ].join('\n');
       await tester.send(test, news: news);
       expect(find.byType(EntryTile), findsOneWidget);
-      expect(tester.getSize(_card).height, lessThan(300));
-      await tester.choose(find.text('Update'));
+      expect(tester.getSize(_card).height, lessThan(320));
+      await tester.openSetting(_offer);
       expect(tester.getSize(find.text(news)).height, greaterThan(600));
     });
 
@@ -223,7 +238,115 @@ void main() {
     expect(find.text('This Mac still has version 1.1.0.'), findsOneWidget);
     expect(find.textContaining('Applications folder'), findsOneWidget);
     expect(find.textContaining('adb'), findsNothing);
+    expect(_update, findsNothing);
+    expect(test.updater.isWanted, isFalse);
   }, variant: _mac);
+
+  group('downloading it', () {
+    /// Starts it on the home page, where it stops after 4,000 bytes until what
+    /// this returns is completed.
+    Future<Completer<void>> begin(WidgetTester tester, TestVault test) async {
+      final held = Completer<void>();
+      test.account.beforePart = (_, at) => at == 4000 ? held.future : null;
+      await tester.tap(_update);
+      await tester.until(() => test.updater.arrived == 4000, reason: 'for it');
+      await tester.pumpAndSettle();
+      return held;
+    }
+
+    testWidgets('it says how far it is, and nobody has to wait', (
+      tester,
+    ) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      expect(test.updater.isWanted, isFalse);
+      final held = await begin(tester, test);
+      expect(find.byType(EntryTile), findsNothing);
+      expect(find.text('Downloading version 1.2.0'), findsOneWidget);
+      expect(find.text('0.0 MB of 0.0 MB'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        4000 / test.updater.update!.size,
+      );
+      expect(_screen, [true]);
+
+      await tester.choose(find.byType(BackButton));
+      expect(_screen, [true, false]);
+      expect(find.byType(EntryTile), findsOneWidget);
+      expect(find.text('Downloading version 1.2.0'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('Later'), findsNothing);
+      held.complete();
+      await tester.see(find.text('Version 1.2.0 is ready to install'));
+      await tester.pumpAndSettle();
+      expect(_card, findsOneWidget);
+      await tester.choose(find.text('Show'));
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.text('Version 1.2.0 is ready to install'), findsOneWidget);
+      expect(_screen, [true, false]);
+    });
+
+    testWidgets('it can be cancelled', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      await begin(tester, test);
+      await tester.tap(find.text('Cancel'));
+      await tester.see(_update);
+      await tester.pumpAndSettle();
+      expect(_offer, findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+      expect(find.byType(ProblemText), findsNothing);
+      expect(_screen, [true, false]);
+    });
+
+    testWidgets('without a connection, it can be tried again', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      test.account.beforePart = (_, at) => test.account.isOffline = at == 4000;
+      await tester.tap(_update);
+      await tester.see(find.textContaining("Google Drive can't be reached"));
+      await tester.pumpAndSettle();
+      expect(find.text("Version 1.2.0 isn't all here yet"), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(_screen, [true, false]);
+
+      test.account
+        ..beforePart = null
+        ..isOffline = false;
+      await tester.tap(find.text('Try again'));
+      await tester.see(find.text('Version 1.2.0 is ready to install'));
+      expect(find.byType(ProblemText), findsNothing);
+      expect(test.account.requests.where((it) => it.startsWith('download')), [
+        endsWith(' from 0'),
+        endsWith(' from 4000'),
+      ]);
+    });
+
+    testWidgets('something else than what was sent is no update', (
+      tester,
+    ) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      test.account.folder['update.000000000005.apk'].bytes[100] ^= 1;
+      await tester.tap(_update);
+      await tester.see(find.textContaining("isn't the update that was sent"));
+      await tester.pumpAndSettle();
+      expect(_offer, findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+    });
+
+    test('a full storage is what it says', () {
+      expect(
+        updateProblem(const FileSystemException('No space left on device')),
+        contains('storage may be full'),
+      );
+    });
+  });
 
   group('sending one', () {
     late FakeFilePicker picker;
@@ -453,7 +576,14 @@ void main() {
       await tester.ensureVisible(find.text('Later'));
       await tester.pumpAndSettle();
       await check();
-      await tester.scrollAndTap(find.text('Update'));
+      final held = Completer<void>();
+      test.account.beforePart = (_, at) => at == 4000 ? held.future : null;
+      await tester.scrollAndTap(_update);
+      await tester.until(() => test.updater.arrived == 4000, reason: 'for it');
+      await tester.pumpAndSettle();
+      await check();
+      await tester.scrollAndTap(find.text('Cancel'));
+      await tester.see(_update);
       await tester.pumpAndSettle();
       await check();
       await tester.ensureVisible(find.text(updateByHand));

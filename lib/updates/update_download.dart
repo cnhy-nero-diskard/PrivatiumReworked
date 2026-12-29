@@ -15,11 +15,21 @@ import 'update_note.dart';
 /// of one is never continued with another. Until all of it is here and was
 /// checked, it ends in .part.
 final class UpdateDownload {
-  const UpdateDownload(this._folder);
+  UpdateDownload(this._folder);
 
   /// A folder of its own in the app's cache folder. Android may empty that at any
   /// time, and then the download starts over.
   final Directory _folder;
+
+  /// Done when nobody uses the files. A download that was stopped takes a moment
+  /// to end, and the next one can be wanted before that.
+  Future<void> _last = Future.value();
+
+  Future<T> _inTurn<T>(Future<T> Function() work) {
+    final result = _last.then((_) => work());
+    _last = result.then((_) {}, onError: (_) {});
+    return result;
+  }
 
   File _apkOf(UpdateNote note) =>
       File('${_folder.path}/${note.build}-${note.sha256.substring(0, 12)}.apk');
@@ -42,9 +52,9 @@ final class UpdateDownload {
     UpdateNote note,
     SyncStorage storage, {
     void Function(int arrived)? onProgress,
-  }) async {
+  }) => _inTurn(() async {
     if (find(note) case final apk?) return apk;
-    await dropAllBut(note);
+    await _dropAllBut(note);
     final part = _partOf(note);
     try {
       await _folder.create(recursive: true);
@@ -54,10 +64,10 @@ final class UpdateDownload {
     } on StorageException {
       rethrow;
     } catch (_) {
-      await dropAllBut(null);
+      await _dropAllBut(null);
       rethrow;
     }
-  }
+  });
 
   static Future<void> _getRest(
     File part,
@@ -104,7 +114,9 @@ final class UpdateDownload {
 
   /// Deletes what is here of all updates but [note]. If that fails, it is up to
   /// the next time, or to Android.
-  Future<void> dropAllBut(UpdateNote? note) async {
+  Future<void> dropAllBut(UpdateNote? note) => _inTurn(() => _dropAllBut(note));
+
+  Future<void> _dropAllBut(UpdateNote? note) async {
     final kept = [
       if (note != null) ...[_apkOf(note).path, _partOf(note).path],
     ];

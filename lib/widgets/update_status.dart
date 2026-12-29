@@ -1,11 +1,17 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../updates/update_download.dart';
+import '../updates/update_note.dart';
 import '../updates/updater.dart';
+import 'action_state.dart';
 
-/// Only a phone installs an update by itself. The app on a Mac is replaced by
-/// hand.
-bool get _isPhone => defaultTargetPlatform == TargetPlatform.android;
+/// Only a phone gets and installs an update by itself. The app on a Mac is
+/// replaced by hand.
+bool get canGetUpdates => defaultTargetPlatform == TargetPlatform.android;
 
 /// Whether updates are sent from here. A release is made on a Mac.
 bool get canSendUpdates => defaultTargetPlatform == TargetPlatform.macOS;
@@ -14,13 +20,16 @@ bool get canSendUpdates => defaultTargetPlatform == TargetPlatform.macOS;
 String sizeText(int bytes) => '${(bytes / 1e6).toStringAsFixed(1)} MB';
 
 /// What to call it in a sentence.
-String get thisDeviceName => _isPhone ? 'This phone' : 'This Mac';
+String get thisDeviceName => canGetUpdates ? 'This phone' : 'This Mac';
 
-/// Whether there is an update, in a few words.
+/// Whether there is an update and how far it is, in a few words.
 String updateStatus(Updater updater) {
   if (!updater.isConnected) return 'Updates come through sync, which is off';
-  if (updater.update case final update?) {
-    return 'Version ${update.version} is available';
+  if (updater.update case UpdateNote(:final version)) {
+    if (updater.isReady) return 'Version $version is ready to install';
+    if (updater.isDownloading) return 'Downloading version $version';
+    if (updater.isWanted) return "Version $version isn't all here yet";
+    return 'Version $version is available';
   }
   if (updater.isUnreadable) {
     return "The last update can't be read, and has to be sent again";
@@ -28,8 +37,53 @@ String updateStatus(Updater updater) {
   return updater.isBehind ? 'Another device has a newer version' : 'Up to date';
 }
 
+/// What to say about an update that didn't get here.
+String? updateProblem(Object error) => switch (error) {
+  UpdateDamaged() =>
+    "What has arrived isn't the update that was sent, so it was deleted. Try "
+        'again. If that happens once more, send it again from the Mac.',
+  FileSystemException() =>
+    "The update couldn't be saved on this phone. Its storage may be full. Your "
+        'journal is as it was.',
+  _ => explain(error),
+};
+
+/// How far the download of an update is.
+class UpdateProgress extends StatelessWidget {
+  const UpdateProgress({
+    super.key,
+    required this.update,
+    required this.arrived,
+  });
+
+  final UpdateNote update;
+
+  /// How many bytes of it are here.
+  final int arrived;
+
+  @override
+  Widget build(BuildContext context) {
+    // Checking all of it takes a moment.
+    final hasArrived = arrived >= update.size;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        LinearProgressIndicator(
+          value: arrived == 0 || hasArrived ? null : arrived / update.size,
+        ),
+        Text(
+          hasArrived
+              ? 'Checking what has arrived'
+              : '${sizeText(arrived)} of ${sizeText(update.size)}',
+        ),
+      ],
+    );
+  }
+}
+
 /// How to get a newer version without any help from this one.
-String get updateByHand => _isPhone
+String get updateByHand => canGetUpdates
     ? 'Connect this phone to the Mac with a cable, and install the new version '
           'from there with adb install -r. The README says how. Never uninstall '
           'Privatium for that, as it deletes the journal on this phone.'
@@ -52,6 +106,8 @@ class UpdateCard extends StatelessWidget {
     builder: (context, _) {
       final update = updater.update;
       if (update == null || !updater.isOffered) return const SizedBox.shrink();
+      final hasBegun =
+          updater.isDownloading || updater.isWanted || updater.isReady;
       return Card.outlined(
         margin: const EdgeInsets.only(bottom: 16),
         child: Padding(
@@ -65,19 +121,32 @@ class UpdateCard extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               // The page has all of it.
-              if (update.news.isNotEmpty)
+              if (!hasBegun && update.news.isNotEmpty)
                 Text(update.news, maxLines: 6, overflow: TextOverflow.ellipsis),
+              if (!hasBegun && canGetUpdates) Text(sizeText(update.size)),
+              if (updater.isDownloading)
+                UpdateProgress(update: update, arrived: updater.arrived),
               OverflowBar(
                 spacing: 8,
                 children: [
                   FilledButton.tonal(
-                    onPressed: onOpen,
-                    child: Text(_isPhone ? 'Update' : 'How to update'),
+                    onPressed: () {
+                      if (canGetUpdates && !hasBegun) {
+                        unawaited(updater.download());
+                      }
+                      onOpen();
+                    },
+                    child: Text(switch (hasBegun) {
+                      _ when !canGetUpdates => 'How to update',
+                      true => 'Show',
+                      false => 'Update',
+                    }),
                   ),
-                  TextButton(
-                    onPressed: updater.later,
-                    child: const Text('Later'),
-                  ),
+                  if (!updater.isDownloading)
+                    TextButton(
+                      onPressed: updater.later,
+                      child: const Text('Later'),
+                    ),
                 ],
               ),
             ],

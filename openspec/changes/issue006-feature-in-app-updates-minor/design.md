@@ -106,7 +106,7 @@ What has to outlive the app is in the `meta` table, which needs no change of the
 | --- | --- | --- |
 | `sync.update` | The MD5 of the note, and what was in it or that it can't be read | With the note. Joining another journal deletes all `sync.` rows |
 | `update.later` | For which build "Later" was tapped, and until when | When it is replaced |
-| `update.wanted` | For which build "Update" was tapped | On cancel, once the APK is there and checked, or with a newer note |
+| `update.wanted` | For which build "Update" was tapped | On cancel, once the APK is there and checked, with a newer note, or if another try would have to start over |
 | `update.seen` | The version that this journal was last opened with | When it is replaced |
 
 Why the last install didn't work is only in memory, for the unlock screen. There is nothing private in it.
