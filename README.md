@@ -35,7 +35,7 @@ Every plugin supports Swift Package Manager, so the macOS build doesn't need Coc
 
 Sync needs a Google Cloud project of your own. Set it up in Personal mode: then only the account that made it can sign in, Google doesn't have to verify the app, and a sign-in doesn't end after 7 days. Turn on the Google Drive API in it, and make two OAuth clients:
 
-- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with. Google knows the app by these two, so there is nothing to build in.
+- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with (see Release builds). Google knows the app by these two, so there is nothing to build in. A debug build has another key, so it needs one more client to sync.
 - One of the type **Desktop app**, for macOS. Put what it gives you in a file named `.env.google` in the root of this repository. Git ignores that file.
 
 ```sh
@@ -46,6 +46,34 @@ GOOGLE_DESKTOP_CLIENT_SECRET=...
 Then add `--dart-define-from-file=.env.google` to `flutter run` and `flutter build`. Without it, the app works but can't sync on a Mac.
 
 The only scope that the app asks for is `drive.appdata`: a hidden folder of its own, and none of the other files in someone's Drive.
+
+## Release builds
+
+Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs.
+
+**For Android**, make a key first, once. It is what tells your phone that an update really comes from you.
+
+```sh
+tool/android_key.sh
+```
+
+This asks you for a password, puts the key in `Privatium-key` in your home folder, and tells the build about it in `android/key.properties`, which Git ignores. It ends with the SHA-1 that the Android client in your Google Cloud project needs. Keep a copy of that folder and the password somewhere else.
+
+```sh
+flutter build apk --release --target-platform android-arm64
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the phone was signed with another key. **Don't uninstall it to get past that: this deletes the journal on the phone.** Build it with the right key instead.
+
+**For macOS**, quit Privatium, build it, and copy it to your Applications folder:
+
+```sh
+flutter build macos --release --dart-define-from-file=.env.google
+ditto build/macos/Build/Products/Release/Privatium.app /Applications/Privatium.app
+```
+
+It is signed without an Apple account, which is enough for the Mac that built it. A new version finds the journal of the last one.
 
 ## Run the required checks
 

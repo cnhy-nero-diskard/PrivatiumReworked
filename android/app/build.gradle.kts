@@ -1,7 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The key for release builds. tool/android_key.sh makes it, and Git ignores this file.
+val key = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.reader().use { load(it) }
+}
+gradle.taskGraph.whenReady {
+    if (key.isEmpty && hasTask(":app:validateSigningRelease")) {
+        throw GradleException(
+            "There is no key to sign a release build with. See Release builds in the README.")
+    }
 }
 
 android {
@@ -30,11 +44,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = key.getProperty("storeFile")?.let { file(it) }
+            storePassword = key.getProperty("storePassword")
+            keyAlias = key.getProperty("keyAlias")
+            keyPassword = key.getProperty("storePassword")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without that key, the build fails. It must not fall back to the debug key: Android
+            // refuses such an update, and uninstalling the app first deletes the journal.
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
