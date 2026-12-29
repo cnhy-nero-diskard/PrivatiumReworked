@@ -92,8 +92,10 @@ String _whyNotInstalled(
   InstallProblem.cancelled =>
     'Nothing was installed. You can try again at any time.',
   InstallProblem.blocked =>
-    'Android has blocked the update. That can be Play Protect, or a setting '
-        'of this phone.',
+    'Android has blocked the update. That can be a setting of this phone, or '
+        "Play Protect, which asks about versions that it hasn't seen before. "
+        'You can try again, and let it scan the app. That sends the app to '
+        'Google, but nothing of your journal.',
   InstallProblem.unverified =>
     "Android couldn't verify who has made this version, so nothing was "
         "installed. Either this phone couldn't connect to check that, or "

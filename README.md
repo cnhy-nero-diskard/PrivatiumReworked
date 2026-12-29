@@ -127,6 +127,8 @@ The app for the Mac is signed without an Apple account, which is enough for the 
 
 Your phone finds the update with its next sync, and says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to. This works from version 1.1.0 on.
 
+Google's Play Protect may then ask whether to scan the app, as it has never seen your build before. "Scan app" sends the app to Google, but nothing of your journal. "Install without scanning" is under "More details", and wants your fingerprint or PIN. Answer before you open Privatium again, or it counts as a no, and you have to start the update once more.
+
 You can always do it by hand too, with a cable:
 
 ```sh

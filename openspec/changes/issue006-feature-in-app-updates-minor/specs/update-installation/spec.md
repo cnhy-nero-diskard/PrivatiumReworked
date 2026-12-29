@@ -148,6 +148,11 @@ If an install doesn't happen, the app SHALL say why and what to do, already on t
 - **WHEN** there isn't enough space for the download or the install
 - **THEN** the app says so, and the journal is as it was
 
+#### Scenario: Play Protect says no
+
+- **WHEN** Play Protect doesn't let the update through, or nobody answers its question whether to scan it
+- **THEN** the app says that the update was blocked, what Play Protect may have to do with it, and how to update by hand
+
 #### Scenario: The developer isn't verified
 
 - **WHEN** Android refuses the update because it couldn't verify the developer

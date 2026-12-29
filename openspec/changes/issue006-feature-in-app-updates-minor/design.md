@@ -163,11 +163,11 @@ The intent for the results names the receiver, which isn't exported, and is muta
 
 ### 11. Unlocking takes the install back
 
-Android's question can be left open for as long as someone likes, and answering it while the journal is open would end the app in the middle of a sentence. So the updater abandons the session as soon as the vault unlocks, and goes back to "ready". The APK is still there, so trying again costs nothing. Sessions that are left over from before are abandoned when the app starts, as each takes as much space as the APK.
+Android's question can be left open for as long as someone likes, and answering it while the journal is open would end the app in the middle of a sentence. So the updater abandons the session as soon as the vault unlocks, and goes back to "ready". The APK is still there, so trying again costs nothing. Android also takes its question away without an answer, when someone goes to the home screen and comes back by the app's icon. It doesn't say so, and the unlock screen can't tell. So it says there what to do if the question is gone, which is to unlock the journal. Sessions that are left over from before are abandoned when the app starts, as each takes as much space as the APK.
 
 ### 12. The permission comes first, and the wish is remembered
 
-If `canRequestPackageInstalls()` is false, "Update" saves what is open, writes `update.wanted` and opens the setting for this app. Android 11 was reported to end the app when that changes. After the next unlock, the updater goes on if the wish is still there and Android allows it by now. If not, it forgets the wish and doesn't open the setting by itself. A download that was cut off goes on by the same row.
+If `canRequestPackageInstalls()` is false, "Update" says why Android has to allow it first, with the button "Open the setting". That one saves what is open, writes `update.wanted` and opens the setting for this app. Android 11 was reported to end the app when that changes. After the next unlock, the updater goes on if the wish is still there and Android allows it by now. If not, it forgets the wish and doesn't open the setting by itself. A download that was cut off goes on by the same row.
 
 The wish only reaches as far as "ready". From there, the app goes on to the install by itself only while the page of the update is on screen, which it never is right after an unlock. Otherwise someone who says no to Android and unlocks the journal would be locked out and asked again.
 
@@ -178,6 +178,7 @@ Asking before the download means that nobody downloads 29 MB for nothing.
 | Android's status | In words |
 | --- | --- |
 | `ABORTED` with `DEVELOPER_VERIFICATION_FAILURE_REASON` | The developer couldn't be verified: the registration with Google, or no connection to check it |
+| `ABORTED` with a message that begins with `INSTALL_FAILED_VERIFICATION_` | The same as for `BLOCKED` |
 | `ABORTED` | Nothing was installed. Try again at any time |
 | `BLOCKED` | Android or Play Protect has blocked it |
 | `STORAGE`, or no room for the session | Free some space |
@@ -185,6 +186,8 @@ Asking before the download means that nobody downloads 29 MB for nothing.
 | Anything else | Android's own message, and how to update by hand |
 
 An app that targets API 36 gets the verification reason only as an extra of `ABORTED`, after the question. So looking at the status alone would call it cancelled. The constant is from API 36.1 and the app is compiled against 36, so its text goes into the code: `android.content.pm.extra.DEVELOPER_VERIFICATION_FAILURE_REASON`.
+
+Play Protect looks at the APK after someone has answered Android's question with yes. If it hasn't seen it before, it asks whether to scan it, and opening another app then counts as a no. Android's documentation has `BLOCKED` for a no from there. The rehearsal on Android 17 got `ABORTED`, as if the owner had cancelled it, and only the message tells the two apart.
 
 `explain()` keeps its words for a journal from a newer version. The unlock screen adds how to update by hand. The notices about sync get a flag that says whether an update would help, and then lead to the page of the update.
 
@@ -227,7 +230,7 @@ The tag is a lightweight one, because an annotated tag would publish the owner's
 - **[A phone blocks installs that are started by an app, as reported for some Xiaomi phones]** → The app shows Android's error and how to update by hand, and `adb install -r` works as before. The real update comes before the project rests.
 - **[Google's verification starts before the app is registered]** → Registering needs no code and can be done first. Until then, `adb` is not affected.
 - **[A release with a mistake gets on the phone, which can't go back]** → A newer release fixes it, and the copy of the journal has what was there before. The rehearsal and the release script make it less likely.
-- **[Two things are only known from documentation: how Drive answers a request for a part of a file, and what becomes of Android's question once its session is abandoned]** → The first only shows after a lost connection in real use, where the worst case is a download that starts over. The rehearsal tries the second.
+- **[Two things are only known from documentation: how Drive answers a request for a part of a file, and what becomes of Android's question once its session is abandoned]** → The first only shows after a lost connection in real use, where the worst case is a download that starts over. The rehearsal has tried the second: whoever still answers with yes installs nothing.
 - **[The copy takes as much space as the journal, and a full phone can't open the journal after an update]** → The unlock screen says so, and nothing has changed. Changing tables without a copy would be worse.
 - **[Entries that were deleted live on in the copy]** → For 30 days at most, encrypted, and the README says so.
 - **[A clock that jumps ahead deletes the copy early]** → Accepted. The copy is only a safety net.

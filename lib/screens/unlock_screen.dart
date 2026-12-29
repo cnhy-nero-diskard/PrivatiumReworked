@@ -110,10 +110,12 @@ class _UnlockScreenState extends State<UnlockScreen>
   List<Widget> get _aboutUpdate {
     if (widget.updater.installing case final version?) {
       return [
+        // Android takes its question away if someone goes elsewhere meanwhile,
+        // and doesn't say so.
         Text(
           'Android asks whether to install version $version. When that is done, '
-          'open Privatium again. If you unlock your journal now, nothing is '
-          'installed.',
+          'open Privatium again. If the question is gone, or you have changed '
+          'your mind, just unlock your journal. Then nothing is installed.',
         ),
       ];
     }

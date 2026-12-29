@@ -148,6 +148,7 @@ final class AndroidInstaller implements AppInstaller {
           NotInstalled(
             _problemOf(
               result['status']! as int,
+              result['message'] as String?,
               isUnverified: result['isUnverified']! as bool,
             ),
             result['message'] as String?,
@@ -157,14 +158,20 @@ final class AndroidInstaller implements AppInstaller {
 
   /// These are the numbers of PackageInstaller.STATUS_FAILURE and the others
   /// like it.
-  static InstallProblem _problemOf(int status, {required bool isUnverified}) =>
-      switch (status) {
-        // It looks as if someone had said no, but nobody was asked.
-        3 when isUnverified => InstallProblem.unverified,
-        3 => InstallProblem.cancelled,
-        2 => InstallProblem.blocked,
-        6 => InstallProblem.noSpace,
-        7 => InstallProblem.systemTooOld,
-        _ => InstallProblem.other,
-      };
+  static InstallProblem _problemOf(
+    int status,
+    String? message, {
+    required bool isUnverified,
+  }) => switch (status) {
+    // It looks as if someone had said no, but nobody was asked.
+    3 when isUnverified => InstallProblem.unverified,
+    // So does this, but it was Play Protect that has said no.
+    3 when message?.startsWith('INSTALL_FAILED_VERIFICATION_') ?? false =>
+      InstallProblem.blocked,
+    3 => InstallProblem.cancelled,
+    2 => InstallProblem.blocked,
+    6 => InstallProblem.noSpace,
+    7 => InstallProblem.systemTooOld,
+    _ => InstallProblem.other,
+  };
 }

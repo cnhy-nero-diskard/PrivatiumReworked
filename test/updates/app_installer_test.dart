@@ -93,19 +93,22 @@ void main() {
     final heard = <(int, InstallProblem, String?)>[];
     installer.listen((id, it) => heard.add((id, it.problem, it.message)));
     addTearDown(() => channel.setMethodCallHandler(null));
-    Future<void> say(int status, {bool isUnverified = false}) =>
-        messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(
-            MethodCall('notInstalled', {
-              'session': 7,
-              'status': status,
-              'message': 'INSTALL_FAILED',
-              'isUnverified': isUnverified,
-            }),
-          ),
-          null,
-        );
+    Future<void> say(
+      int status, {
+      String? message = 'INSTALL_FAILED',
+      bool isUnverified = false,
+    }) => messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        MethodCall('notInstalled', {
+          'session': 7,
+          'status': status,
+          'message': message,
+          'isUnverified': isUnverified,
+        }),
+      ),
+      null,
+    );
     // In the order of PackageInstaller.STATUS_FAILURE and the others.
     for (var status = 1; status <= 8; status++) {
       await say(status);
@@ -125,6 +128,29 @@ void main() {
       ])
         (7, problem, 'INSTALL_FAILED'),
     ]);
+
+    // Android has the same number for more than one of them.
+    heard.clear();
+    const failure = 'INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed';
+    for (final message in [
+      'INSTALL_FAILED_ABORTED: User rejected permissions',
+      null,
+      failure,
+      'INSTALL_FAILED_VERIFICATION_TIMEOUT',
+    ]) {
+      await say(3, message: message);
+    }
+    await say(3, message: failure, isUnverified: true);
+    expect(
+      [for (final (_, problem, _) in heard) problem],
+      const [
+        InstallProblem.cancelled,
+        InstallProblem.cancelled,
+        InstallProblem.blocked,
+        InstallProblem.blocked,
+        InstallProblem.unverified,
+      ],
+    );
     expect(native, contains('"notInstalled"'));
     expect(inNative(r'^ +"(\w+)" to '), {
       'session',

@@ -380,6 +380,24 @@ With [issue 6](https://github.com/cnhy-nero-diskard/PrivatiumReworked/issues/6),
   - Checked with the code of both versions, which took turns on the same files. 1.1.0 joined a journal that 1.0.1 had made, wrote in it, and sent a real APK. Then 1.0.1 went on for eight weeks, on its own device and on one that joined later: it wrote, synced, sent everything again and changed the password. All entries got to all devices without a problem. None of its 78 requests was about the update, whose files stayed as they were, byte for byte. Back in 1.1.0, the update was still there, and the devices with 1.0.1 were listed without a version.
 - [x] An update gets from the Mac to a phone, and leaves the journal as it was
   - Rehearsed with release builds, in emulators with Android 15 and 17: a Mac app with an id of its own sent updates, and the app in the emulator went from 1.1.0 to a made-up 1.5.0. `tool/rehearsal/` puts a folder in the place of Google Drive, which a script carried from one to the other. The script also operated both apps. The one in the emulator found the update with its next sync, and downloaded nothing before someone had tapped “Update”. An entry that was written without a connection right before the install was still sent. Afterwards the fingerprint, the password and the recovery code opened the journal, all entries were there, and sync went on. The app said once what was new, also in the versions that had been skipped. The APK and Android’s part of the install were gone, and the Mac listed the phone with its new version.
+- [x] What can go wrong with an update costs nothing but another try
+  - Rehearsed in the same two emulators. After each of these, the journal opened with all entries, and an update still worked.
+
+| What happened | What the app did |
+| --- | --- |
+| Someone came back from Android’s setting without allowing installs | Nothing was downloaded, and the update was offered as before |
+| The app ended while that setting was open | It went on with the update after the next unlock |
+| The connection was lost after 5 MB | It said so, and went on after 5 MB |
+| The journal locked after 14 MB | It went on by itself after the next unlock |
+| An even newer version was sent | It deleted the older APK, and offered the newer one |
+| There was no room for the download, or later for the install | It said so |
+| The APK was damaged, another app, signed with another key, or not newer than the installed one | It said which of these it was and deleted it. Android never got to see it |
+| Someone answered Android’s question with no | The unlock screen said that nothing was installed, and nothing started again by itself |
+| Someone left the question open and unlocked the journal | The install was taken back. Answering with yes after that did nothing |
+| The app ended while the question was open (only tried on Android 17) | The install was given up at the next start |
+| Play Protect stopped it (only on Android 17, as the other emulator has no Google Play) | It said that the update was blocked, and what Play Protect may have to do with it |
+
+The rehearsal has also changed two things. Android calls it cancelled when Play Protect stops an install, and so did the app. And Android takes its question away when someone comes back by the app’s icon, so the unlock screen now says what to do then. In Play Protect’s own question, “Scan app” wasn’t tried, as it sends the app to Google.
 
 ## Two-device sync test plan
 
