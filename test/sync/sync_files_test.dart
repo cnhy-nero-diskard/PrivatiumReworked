@@ -68,6 +68,12 @@ void main() {
       _file('ops.$_a.000000000003.enc.part'),
       _file('ops.somebody.000000000003.enc'),
       _file('snap.$_a.$_stamp'),
+      _file(SyncFileName.update),
+      _file(SyncFileName.updateApk(5)),
+      _file(SyncFileName.updateApk(12)),
+      _file('update.13.apk'),
+      _file('update.000000000014.apk.part'),
+      _file('update.000000000015.enc'),
       _file('notes.txt'),
     ]);
     expect(folder.keyring!.name, 'keyring.enc');
@@ -80,6 +86,8 @@ void main() {
     // The newest first, by when it was added and not by its name.
     expect(folder.snapshots.first.name, startsWith('snap.$_b'));
     expect(folder.snapshots, hasLength(2));
+    expect(folder.update!.name, 'update.enc');
+    expect(folder.updateApks.keys, [5, 12]);
   });
 
   group('a file with changes', () {

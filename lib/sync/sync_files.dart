@@ -21,6 +21,10 @@ abstract final class SyncFileName {
   /// What the newest version of the app is. See UpdateNote.
   static const update = 'update.enc';
 
+  /// The app itself, as Android installs it. This one isn't sealed.
+  static String updateApk(int build) =>
+      'update.${'$build'.padLeft(12, '0')}.apk';
+
   /// The id of the device that wrote the snapshot called [name].
   static String deviceOfSnapshot(String name) => name.split('.')[1];
 }
@@ -43,6 +47,10 @@ final class SyncFolder {
       snapshots
         ..add(file)
         ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    } else if (file.name == SyncFileName.update) {
+      update = file;
+    } else if (_updateApk.firstMatch(file.name) case final match?) {
+      updateApks[int.parse(match[1]!)] = file;
     }
   }
 
@@ -52,6 +60,7 @@ final class SyncFolder {
   static final _snapshot = RegExp(
     '^snap\\.$_uuid\\.[0-9]{15}-[0-9a-f]{4}-$_uuid\\.enc\$',
   );
+  static final _updateApk = RegExp(r'^update\.([0-9]{12})\.apk$');
 
   StoredFile? keyring;
 
@@ -63,6 +72,12 @@ final class SyncFolder {
 
   /// The newest first.
   final snapshots = <StoredFile>[];
+
+  /// The note about the newest version of the app.
+  StoredFile? update;
+
+  /// The versions of the app, by their build numbers.
+  final updateApks = <int, StoredFile>{};
 
   bool hasOps(String deviceId, int seq) =>
       ops[deviceId]?.containsKey(seq) ?? false;

@@ -8,6 +8,7 @@ import '../data/ids.dart';
 import '../data/journal_database.dart';
 import '../data/merge.dart';
 import '../data/records.dart';
+import '../updates/update_note.dart';
 import 'hlc.dart';
 import 'sealed_file.dart';
 import 'sync_files.dart';
@@ -15,6 +16,10 @@ import 'sync_files.dart';
 /// What a device has said about itself, and the MD5 of the file that says it. That
 /// is null if version 1.0.1 or older has read it, which didn't keep that.
 typedef KnownDevice = ({DeviceInfo info, String? md5});
+
+/// What update.enc says, and the MD5 of that file. The note is null if it can't
+/// be read, so that it has to be sent again.
+typedef KnownUpdate = ({UpdateNote? note, String md5});
 
 /// What sync reads from the journal and writes in it.
 final class JournalSync {
@@ -406,6 +411,7 @@ final class JournalSync {
   static const _signInRow = '${_rows}sign_in';
   static const _lastRow = '${_rows}last';
   static const _clocksRow = '${_rows}clocks';
+  static const _updateRow = '${_rows}update';
 
   /// What the snapshots cover that were read or written here, by their names. It
   /// is null for one that is damaged.
@@ -467,6 +473,28 @@ final class JournalSync {
 
   Future<void> forgetDevice(String id) =>
       _database.deleteMeta('$_deviceRow$id');
+
+  /// What the shared folder said about the newest version of the app when this
+  /// has last looked. Null if there was nothing.
+  Future<KnownUpdate?> update() async {
+    final row = await _database.readMeta(_updateRow);
+    if (row == null) return null;
+    final json = jsonDecode(row) as Map<String, Object?>;
+    return (
+      note: switch (json['note']) {
+        final Map<String, Object?> note => UpdateNote.fromJson(note),
+        _ => null,
+      },
+      md5: json['md5']! as String,
+    );
+  }
+
+  Future<void> rememberUpdate(KnownUpdate? update) => update == null
+      ? _database.deleteMeta(_updateRow)
+      : _database.writeMeta(
+          _updateRow,
+          jsonEncode({'md5': update.md5, 'note': update.note?.toJson()}),
+        );
 
   /// What gets into the shared folder without asking anyone. Null while sync is
   /// off.

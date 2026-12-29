@@ -9,6 +9,7 @@ import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/hlc.dart';
+import 'package:privatium/sync/journal_sync.dart';
 import 'package:privatium/sync/sealed_changes.dart';
 import 'package:privatium/sync/sealed_file.dart';
 import 'package:privatium/sync/storage.dart';
@@ -20,6 +21,7 @@ import 'package:privatium/vault/vault_crypto.dart';
 import '../support/import_files.dart';
 import '../support/memory_storage.dart';
 import '../support/sync_device.dart';
+import '../support/updates.dart';
 
 Matcher _fails(StorageProblem problem) => throwsA(
   isA<StorageException>().having((error) => error.problem, 'problem', problem),
@@ -1620,6 +1622,181 @@ void main() {
       };
       await b.run();
       expect(utf8.decode(b.keyring.shared), 'the keyring');
+    });
+  });
+
+  group('a new version of the app:', () {
+    late SyncDevice mac, phone;
+
+    setUp(() async {
+      mac = device();
+      phone = device();
+      await mac.write('one');
+      await mac.run();
+    });
+
+    test('is found before anything else is done', () async {
+      final note = folder.putUpdate(sealer);
+      final found = <KnownUpdate?>[];
+      late List<String> requests;
+      final problems = await phone
+          .engine(
+            onUpdate: (update) {
+              found.add(update);
+              requests = [...phone.storage.requests];
+            },
+          )
+          .sync();
+      expect(problems, isEmpty);
+      expect(found.single!.note, note);
+      expect(requests, ['list', 'read update.enc']);
+      expect(await phone.sync.update(), found.single);
+      expect(await phone.shown(), ['Title: one']);
+    });
+
+    test('is found if only that one can read the keyring', () async {
+      await phone.run();
+      final note = folder.putUpdate(sealer);
+      folder['keyring.enc'].bytes = utf8.encode('newer');
+      await expectLater(
+        phone.run(),
+        throwsA(
+          isA<KeyringUnreadable>().having((it) => it.isNewer, 'newer', isTrue),
+        ),
+      );
+      expect((await phone.sync.update())!.note, note);
+    });
+
+    test('is found if only that one can read the changes', () async {
+      await phone.run();
+      await mac.write('two');
+      await mac.run();
+      folder[folder.ops.last].bytes[4] = 2;
+      final note = folder.putUpdate(sealer);
+      final [problem] = await phone.run();
+      expect(
+        (problem as UnreadableChanges).reason,
+        SealedFileProblem.newerVersion,
+      );
+      expect((await phone.sync.update())!.note, note);
+    });
+
+    test('its note is read once', () async {
+      final note = folder.putUpdate(sealer);
+      await phone.run();
+      phone.storage.requests.clear();
+      final found = <KnownUpdate?>[];
+      await phone.engine(onUpdate: found.add).sync();
+      expect(phone.storage.requests, ['list']);
+      expect(found, isEmpty);
+      expect((await phone.sync.update())!.note, note);
+
+      final next = folder.putUpdate(sealer, version: '1.3.0', build: 6);
+      await phone.engine(onUpdate: found.add).sync();
+      expect(found.single!.note, next);
+      expect((await phone.sync.update())!.note, next);
+    });
+
+    test('is forgotten when it is gone', () async {
+      folder.putUpdate(sealer);
+      await phone.run();
+      folder.removeUpdates();
+      final found = <KnownUpdate?>[];
+      for (var times = 0; times < 2; times++) {
+        await phone.engine(onUpdate: found.add).sync();
+      }
+      expect(found, [null]);
+      expect(await phone.sync.update(), isNull);
+    });
+
+    test('holds nothing up if its note is damaged', () async {
+      folder.putUpdate(sealer);
+      folder['update.enc'].bytes[100] ^= 1;
+      await phone.write('two');
+      expect(await phone.run(), isEmpty);
+      expect(await phone.shown(), ['Title: one', 'Title: two']);
+      expect(await mac.run(), isEmpty);
+      expect(await mac.shown(), ['Title: one', 'Title: two']);
+
+      expect((await phone.sync.update())!.note, isNull);
+      phone.storage.requests.clear();
+      await phone.run();
+      expect(phone.storage.requests, ['list']);
+      // It only has to be sent again.
+      final note = folder.putUpdate(sealer);
+      await phone.run();
+      expect((await phone.sync.update())!.note, note);
+    });
+
+    test('nor if its note can not be fetched', () async {
+      final note = folder.putUpdate(sealer);
+      for (final problem in [StorageProblem.refused, StorageProblem.missing]) {
+        phone.storage.before = (request) {
+          if (request == 'read update.enc') throw StorageException(problem);
+        };
+        final text = await phone.write(problem.name);
+        expect(await phone.run(), isEmpty);
+        expect(await phone.shown(), contains('Title: ${problem.name}'));
+        expect(await phone.sync.update(), isNull);
+        await phone.delete(text);
+      }
+      // The next sync tries again.
+      phone.storage.before = null;
+      await phone.run();
+      expect((await phone.sync.update())!.note, note);
+    });
+
+    test('nor if someone is leaving', () async {
+      final note = folder.putUpdate(sealer);
+      phone.storage.requests.clear();
+      await phone.engine(isLeaving: true).sync();
+      expect(phone.storage.requests, isNot(contains('read update.enc')));
+      expect(await phone.sync.update(), isNull);
+      await phone.run();
+      expect((await phone.sync.update())!.note, note);
+    });
+
+    test('a sync can still be stopped there', () async {
+      folder.putUpdate(sealer);
+      final engine = phone.engine();
+      phone.storage
+        ..requests.clear()
+        ..after = (request) {
+          if (request == 'read update.enc') engine.stop();
+        };
+      await expectLater(engine.sync(), throwsA(isA<SyncStopped>()));
+      expect(phone.storage.requests, ['list', 'read update.enc']);
+      expect(await phone.sync.update(), isNull);
+    });
+
+    test('says nothing about whose folder it is', () async {
+      await phone.run();
+      folder.putUpdate(sealer);
+      // Google has deleted everything, and then an update was sent.
+      folder.files.removeWhere((file) => !file.name.startsWith('update.'));
+      folder['update.enc'].bytes[100] ^= 1;
+      expect(await phone.run(), isEmpty);
+      expect(folder.names, containsAll(['keyring.enc', 'update.enc']));
+      final other = device();
+      expect(await other.run(), isEmpty);
+      expect(await other.shown(), ['Title: one']);
+    });
+
+    test('is left alone by everything else', () async {
+      folder.putUpdate(sealer);
+      final before = {
+        for (final file in folder.files)
+          if (file.name.startsWith('update.')) file.name: [...file.bytes],
+      };
+      folder.pass(const Duration(days: 31));
+      await phone.write('two');
+      await settle([mac, phone]);
+      await phone.engine(sendsAll: true).sync();
+      expect(before, hasLength(2));
+      expect({
+        for (final file in folder.files)
+          if (file.name.startsWith('update.')) file.name: file.bytes,
+      }, before);
     });
   });
 

@@ -29,8 +29,11 @@ final class FixedKeyring implements SyncedKeyring {
 
   @override
   Future<void> mergeKeyring(Uint8List shared) async {
-    if (utf8.decode(shared) == 'damaged') {
-      throw const KeyringUnreadable('damaged');
+    switch (utf8.decode(shared)) {
+      case 'damaged':
+        throw const KeyringUnreadable('damaged');
+      case 'newer':
+        throw const KeyringUnreadable('newer', isNewer: true);
     }
     this.shared = shared;
   }
@@ -70,6 +73,7 @@ final class SyncDevice {
     bool isLeaving = false,
     bool sendsAll = false,
     void Function(SyncProgress progress)? onProgress,
+    void Function(KnownUpdate? update)? onUpdate,
   }) => SyncEngine(
     journal: sync,
     sealer: sealer,
@@ -79,6 +83,7 @@ final class SyncDevice {
     isLeaving: isLeaving,
     sendsAll: sendsAll,
     onProgress: onProgress,
+    onUpdate: onUpdate,
     now: now,
   );
 

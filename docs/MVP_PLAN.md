@@ -87,8 +87,12 @@ Everything lives in the hidden appDataFolder. Names are flat, and the app lists 
 | device.\<deviceId>.enc | Each device. Again after an update of the app, or when it has a new name | Device name and platform, and the version and build number of the app, encrypted. Up to 1.0.1, the last two are missing |
 | ops.\<deviceId>.\<seq>.enc | Each device, append only | A batch of changed records. seq is 12 digits, zero padded, starts at 1, never reused |
 | snap.\<deviceId>.\<hlc>.enc | Any device, now and then | Every live record and tombstone, plus the per-device seq it covers |
+| update.enc | The Mac, whenever it sends a new version of the app. There is one, and it is replaced | The update note: which version that is, what’s new in it, and the size and hash of its file |
+| update.\<build>.apk | The Mac, before the note | That version of the app, as Android installs it. build is the build number, 12 digits, zero padded. This is the only file that isn’t encrypted |
 
 deviceId is a random UUID made at first launch. It says nothing about the device.
+
+The two update files came with version 1.1.0 (decided on Dec 29, 2026, issue 6). An app that doesn’t know them, or any other name, leaves them alone.
 
 ### Encrypted file layout
 
@@ -143,6 +147,7 @@ This replaces the first version of the rule (decided on Dec 28, 2026). That one 
 5. **Repair:** Google deletes the whole app folder when someone removes Privatium from their Drive. A device that misses files it has already read or written uploads what is missing again: keyring.enc, its device record and a snapshot. That goes before its own changes, and is read before anyone’s. A device that is stopped at a gap goes on from a snapshot that covers it. A keyring.enc that is damaged or missing is only replaced if the folder has this journal in it, or nothing else at all. One file that opens with this journal’s key shows that. If none does, the device writes nothing and says so.
 6. **Two copies of a device:** a journal can be put back from a backup of the Mac, or be copied to a new one. If the next number of such a copy is taken already, or the folder doesn’t know its id, it goes on under a new id, and files that hadn’t arrived are sealed again under that. A text that someone replaced after the backup was made can come back as a conflict copy. If two copies upload for the first time within the same few seconds, they don’t notice each other. What one of them sent then stays on that device until it is changed again.
 7. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing. When the journal locks, at most 8 MiB of sealed files are kept in memory to be sent without the key. That is checked before a file is read, and the rest goes with the next sync.
+8. **Updates of the app:** as soon as a device has listed the folder, and before all the rest, it looks whether update.enc has changed, and only then reads it (decided on Dec 29, 2026, issue 6). So it finds out that there is a newer version also when only that one can read the keyring or the other files. If the note is damaged or can’t be fetched, the sync goes on without it. While someone is leaving the app, it isn’t looked at. It says nothing about whose folder this is, either.
 
 ## Key handling and unlock
 
