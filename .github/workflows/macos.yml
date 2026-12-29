@@ -1,0 +1,47 @@
+name: macOS
+
+# Not on every push, and not on main. GitHub doesn't always have a Mac to spare,
+# and cancels a job that has waited for one for 15 minutes. So this only runs for
+# pull requests that can break the build, and shouldn't be a required check. That
+# a debug build isn't the app with the real journal is tested in ci.yml too, by
+# test/privacy_rules_test.dart.
+on:
+  pull_request:
+    paths:
+      - macos/**
+      - pubspec.yaml
+      - pubspec.lock
+      - tool/check_identity.sh
+      - .github/workflows/macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # There are fewer Macs with Apple silicon than jobs that want one, which is
+    # what macos-latest means.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build macos --debug --no-pub
+      - run: tool/check_identity.sh debug build/macos/Build/Products/Debug/Privatium.app
+      # What the release build would be, without building it.
+      - run: >-
+          xcodebuild -project macos/Runner.xcodeproj -target Runner
+          -configuration Release -showBuildSettings
+          | grep -x ' *PRODUCT_BUNDLE_IDENTIFIER = io.github.cnhynerodiskard.privatium'

@@ -1,6 +1,7 @@
 name: CI
 
 # Every push to every branch. A pull request shows the result for its last commit.
+# The app for macOS has a workflow of its own: see macos.yml.
 on: push
 
 permissions:
@@ -41,28 +42,3 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter build apk --debug --no-pub
       - run: tool/check_identity.sh debug build/app/outputs/flutter-apk/app-debug.apk
-
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    # These minutes are the most expensive ones, so a newer push ends an older one.
-    concurrency:
-      group: macos-${{ github.ref }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: stable
-          flutter-version: 3.50.1
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - run: flutter build macos --debug --no-pub
-      - run: tool/check_identity.sh debug build/macos/Build/Products/Debug/Privatium.app
-      # What the release build would be, without building it.
-      - run: >-
-          xcodebuild -project macos/Runner.xcodeproj -target Runner
-          -configuration Release -showBuildSettings
-          | grep -x ' *PRODUCT_BUNDLE_IDENTIFIER = io.github.cnhynerodiskard.privatium'
