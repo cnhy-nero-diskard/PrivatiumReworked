@@ -357,8 +357,8 @@ How each privacy rule was checked, in December 2026. On Android it was the relea
 - [x] A debug build for macOS is an app of its own, “Privatium debug”, with a journal of its own
   - Checked with two builds under other names and made-up journals: the debug build got a folder of its own, and changing the tables and deleting the entries there left the file of the release build as it was.
 - [x] At most 8 MiB are kept in memory to be sent after the journal locks (Sync steps)
-- [x] Every push builds the app for Android and macOS, and checks which app each build is
-  - Built: the jobs are in `.github/workflows/ci.yml`. They passed on GitHub on Dec 29, 2026.
+- [x] GitHub builds the app for Android and macOS, and checks which app each build is
+  - Built: Android on every push, in `.github/workflows/ci.yml`. macOS in `macos.yml`, for pull requests that change its project, the packages or the check itself, and by hand. It was on every push at first, but GitHub had no Mac to spare three times in a row on Dec 29, 2026, which made `main` look broken. Every push still tests that the debug build for macOS has an id of its own.
 
 Version 1.0.1 has all of this. While it was being prepared, one more thing turned up:
 
