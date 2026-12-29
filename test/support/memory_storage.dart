@@ -130,8 +130,9 @@ final class MemoryStorage implements SyncStorage {
           folder.files.add(file);
           return _stored(_known[name] = file);
         }
-        // Only this one is ever replaced. The rest stays as it was uploaded.
-        if (name != 'keyring.enc' && !listEquals(known.bytes, bytes)) {
+        // Only these are ever replaced. The rest stays as it was uploaded.
+        final mayChange = name == 'keyring.enc' || name.startsWith('device.');
+        if (!mayChange && !listEquals(known.bytes, bytes)) {
           throw StateError('$name may not change.');
         }
         known.bytes = Uint8List.fromList(bytes);

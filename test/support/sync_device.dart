@@ -56,6 +56,9 @@ final class SyncDevice {
   final JournalDatabase database;
   final keyring = FixedKeyring();
 
+  /// What it says about itself.
+  DeviceInfo info = const DeviceInfo(name: 'Test', platform: 'test');
+
   /// How far its clock is ahead.
   Duration ahead = Duration.zero;
 
@@ -72,7 +75,7 @@ final class SyncDevice {
     sealer: sealer,
     storage: storage,
     keyring: keyring,
-    device: const DeviceInfo(name: 'Test', platform: 'test'),
+    device: info,
     isLeaving: isLeaving,
     sendsAll: sendsAll,
     onProgress: onProgress,

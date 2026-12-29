@@ -12,6 +12,10 @@ import 'hlc.dart';
 import 'sealed_file.dart';
 import 'sync_files.dart';
 
+/// What a device has said about itself, and the MD5 of the file that says it. That
+/// is null if version 1.0.1 or older has read it, which didn't keep that.
+typedef KnownDevice = ({DeviceInfo info, String? md5});
+
 /// What sync reads from the journal and writes in it.
 final class JournalSync {
   JournalSync(this._database, {this._now = DateTime.now});
@@ -427,23 +431,39 @@ final class JournalSync {
     }),
   );
 
-  /// What the devices call themselves, by their ids, as far as this one knows.
-  Future<Map<String, DeviceInfo>> devices() async {
+  /// What the devices say about themselves, by their ids, as far as this one
+  /// knows.
+  Future<Map<String, DeviceInfo>> devices() async => {
+    for (final MapEntry(:key, :value) in (await knownDevices()).entries)
+      key: value.info,
+  };
+
+  /// The same, with the files that they are from.
+  Future<Map<String, KnownDevice>> knownDevices() async {
     final rows = await explained(
       (_database.select(
         _database.meta,
       )..where((row) => row.key.like('$_deviceRow%'))).get(),
     );
+    KnownDevice read(String value) {
+      final json = jsonDecode(value) as Map<String, Object?>;
+      return (info: DeviceInfo.fromJson(json), md5: json['md5'] as String?);
+    }
+
     return {
       for (final row in rows)
-        row.key.substring(_deviceRow.length): DeviceInfo.fromJson(
-          jsonDecode(row.value) as Map<String, Object?>,
-        ),
+        row.key.substring(_deviceRow.length): read(row.value),
     };
   }
 
-  Future<void> rememberDevice(String id, DeviceInfo device) =>
-      _database.writeMeta('$_deviceRow$id', jsonEncode(device.toJson()));
+  Future<void> rememberDevice(
+    String id,
+    DeviceInfo info, {
+    required String md5,
+  }) => _database.writeMeta(
+    '$_deviceRow$id',
+    jsonEncode({...info.toJson(), 'md5': md5}),
+  );
 
   Future<void> forgetDevice(String id) =>
       _database.deleteMeta('$_deviceRow$id');

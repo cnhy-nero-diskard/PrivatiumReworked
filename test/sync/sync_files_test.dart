@@ -230,13 +230,71 @@ void main() {
     expect(snapshot.records, isEmpty);
   });
 
-  test('a device says what it is called', () {
-    const info = DeviceInfo(name: 'Phone “of” mine', platform: 'android');
-    final file = info.seal(sealer, _a);
-    final read = DeviceInfo.open(sealer, _a, file);
-    expect((read.name, read.platform), (info.name, info.platform));
-    expect(() => DeviceInfo.open(sealer, _b, file), _isDamaged);
-    // Nothing of that can be seen from outside.
-    expect(utf8.decode(file, allowMalformed: true), isNot(contains('android')));
+  group('a device', () {
+    Uint8List sealed(Map<String, Object?> json) => sealer.seal(
+      SyncFileName.device(_a),
+      SealedType.device,
+      {'device_id': _a, 'name': 'Phone', 'platform': 'android', ...json},
+    );
+
+    test('says what it is called, and which version it has', () {
+      const info = DeviceInfo(
+        name: 'Phone “of” mine',
+        platform: 'android',
+        version: '1.1.0',
+        build: 4,
+      );
+      final file = info.seal(sealer, _a);
+      expect(DeviceInfo.open(sealer, _a, file), info);
+      expect(sealer.open(SyncFileName.device(_a), SealedType.device, file), {
+        'device_id': _a,
+        'name': 'Phone “of” mine',
+        'platform': 'android',
+        'version': '1.1.0',
+        'build': 4,
+      });
+      expect(() => DeviceInfo.open(sealer, _b, file), _isDamaged);
+      // Nothing of that can be seen from outside.
+      final text = utf8.decode(file, allowMalformed: true);
+      expect(text, isNot(contains('android')));
+      expect(text, isNot(contains('1.1.0')));
+    });
+
+    test('did not say its version up to 1.0.1', () {
+      final info = DeviceInfo.open(sealer, _a, sealed({}));
+      expect(info, const DeviceInfo(name: 'Phone', platform: 'android'));
+      expect((info.version, info.build), (null, null));
+      expect(info.toJson(), {'name': 'Phone', 'platform': 'android'});
+    });
+
+    test('may say more than this version knows', () {
+      final file = sealed({
+        'version': '9.0.0',
+        'build': 90,
+        'color': 'blue',
+        'more': [1, 2],
+      });
+      expect(
+        DeviceInfo.open(sealer, _a, file),
+        const DeviceInfo(
+          name: 'Phone',
+          platform: 'android',
+          version: '9.0.0',
+          build: 90,
+        ),
+      );
+    });
+
+    test('is not known if what it says is wrong', () {
+      for (final wrong in <Map<String, Object?>>[
+        {'name': null},
+        {'platform': 1},
+        {'version': 1.1},
+        {'build': '4'},
+      ]) {
+        final file = sealed(wrong);
+        expect(() => DeviceInfo.open(sealer, _a, file), _isDamaged);
+      }
+    });
   });
 }

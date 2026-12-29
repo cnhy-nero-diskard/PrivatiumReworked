@@ -209,9 +209,17 @@ final class EncodedRecords {
   static const _mostAround = 100;
 }
 
-/// What a device calls itself.
+/// What a device says about itself.
+///
+/// Nobody else ever writes that. So more can be added without a new version of
+/// the format, and an older app leaves out what it doesn't know.
 final class DeviceInfo {
-  const DeviceInfo({required this.name, required this.platform});
+  const DeviceInfo({
+    required this.name,
+    required this.platform,
+    this.version,
+    this.build,
+  });
 
   /// Throws a [SealedFileException] if [file] isn't that.
   factory DeviceInfo.open(FileSealer sealer, String deviceId, Uint8List file) =>
@@ -224,6 +232,8 @@ final class DeviceInfo {
   factory DeviceInfo.fromJson(Map<String, Object?> json) => DeviceInfo(
     name: json['name']! as String,
     platform: json['platform']! as String,
+    version: json['version'] as String?,
+    build: json['build'] as int?,
   );
 
   Uint8List seal(FileSealer sealer, String deviceId) => sealer.seal(
@@ -232,10 +242,31 @@ final class DeviceInfo {
     {'device_id': deviceId, ...toJson()},
   );
 
-  Map<String, Object?> toJson() => {'name': name, 'platform': platform};
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'platform': platform,
+    'version': ?version,
+    'build': ?build,
+  };
 
   final String name;
   final String platform;
+
+  /// Which version of the app it has, and the build number of that. Up to 1.0.1,
+  /// it didn't say, and then both are null.
+  final String? version;
+  final int? build;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeviceInfo &&
+      other.name == name &&
+      other.platform == platform &&
+      other.version == version &&
+      other.build == build;
+
+  @override
+  int get hashCode => Object.hash(name, platform, version, build);
 }
 
 List<SyncRecord> _records(Object? json) => [

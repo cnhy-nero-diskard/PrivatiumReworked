@@ -261,22 +261,27 @@ final class SyncEngine {
     if (isTaken) await _journal.becomeNewDevice(_sealer);
   }
 
-  /// Tells the others what this device calls itself, and learns who they are.
+  /// Tells the others what this device calls itself and which version it has,
+  /// and learns the same about them.
   Future<void> _meetDevices() async {
     final me = await _journal.deviceId();
-    if (!_folder.devices.containsKey(me)) {
+    final known = await _journal.knownDevices();
+    // Again after an update of the app, or if the device has got a new name.
+    if (known[me]?.info != _device ||
+        known[me]?.md5 != _folder.devices[me]?.md5) {
       await _write(SyncFileName.device(me), _device.seal(_sealer, me));
+      final StoredFile(:md5) = _folder.devices[me]!;
+      await _journal.rememberDevice(me, _device, md5: md5);
     }
-    final known = await _journal.devices();
-    if (!known.containsKey(me)) await _journal.rememberDevice(me, _device);
     for (final id in known.keys) {
       if (!_folder.devices.containsKey(id)) await _journal.forgetDevice(id);
     }
-    for (final id in [..._folder.devices.keys]) {
-      if (id == me || known.containsKey(id)) continue;
-      final file = await _read(SyncFileName.device(id));
+    for (final MapEntry(key: id, value: file) in {..._folder.devices}.entries) {
+      if (id == me || known[id]?.md5 == file.md5) continue;
+      final bytes = await _read(file.name);
       try {
-        await _journal.rememberDevice(id, DeviceInfo.open(_sealer, id, file));
+        final info = DeviceInfo.open(_sealer, id, bytes);
+        await _journal.rememberDevice(id, info, md5: file.md5);
       } on SealedFileException {
         // That is only a name. What matters is checked where it is used.
       }

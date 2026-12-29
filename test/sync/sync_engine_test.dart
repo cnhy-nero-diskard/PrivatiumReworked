@@ -240,6 +240,107 @@ void main() {
       expect(devices.values.first.name, 'Test');
     });
 
+    group('what a device says about itself', () {
+      late SyncDevice a, b;
+      late String record;
+
+      setUp(() async {
+        a = device();
+        b = device();
+        await a.write('one');
+        await settle([a, b]);
+        record = SyncFileName.device(await a.sync.deviceId());
+      });
+
+      /// Syncs [device], and returns what it asked for.
+      Future<List<String>> requestsOf(SyncDevice device) async {
+        device.storage.requests.clear();
+        expect(await device.run(), isEmpty);
+        return [...device.storage.requests];
+      }
+
+      Future<DeviceInfo?> seenBy(SyncDevice device) async =>
+          (await device.sync.devices())[await a.sync.deviceId()];
+
+      test('is sent again after an update, and read by the others', () async {
+        for (final info in const [
+          DeviceInfo(name: 'Test', platform: 'test', version: '1.1', build: 4),
+          DeviceInfo(name: 'Test', platform: 'test', version: '1.2', build: 5),
+          // It has got a new name.
+          DeviceInfo(name: 'Mine', platform: 'test', version: '1.2', build: 5),
+        ]) {
+          a.info = info;
+          expect(await requestsOf(a), ['list', 'write $record']);
+          expect(await seenBy(a), info);
+          expect(await requestsOf(b), ['list', 'read $record']);
+          expect(await seenBy(b), info);
+          for (final each in [a, b]) {
+            expect(await requestsOf(each), ['list']);
+          }
+        }
+        expect(folder.names.where((name) => name == record), hasLength(1));
+      });
+
+      test('is read once more in a journal from version 1.0.1', () async {
+        final other = await b.sync.deviceId();
+        // It has kept no more than this, and has sent no more either.
+        for (final id in [await a.sync.deviceId(), other]) {
+          await a.database.writeMeta(
+            'sync.device.$id',
+            '{"name":"Test","platform":"test"}',
+          );
+        }
+        a.info = const DeviceInfo(
+          name: 'Test',
+          platform: 'test',
+          version: '1.1.0',
+          build: 4,
+        );
+        expect(await requestsOf(a), [
+          'list',
+          'write $record',
+          'read ${SyncFileName.device(other)}',
+        ]);
+        expect(await seenBy(a), a.info);
+        // The other one hasn't been updated yet.
+        final (version, build) = switch ((await a.sync.devices())[other]!) {
+          DeviceInfo(:final version, :final build) => (version, build),
+        };
+        expect((version, build), (null, null));
+        expect(await requestsOf(a), ['list']);
+      });
+
+      test('stays as it was if the new one is damaged', () async {
+        final before = await seenBy(b);
+        folder[record].bytes[100] ^= 1;
+        expect(await requestsOf(b), ['list', 'read $record']);
+        expect(await seenBy(b), before);
+        // Whoever it is about puts it right.
+        expect(await requestsOf(a), ['list', 'write $record']);
+        expect(await requestsOf(b), ['list', 'read $record']);
+        expect(await requestsOf(b), ['list']);
+      });
+
+      test('arrives if the answer to it was lost', () async {
+        a.info = const DeviceInfo(
+          name: 'Test',
+          platform: 'test',
+          version: '1.1.0',
+          build: 4,
+        );
+        a.storage.after = (request) {
+          if (request != 'write $record') return;
+          throw const StorageException(StorageProblem.offline);
+        };
+        await expectLater(a.run(), _fails(StorageProblem.offline));
+        a.storage.after = null;
+        await requestsOf(a);
+        expect(await requestsOf(a), ['list']);
+        await b.run();
+        expect(await seenBy(b), a.info);
+      });
+    });
+
     test('much at once is split into files of the largest bucket', () async {
       final a = device();
       final b = device();

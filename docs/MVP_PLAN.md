@@ -84,7 +84,7 @@ Everything lives in the hidden appDataFolder. Names are flat, and the app lists 
 | File name | Written by | Holds |
 | --- | --- | --- |
 | keyring.enc | First device, updated on password change | The wrapped data key (see Key handling) |
-| device.\<deviceId>.enc | Each device, once | Device name and platform, encrypted |
+| device.\<deviceId>.enc | Each device. Again after an update of the app, or when it has a new name | Device name and platform, and the version and build number of the app, encrypted. Up to 1.0.1, the last two are missing |
 | ops.\<deviceId>.\<seq>.enc | Each device, append only | A batch of changed records. seq is 12 digits, zero padded, starts at 1, never reused |
 | snap.\<deviceId>.\<hlc>.enc | Any device, now and then | Every live record and tombstone, plus the per-device seq it covers |
 
@@ -106,7 +106,7 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 - **Size buckets:** 4 KiB, 16 KiB, 64 KiB, 256 KiB, then whole multiples of 256 KiB. A short note and a long entry look the same from outside.
 - **No compression:** compressed sizes leak content, and padding already hides length.
 - **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs. All folders and tags that have changed go into the same file, as two of them may have traded names.
-- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record.
+- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record. That goes for records that every device can save. A device record is only ever written by the device that it is about, so it can get more fields without a new version, and an older app leaves out the ones it doesn’t know. They have to stay optional, as an older device doesn’t write them (decided on Dec 29, 2026, issue 6).
 - **Batch size:** one file per push. A push over 256 KiB is split into several files with consecutive seq numbers.
 
 ### Hybrid logical clock (HLC)
