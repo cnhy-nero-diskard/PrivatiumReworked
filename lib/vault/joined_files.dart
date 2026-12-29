@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'journal_copy.dart';
 import 'keyring.dart';
 
 /// Puts other files in the place of the journal's own, for when it becomes part
@@ -52,6 +53,8 @@ final class JoinedFiles {
     for (final file in _joined.listSync().whereType<File>()) {
       await file.rename('${_folder.path}/${file.uri.pathSegments.last}');
     }
+    // This one has the key of the old journal.
+    await JournalCopy(_folder).drop();
     await _joined.delete();
   }
 }

@@ -93,6 +93,7 @@ final class InstalledApp {
       crypto: _crypto,
       biometrics: FakeBiometricSeal(),
       settings: quickArgon2,
+      now: now,
     );
     final sync = this.sync = Sync(
       vault,

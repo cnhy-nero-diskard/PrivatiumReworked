@@ -757,6 +757,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       try {
         await _readSettings(database);
         if (_startingFile.existsSync()) await _startingFile.delete();
+        await _journalCopy.dropOld();
       } catch (_) {
         await database.close();
         rethrow;

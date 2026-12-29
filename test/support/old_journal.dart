@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:privatium/data/ids.dart';
 import 'package:privatium/data/sqlcipher.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/recovery_code.dart';
@@ -48,11 +49,17 @@ final class OldJournal {
       NativeDatabase(old.file, setup: useKey(Uint8List.fromList(old._key))),
       tables,
     );
-    // Version 1 only had this one.
-    if (tables > 1) await fillJournal(database, count: 50);
     await database.customStatement(
       "INSERT INTO meta VALUES ('auto_lock_minutes', '15')",
     );
+    // Version 1 had no more than that.
+    if (tables > 1) {
+      await fillJournal(database, count: 50);
+      await database.customStatement(
+        "INSERT INTO meta VALUES ('device_id', ?)",
+        [newDeviceId()],
+      );
+    }
     await database.close();
     return old;
   }

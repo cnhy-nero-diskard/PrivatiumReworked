@@ -4,11 +4,14 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/vault/journal_copy.dart';
+import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../support/fake_biometric_seal.dart';
+import '../support/installed_app.dart';
+import '../support/memory_storage.dart';
 import '../support/old_journal.dart';
 import '../support/test_vault.dart';
 
@@ -136,6 +139,95 @@ void main() {
     await vault.unlockWithPassword(testPassword);
     expect(old.copies.values.single.readAsBytesSync(), before);
     expect(unfinished.existsSync(), isFalse);
+  });
+
+  test('it is deleted at the first unlock after 30 days', () async {
+    final (old, vault) = await withOldJournal();
+    await vault.unlockWithPassword(testPassword);
+    final other = File('${folder.path}/journal.v3.2026-13-32.db')..createSync();
+    Future<void> unlockOn(DateTime time) async {
+      await vault.lock();
+      now = time;
+      await vault.unlockWithPassword(testPassword);
+    }
+
+    // With a clock that was put back too.
+    for (final time in [DateTime(2026, 12), DateTime(2027, 1, 28, 23, 59)]) {
+      await unlockOn(time);
+      expect(old.copies, hasLength(2), reason: '$time');
+    }
+    await unlockOn(DateTime(2027, 1, 29));
+    // The app hasn't made this one, as there is no such day.
+    expect(old.copies.values.single.path, other.path);
+    expect(vault.status, VaultStatus.unlocked);
+  });
+
+  test('another upgrade puts a new one in its place', () async {
+    final old = await OldJournal.make(folder, crypto, tables: 3);
+    final before = old.file.readAsBytesSync();
+    // From when the tables had changed the last time.
+    const last = 'journal.v2.2026-12-20.db';
+    File('${folder.path}/$last').writeAsBytesSync([1, 2, 3]);
+    final obstacle = Directory('${folder.path}/copying')..createSync();
+    final vault = await start();
+
+    // Not before the new one is complete.
+    await expectLater(
+      vault.unlockWithPassword(testPassword),
+      throwsA(isA<JournalNotCopied>()),
+    );
+    expect(old.copies.keys, [last]);
+
+    obstacle.deleteSync();
+    await vault.unlockWithPassword(testPassword);
+    expect(old.copies.keys, ['journal.v3.2026-12-29.db']);
+    expect(old.copies.values.single.readAsBytesSync(), before);
+  });
+
+  test('it is deleted when the journal joins another', () async {
+    final shared = MemoryFolder();
+    await InstalledApp.withJournal('Mac', shared);
+    final app = await InstalledApp.on('Phone', shared);
+    final old = await OldJournal.make(app.folder, crypto, tables: 3);
+    await app.vault.reload();
+    await app.vault.unlockWithPassword(testPassword);
+    expect(old.copies, hasLength(1));
+
+    final found = await app.sync.connect();
+    // Not yet, as nothing has happened to the journal.
+    await expectLater(
+      app.sync.joinWithPassword(found!, testPassword, ownPassword: 'a guess'),
+      throwsA(isA<WrongOwnPassword>()),
+    );
+    expect(old.copies, hasLength(1));
+    await app.sync.joinWithPassword(
+      found,
+      testPassword,
+      ownPassword: testPassword,
+    );
+    await app.synced();
+    expect(old.copies, isEmpty);
+    expect(await app.shown(), hasLength(50));
+  });
+
+  test('it is never sent anywhere', () async {
+    final shared = MemoryFolder();
+    final app = await InstalledApp.on('Phone', shared);
+    final old = await OldJournal.make(app.folder, crypto, tables: 3);
+    await app.vault.reload();
+    await app.vault.unlockWithPassword(testPassword);
+    final copy = old.copies.values.single;
+    final bytes = copy.readAsBytesSync();
+    expect(await app.sync.connect(), isNull);
+    await app.synced();
+    await app.sync.sendEverything();
+
+    expect(shared.snapshots, isNotEmpty);
+    for (final file in shared.files) {
+      expect(file.name, matches(RegExp(r'^(keyring|device|ops|snap)\.')));
+      expect(file.bytes, isNot(bytes));
+    }
+    expect(copy.readAsBytesSync(), bytes);
   });
 
   test('it is there even if the upgrade fails after that', () async {
