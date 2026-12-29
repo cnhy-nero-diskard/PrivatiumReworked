@@ -66,6 +66,20 @@ void main() {
     );
   });
 
+  test(
+    'a debug build for Android leaves the app with the real journal alone',
+    () {
+      // `flutter run` uninstalls an app that was signed with another key.
+      expect(
+        read('android/app/build.gradle.kts'),
+        contains(
+          'if (name != "release") {\n'
+          '                applicationIdSuffix = ".debug"',
+        ),
+      );
+    },
+  );
+
   test('the window on macOS is kept out of screen sharing', () {
     expect(
       read('macos/Runner/MainFlutterWindow.swift'),

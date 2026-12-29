@@ -1,7 +1,9 @@
 /// Shows how long this device needs to check a password, for a few Argon2id
 /// settings. It should take 0.5 to 1 second on a mid-range phone.
 ///
-///     flutter run --release -t tool/argon2_timing.dart
+///     flutter run --profile -t tool/argon2_timing.dart
+///
+/// Not with --release, which puts it in the place of the real app.
 ///
 /// Put the settings that fit in [Argon2Settings.standard]. A journal that
 /// already exists keeps the ones in its keyring.enc until its password changes.

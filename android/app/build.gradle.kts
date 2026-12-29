@@ -42,6 +42,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = "Privatium"
     }
 
     signingConfigs {
@@ -58,6 +59,14 @@ android {
             // Without that key, the build fails. It must not fall back to the debug key: Android
             // refuses such an update, and uninstalling the app first deletes the journal.
             signingConfig = signingConfigs.getByName("release")
+        }
+        // The others are an app of their own, next to the one with the real journal. When Android
+        // refuses an update, `flutter run` uninstalls the app and tries again.
+        configureEach {
+            if (name != "release") {
+                applicationIdSuffix = ".debug"
+                manifestPlaceholders["appName"] = "Privatium debug"
+            }
         }
     }
 }

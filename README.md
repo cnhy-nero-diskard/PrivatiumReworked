@@ -51,7 +51,7 @@ Every plugin supports Swift Package Manager, so the macOS build doesn't need Coc
 
 Sync needs a Google Cloud project of your own. Set it up in Personal mode: then only the account that made it can sign in, Google doesn't have to verify the app, and a sign-in doesn't end after 7 days. Turn on the Google Drive API in it, and make two OAuth clients:
 
-- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with (see Release builds). Google knows the app by these two, so there is nothing to build in. A debug build has another key, so it needs one more client to sync.
+- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with (see Release builds). Google knows the app by these two, so there is nothing to build in. A debug build is another app, so it needs one more client to sync: for `io.github.cnhynerodiskard.privatium.debug` and the SHA-1 of the debug key.
 - One of the type **Desktop app**, for macOS. Put what it gives you in a file named `.env.google` in the root of this repository. Git ignores that file.
 
 ```sh
@@ -65,7 +65,7 @@ The only scope that the app asks for is `drive.appdata`: a hidden folder of its 
 
 ## Release builds
 
-Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs.
+Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs. On Android it is an app of its own, "Privatium debug", with a journal of its own. So you can try out a change next to the real one.
 
 **For Android**, make a key first, once. It is what tells your phone that an update really comes from you.
 
@@ -80,7 +80,9 @@ flutter build apk --release --target-platform android-arm64
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the phone was signed with another key. **Don't uninstall it to get past that: this deletes the journal on the phone.** Build it with the right key instead.
+**Update the app on your phone with `adb install -r`, and with nothing else.** `flutter install` uninstalls it first, and `flutter run --release` does that when Android refuses the update. Both delete the journal on the phone, and don't ask.
+
+If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the phone was signed with another key. Uninstalling it to get past that deletes the journal too. Build it with the right key instead.
 
 **For macOS**, quit Privatium, build it, and copy it to your Applications folder:
 
