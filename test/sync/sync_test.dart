@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
@@ -782,6 +783,91 @@ void main() {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await app.idle();
       expect(app.account.requests, ['list']);
+    });
+  });
+
+  group('a way to the folder of its own', () {
+    late InstalledApp app;
+    setUp(() async {
+      app = await InstalledApp.withJournal('Phone', shared);
+      shared.files.add(
+        MemoryFile('update.apk', Uint8List(5000), DateTime.utc(2026, 12, 29)),
+      );
+    });
+
+    /// Lets it go on from [at], once what [meanwhile] does is done.
+    Future<int> download(
+      SyncStorage folder, {
+      required int at,
+      required Future<void> Function() meanwhile,
+    }) async {
+      await folder.list();
+      final (from: _, :bytes) = await folder.download('update.apk');
+      var arrived = 0;
+      await for (final part in bytes) {
+        arrived += part.length;
+        if (arrived == at) await meanwhile();
+      }
+      return arrived;
+    }
+
+    test('stays open while syncs come and go', () async {
+      final folder = app.sync.openFolder()!;
+      final arrived = await download(
+        folder,
+        at: 2000,
+        meanwhile: () async {
+          await app.write('While it goes on');
+          await app.syncNow();
+          expect(shared.ops, hasLength(1));
+          // Even if that one is ended.
+          unawaited(app.sync.sync());
+          await app.idle();
+        },
+      );
+      expect(arrived, 5000);
+      expect(app.sync.failure, isNull);
+    });
+
+    test('can be open twice, and closing one is not the other', () async {
+      final one = app.sync.openFolder()!;
+      final other = app.sync.openFolder()!;
+      one.close();
+      expect(await other.list(), hasLength(shared.files.length));
+      await app.syncNow();
+    });
+
+    for (final (moment, end) in <(String, Future<void> Function())>[
+      ('the journal locks', () => app.vault.lock()),
+      ('it is locked by hand', () => app.sync.lock()),
+      ('sync is turned off', () => app.sync.turnOff()),
+      ('the app ends', () async => app.sync.stop()),
+    ]) {
+      test('is closed when $moment', () async {
+        final folder = app.sync.openFolder()!;
+        await expectLater(
+          download(folder, at: 2000, meanwhile: end),
+          throwsA(
+            isA<StorageException>().having(
+              (error) => error.problem,
+              'problem',
+              StorageProblem.offline,
+            ),
+          ),
+        );
+        expect(app.account.opened.map((storage) => storage.isClosed), [
+          for (final _ in app.account.opened) isTrue,
+        ]);
+        expect(app.sync.openFolder(), isNull);
+      });
+    }
+
+    test('is not there without a sign-in', () async {
+      final other = await InstalledApp.on('Tablet', shared);
+      expect(other.sync.openFolder(), isNull);
+      await other.setUp();
+      expect(other.sync.openFolder(), isNull);
+      expect(other.account.opened, isEmpty);
     });
   });
 

@@ -292,6 +292,19 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
     await session.journal.rememberWrongClocks(const {});
   }
 
+  /// Another way to the shared folder, for what takes longer than a sync, such
+  /// as an update of the app. Syncs go on next to it.
+  ///
+  /// It is closed when the journal is locked or sync is turned off, if nobody has
+  /// done that before. Null if this device doesn't sync.
+  SyncStorage? openFolder() {
+    final session = _session;
+    if (session == null || !isOn) return null;
+    final folder = _account.open(session.signIn!);
+    session.folders.add(folder);
+    return folder;
+  }
+
   // Turning it on and off
 
   /// Asks someone to sign in, and starts to sync.
@@ -520,6 +533,9 @@ final class _Session {
   SyncStorage? storage;
   StreamSubscription<void>? changes;
 
+  /// What [Sync.openFolder] has given out.
+  final folders = <SyncStorage>[];
+
   // While it is syncing
   Future<void>? running;
   SyncEngine? engine;
@@ -555,6 +571,10 @@ final class _Session {
   void stopSync() {
     engine?.stop();
     storage?.close();
+    for (final folder in folders) {
+      folder.close();
+    }
+    folders.clear();
     unawaited(changes?.cancel());
     signIn = null;
     storage = null;
