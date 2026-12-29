@@ -96,7 +96,7 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 | --- | --- | --- |
 | 0 to 3 | magic | ASCII PRVT |
 | 4 | version | 1 |
-| 5 | type | 1 ops batch, 2 snapshot, 3 device record |
+| 5 | type | 1 ops batch, 2 snapshot, 3 device record, 4 draft (never uploaded, see On each device) |
 | 6 to 21 | key\_id | 16 bytes naming the data key used |
 | 22 to 45 | nonce | 24 random bytes |
 | 46 to end | ciphertext + 16-byte tag | XChaCha20-Poly1305 |
@@ -111,9 +111,10 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 
 ### Hybrid logical clock (HLC)
 
-An HLC stamp is wall-clock milliseconds, a 16-bit counter, and the device id, compared in that order. It is stored as one sortable string, for example 001766710800000-0003-\<deviceId>.
+An HLC stamp is wall-clock milliseconds, a 16-bit counter, and an id, compared in that order. The id is the device’s, or else a writer id (see below). It is stored as one sortable string, for example 001766710800000-0003-\<deviceId>.
 
 - **On a local change:** the stamp is the larger of now and the last stamp plus one tick.
+- **Writer id:** a stamp that is one tick after the last one doesn’t have the device id, but a random one that is made each time the journal is opened. Two copies of a device go by the same device id until they sync. With a clock that is behind the last stamp, both went on from there in the same way, and gave two different changes the same stamp (fixed after 1.0.0, issue 10). Stamps straight from the clock keep the device id, which the clock guard needs.
 - **On reading a remote stamp:** the local clock moves up to at least that stamp, so later local edits always sort after what this device has seen.
 - **Clock guard:** if a remote stamp is more than 5 minutes ahead of this device’s clock, the app warns that a device clock is wrong. It still applies the record.
 
@@ -127,6 +128,7 @@ Every version of an entry lists the versions it was made from. If one is on the 
 - **Outdated copies:** a device may go on writing from a version that another one has already copied. The copy gets a tombstone then, unless someone has changed it.
 - **No copy of the same words:** there is none if both have the same title and text, as they do after the same import on two devices. If only the date, mood, folder or tags are different, the newest counts.
 - **A page that is open:** if an entry changes while someone is writing in it, what they write wins, and the other version is kept as a copy.
+- **Two versions with one stamp:** version 1.0.0 could make those, see Writer id. If they say the same, there is nothing to do. If not, neither can keep the stamp, as whatever was made from one of them can’t say which. They become a new version that was made from both, and a conflict copy of the one that lost. Which one wins, the new stamp and the copy’s id only depend on what the two say, so every device makes the same.
 - **When in doubt, a copy:** a version lists the last 20 that it was made from. A device that has missed even more, and gets only the last one out of a snapshot, keeps its own as a copy. An old text can then come back, but none is ever lost.
 
 This replaces the first version of the rule (decided on Dec 28, 2026). That one kept a copy only of what had never been uploaded, but uploaded everything before it looked. In a model of two devices, one of the texts was lost whichever synced first.
@@ -136,10 +138,10 @@ This replaces the first version of the rule (decided on Dec 28, 2026). That one 
 1. **Pull:** list ops files for every device. For each device, download files with seq above its cursor, in order. Decrypt, check, merge, and move the cursor forward in one database transaction. Files of different devices are read in the order they were uploaded, so what a version was made from comes before it.
 2. **Push:** if the outbox has rows, seal the next ops file and give it its number, which takes those rows out of the outbox in the same transaction. Then upload it. A failed upload leaves the sealed file for next time, and the same bytes are sent again.
 3. **Gaps:** a missing seq stops that device’s pull at the gap and retries next sync. Nothing is skipped.
-4. **Snapshots:** a device writes a snapshot when there are 500 ops files since the last one, or when a change comes 30 days after it. Both go by the times that Drive gives the files, as a device’s clock may be wrong. A new device starts from the newest snapshot, then pulls the ops after it. Every other device reads each new snapshot once too (about 4 MB for 1,000 entries), because nothing else may show that it has changes the device lacks. If the newest one can’t be read, all the older ones are looked at, and the device says that something may be missing. It goes on saying so until the device that wrote the damaged one has sent another, or until someone chooses Send everything again on this one. What is in the outbox is sealed first, so a snapshot only has versions that are in a file too. Deleting old ops files is left for after the MVP.
+4. **Snapshots:** a device writes a snapshot when there are 500 ops files since the last one, or when a change comes 30 days after it. Both go by the times that Drive gives the files, as a device’s clock may be wrong. A new device starts from the newest snapshot, then looks at the older ones, and pulls the ops after them. Every device reads each snapshot once (about 4 MB for 1,000 entries), because nothing else may show that it has changes the device lacks. That goes for the older ones too: whoever wrote the newest may not have been shown one that another device had just uploaded. What each one covers is remembered, so after that the list of files is enough. If the newest one can’t be read, the device says that something may be missing. It goes on saying so until the device that wrote the damaged one has sent another, or until someone chooses Send everything again on this one. What is in the outbox is sealed first, so a snapshot only has versions that are in a file too. Deleting old ops files is left for after the MVP.
 5. **Repair:** Google deletes the whole app folder when someone removes Privatium from their Drive. A device that misses files it has already read or written uploads what is missing again: keyring.enc, its device record and a snapshot. That goes before its own changes, and is read before anyone’s. A device that is stopped at a gap goes on from a snapshot that covers it. A keyring.enc that is damaged or missing is only replaced if the folder has this journal in it, or nothing else at all. One file that opens with this journal’s key shows that. If none does, the device writes nothing and says so.
 6. **Two copies of a device:** a journal can be put back from a backup of the Mac, or be copied to a new one. If the next number of such a copy is taken already, or the folder doesn’t know its id, it goes on under a new id, and files that hadn’t arrived are sealed again under that. A text that someone replaced after the backup was made can come back as a conflict copy. If two copies upload for the first time within the same few seconds, they don’t notice each other. What one of them sent then stays on that device until it is changed again.
-7. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing.
+7. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing. When the journal locks, at most 8 MiB of sealed files are kept in memory to be sent without the key. That is checked before a file is read, and the rest goes with the next sync.
 
 ## Key handling and unlock
 
@@ -164,7 +166,9 @@ The recovery code is 24 words from the standard BIP39 English list: 256 random b
 - **Local database key:** HKDF-SHA256(data key, “privatium-sqlcipher-v1”), given to SQLCipher as a raw key, so SQLCipher’s own slow key step is skipped.
 - **Stored key:** after the first unlock, the data key goes into the platform’s secure store: Android Keystore through flutter\_secure\_storage, and the macOS Keychain.
 - **Biometric unlock:** the stored key needs a fingerprint, face or Touch ID to read. On Android use a Keystore key that requires user authentication (for example the biometric\_storage package). On macOS use a Keychain item with Touch ID access control. Password unlock always works as the fallback.
-- **Auto-lock:** after 5 minutes in the background (adjustable: 1, 5 or 15 minutes), the app closes the database and drops the key from memory.
+- **Auto-lock:** after 5 minutes in the background (adjustable: 1, 5 or 15 minutes), the app closes the database and drops the key from memory. A new choice counts once it is written.
+- **Unsaved changes:** the lock never waits for them. Before the key is dropped, what an open page hasn’t saved is sealed with it, as draft.\<id>.enc next to the database. It is deleted if the last try to save works. Otherwise the app saves it after the next unlock, like any other change that was made from the version on the page, and says so. If that fails too, it stays, with a button to try again. On a full disk it is only in memory, and the app says that as well. The lock screen shows nothing of this.
+- **A missing database:** if keyring.enc is there and journal.db is gone or empty, the app says so and creates nothing. The file can be put back, or someone starts with an empty journal under the same key, which gets everything back that was synced. During setup, an empty file named starting is there until the database is, so an interrupted setup isn’t taken for a loss.
 
 ### Flows
 
@@ -194,7 +198,9 @@ Nothing about the journal leaves the device unencrypted, and the app talks to Go
 
 Both imports write straight into the new schema, and both can be run again safely: source and source\_ref stop the same entry from landing twice.
 
-Reading comes first, and changes nothing. The app then shows what it found, and adds it only when the user says so, because an import can’t be taken back.
+Reading comes first, and changes nothing. The app then shows what it found, and adds it only when the user says so, because an import can’t be taken back. If the journal changes while that is on the screen, such as by a sync, nothing is added. The app shows what it would do now, and asks again.
+
+Entries from different sources are compared by their day, time and words. Spaces and line breaks between two words count as one space, but never as none: “now here” isn’t “nowhere”. What the app can’t decide is listed with a reason, and only added if the user ticks it. That is an entry which was skipped once because another one said the same, when none does now, and rows of a CSV file with the same words of which some are in the journal.
 
 An imported entry’s id is made out of its source and source\_ref, so it is the same on every device. Importing the same journal on two devices then gives one entry for each, and not two, once they sync.
 
@@ -209,6 +215,8 @@ Fix these bugs from the old parser while porting:
 - **Mood squashed:** unknown moods became neutral, and anxious and calm mapped to moods the app did not have. Map known words to 1 to 5, and keep the original mood word in extras.
 - **Missing date:** it used today’s date. Report the row as an error instead.
 - **Dropped fields:** Location and Weather were ignored. Keep them in extras.
+
+A row has no id. Its source\_ref is a hash of its day, time, title and text, so it is still known after it was put in another folder. If a file has rows that only differ in the rest (folder, tags, mood, location, weather or other columns), each of them has a hash of all of it instead, in whatever order they are. Rows that are the same in everything are one entry. Version 1.0.0 only took the first of such rows. The one that is in the journal from then is found by its folder, tags and other details, and the others are new. If someone has changed those since, the app asks, with the numbers of the rows.
 
 Folders and tags are matched by lowercase name and created when missing. The import ends with a summary: added, skipped as duplicates, and rows with errors, each with its row number.
 
@@ -333,6 +341,24 @@ How each privacy rule was checked, in December 2026. On Android it was the relea
 | Logs | Searched the log and the files of the app for the words of the entries, also after errors on purpose | None, after the fix above |
 
 `test/privacy_rules_test.dart` holds on to those that are a setting, so that a change to one of them doesn’t go unnoticed.
+
+### After 1.0.0: the audit
+
+[Issue 10](https://github.com/cnhy-nero-diskard/PrivatiumReworked/issues/10) went through the finished MVP. What came of it is in the sections above, and each has its tests:
+
+- [x] Two copies of a device that make the same stamp keep both texts, also from files that version 1.0.0 has sealed (Hybrid logical clock, Merge rule)
+- [x] An older snapshot is read too if it has something that the newest one lacks (Sync steps)
+- [x] What can’t be saved when the journal locks is kept sealed, and saved after the next unlock (On each device)
+- [x] A missing or empty database isn’t replaced by a new one without asking (On each device)
+- [x] An import adds what was agreed to, and nothing else (Imports)
+- [x] Word boundaries count when entries are compared, and an entry that was skipped can be looked at again (Imports)
+- [x] Rows of a CSV file with the same words are all kept (Diaro CSV)
+- [x] The auto-lock setting shows what is written, and says so if that fails
+- [x] A debug build for macOS is an app of its own, “Privatium debug”, with a journal of its own
+  - Checked with two builds under other names and made-up journals: the debug build got a folder of its own, and changing the tables and deleting the entries there left the file of the release build as it was.
+- [x] At most 8 MiB are kept in memory to be sent after the journal locks (Sync steps)
+- [ ] Every push builds the app for Android and macOS, and checks which app each build is
+  - Built: the jobs are in `.github/workflows/ci.yml`. They are done once they have passed on GitHub.
 
 ## Two-device sync test plan
 
