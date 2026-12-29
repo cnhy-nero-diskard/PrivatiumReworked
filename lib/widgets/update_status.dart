@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../updates/app_installer.dart';
 import '../updates/update_download.dart';
 import '../updates/update_note.dart';
 import '../updates/updater.dart';
@@ -25,6 +26,9 @@ String get thisDeviceName => canGetUpdates ? 'This phone' : 'This Mac';
 /// Whether there is an update and how far it is, in a few words.
 String updateStatus(Updater updater) {
   if (!updater.isConnected) return 'Updates come through sync, which is off';
+  if (updater.installing case final version?) {
+    return 'About to install version $version';
+  }
   if (updater.update case UpdateNote(:final version)) {
     if (updater.isReady) return 'Version $version is ready to install';
     if (updater.isDownloading) return 'Downloading version $version';
@@ -37,8 +41,12 @@ String updateStatus(Updater updater) {
   return updater.isBehind ? 'Another device has a newer version' : 'Up to date';
 }
 
-/// What to say about an update that didn't get here.
+/// What to say about an update that didn't get here, or wasn't installed.
 String? updateProblem(Object error) => switch (error) {
+  NotInstalled(:final problem, :final message) => _whyNotInstalled(
+    problem,
+    message,
+  ),
   UpdateDamaged() =>
     "What has arrived isn't the update that was sent, so it was deleted. Try "
         'again. If that happens once more, send it again from the Mac.',
@@ -46,6 +54,55 @@ String? updateProblem(Object error) => switch (error) {
     "The update couldn't be saved on this phone. Its storage may be full. Your "
         'journal is as it was.',
   _ => explain(error),
+};
+
+String _whyNotInstalled(
+  InstallProblem problem,
+  String? message,
+) => switch (problem) {
+  InstallProblem.notSaved =>
+    "Nothing was installed, because something that is open can't be saved. "
+        '$message',
+  InstallProblem.onlyInMemory =>
+    "Nothing was installed. Some of your last changes aren't saved yet, and "
+        'would be lost. Save them on the home page first.',
+  InstallProblem.notClosed =>
+    'Nothing was installed, because the file with your journal is still in '
+        'use. Close Privatium and open it again, and then try once more.',
+  InstallProblem.otherApp =>
+    "What was sent isn't Privatium, so it was deleted. Send the right file "
+        'from the Mac.',
+  InstallProblem.otherBuild =>
+    "What was sent isn't a newer version of Privatium, so it was deleted. "
+        'Send the right file from the Mac.',
+  InstallProblem.otherKey =>
+    "This update wasn't built with the signing key of your Privatium, so it "
+        'was deleted. Build it with that key, and send it again. Never '
+        'uninstall Privatium to install it anyway, as that deletes the '
+        'journal on this phone.',
+  InstallProblem.unreadable =>
+    "Android can't read this update, so it was deleted. Try again. If that "
+        'happens once more, send it again from the Mac.',
+  InstallProblem.gone =>
+    "The update isn't on this phone any more. Android deletes such files "
+        'when it needs the space. Try again to download it.',
+  InstallProblem.noSpace =>
+    'There is too little space on this phone to install the update. Free '
+        'some, and try again. Your journal is as it was.',
+  InstallProblem.cancelled =>
+    'Nothing was installed. You can try again at any time.',
+  InstallProblem.blocked =>
+    'Android has blocked the update. That can be Play Protect, or a setting '
+        'of this phone.',
+  InstallProblem.unverified =>
+    "Android couldn't verify who has made this version, so nothing was "
+        "installed. Either this phone couldn't connect to check that, or "
+        "Privatium isn't registered with Google for the key that it is "
+        'signed with.',
+  InstallProblem.systemTooOld =>
+    'This version needs a newer Android than the one on this phone.',
+  InstallProblem.other =>
+    "Android couldn't install the update. It says: ${message ?? 'nothing'}",
 };
 
 /// How far the download of an update is.

@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/update_note.dart';
 import 'package:privatium/vault/keyring.dart';
+import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/update_status.dart';
 
 import '../support/installed_app.dart';
@@ -507,6 +509,59 @@ void main() {
       expect(status(), 'Version 1.3.0 is available');
       expect(phone.updater.isWanted, isFalse);
       expect(asked(), isEmpty);
+    });
+  });
+
+  group('an install', () {
+    late UpdateNote note;
+
+    setUp(() async {
+      note = shared.putUpdate(phone.vault.sealer);
+      await phone.syncNow();
+      await phone.updater.download();
+    });
+
+    test('begins with what was sent, and ends with a closed journal', () async {
+      late File given;
+      phone.installer.onPrepare = (apk) {
+        given = apk;
+        expect(phone.vault.status, VaultStatus.unlocked);
+        expect(status(), 'About to install version 1.2.0');
+      };
+      phone.installer.onCommit = () =>
+          expect(phone.vault.status, VaultStatus.locked);
+      // Twice is once.
+      await Future.wait([phone.updater.install(), phone.updater.install()]);
+      expect(phone.installer.calls, ['prepare 5', 'commit 1']);
+      expect(phone.updater.installing, '1.2.0');
+      expect('${sha256.convert(given.readAsBytesSync())}', note.sha256);
+    });
+
+    test('needs all of an update', () async {
+      await phone.updater.cancel();
+      await phone.updater.install();
+      expect(phone.installer.calls, isEmpty);
+      expect(phone.vault.status, VaultStatus.unlocked);
+    });
+
+    test('does not go on if the journal was locked meanwhile', () async {
+      for (final comesBack in [false, true]) {
+        phone.installer.calls.clear();
+        phone.installer.onPrepare = (_) async {
+          await phone.vault.lock();
+          if (comesBack) await phone.unlock();
+        };
+        await phone.updater.install();
+        expect(phone.installer.calls, ['prepare 5', 'give up']);
+        expect(phone.updater.installing, isNull);
+        expect(phone.vault.status, switch (comesBack) {
+          true => VaultStatus.unlocked,
+          false => VaultStatus.locked,
+        });
+        if (!comesBack) await phone.unlock();
+        await phone.idle();
+        expect(status(), 'Version 1.2.0 is ready to install');
+      }
     });
   });
 

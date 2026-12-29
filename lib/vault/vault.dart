@@ -526,6 +526,10 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     }
   }
 
+  /// Whether something that was kept when the journal locked couldn't even be
+  /// written in a file. It is gone once the app is.
+  bool get hasDraftsOnlyInMemory => _draftFiles.hasOnlyInMemory;
+
   /// Hands everything that was kept when the journal locked to [save], and
   /// forgets it once that has worked. Null if there was nothing.
   ///

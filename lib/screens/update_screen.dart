@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../updates/updater.dart';
 import '../widgets/action_state.dart';
+import '../widgets/dialogs.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/quit_guard.dart';
 import '../widgets/screen.dart';
@@ -24,6 +25,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
 
   /// For as long as someone watches a download, the screen stays on.
   bool _isScreenKept = false;
+  bool _wasDownloading = false;
 
   @override
   void initState() {
@@ -39,7 +41,20 @@ class _UpdateScreenState extends State<UpdateScreen> {
     super.dispose();
   }
 
-  void _onChange() => _keepScreen(_updater.isDownloading);
+  void _onChange() {
+    final isDownloading = _updater.isDownloading;
+    _keepScreen(isDownloading);
+    // Only for someone who is watching. It locks the journal, and they may have
+    // gone on writing.
+    if (_wasDownloading &&
+        !isDownloading &&
+        _updater.isReady &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        isOnTop(context)) {
+      unawaited(_updater.install());
+    }
+    _wasDownloading = isDownloading;
+  }
 
   void _keepScreen(bool on) {
     if (on == _isScreenKept) return;
@@ -69,6 +84,10 @@ class _UpdateScreenState extends State<UpdateScreen> {
       return 'You can go on writing. If the journal locks, the download goes on '
           'after the next unlock.';
     }
+    if (_updater.installing != null) {
+      return 'Your journal is saved and locked first. Then Android asks whether '
+          'to install the update.';
+    }
     if (_updater.needsPermission) {
       return "Android doesn't let Privatium install updates yet. You can allow "
           'that in the setting for unknown apps. Privatium only uses it for new '
@@ -77,10 +96,13 @@ class _UpdateScreenState extends State<UpdateScreen> {
     if (_updater.isWanted) {
       return 'The rest comes after the next sync, or when you try again.';
     }
+    if (_updater.isReady) {
+      return 'Android asks before it installs the update. Your journal is saved '
+          'and locked for that. Open Privatium again when Android is done.';
+    }
     return [
       '$thisDeviceName still has version ${_updater.installed!.version}.',
-      if (canGetUpdates && !_updater.isReady)
-        'The new one has ${sizeText(update.size)}.',
+      if (canGetUpdates) 'The new one has ${sizeText(update.size)}.',
     ].join(' ');
   }
 
@@ -109,6 +131,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
 
   /// What there is to press.
   List<Widget> get _steps {
+    if (_updater.installing != null) return const [LinearProgressIndicator()];
     if (_updater.isDownloading) {
       return [
         UpdateProgress(update: _updater.update!, arrived: _updater.arrived),
@@ -124,7 +147,6 @@ class _UpdateScreenState extends State<UpdateScreen> {
         ),
       ];
     }
-    if (_updater.isReady) return const [];
     final problem = switch (_updater.problem) {
       final error? => updateProblem(error),
       null => null,
@@ -132,10 +154,13 @@ class _UpdateScreenState extends State<UpdateScreen> {
     return [
       if (problem != null) ProblemText(problem),
       FilledButton(
-        onPressed: _updater.download,
-        child: Text(
-          problem != null || _updater.isWanted ? 'Try again' : 'Update',
-        ),
+        onPressed: _updater.isReady ? _updater.install : _updater.download,
+        child: Text(switch (_updater) {
+          _ when problem != null => 'Try again',
+          Updater(isReady: true) => 'Install',
+          Updater(isWanted: true) => 'Try again',
+          _ => 'Update',
+        }),
       ),
       if (_updater.isWanted)
         TextButton(onPressed: _updater.cancel, child: const Text('Cancel')),

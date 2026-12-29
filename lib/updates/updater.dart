@@ -51,11 +51,25 @@ final class Updater extends ChangeNotifier {
   final Future<AppVersion?> Function() _installedVersion;
   final DateTime Function() _now;
 
+  /// Saves what is open, and locks and closes the journal, so that the system
+  /// can end the app. Throws a [NotInstalled] if something is in the way. The app
+  /// sets this, as only it knows what is on screen.
+  late Future<void> Function() closeJournal;
+
   /// Null while the journal is locked.
   _Session? _session;
 
+  /// What the system is about to install, which goes on while the journal is
+  /// locked.
+  _Install? _install;
+
+  /// What went wrong last, and with which update. Someone may only see that on
+  /// the unlock screen, or after the next unlock.
+  ({UpdateNote note, Object reason})? _problem;
+
   Future<void> start() async {
     if (isEnabled) {
+      _installer?.listen(_onNotInstalled);
       _vault.addListener(_onVaultChange);
       _sync.addListener(_onChange);
       _onVaultChange();
@@ -78,7 +92,13 @@ final class Updater extends ChangeNotifier {
     if (database == _session?.database) return;
     _session?.getting?.stop();
     _session = database == null ? null : _Session(database);
-    if (_session case final session?) unawaited(_begin(session));
+    if (_session case final session?) {
+      // Or the system could end the app while someone is writing.
+      if (_install != null) unawaited(_takeBack());
+      unawaited(_begin(session));
+    } else {
+      _problem = null;
+    }
     notifyListeners();
   }
 
@@ -134,9 +154,9 @@ final class Updater extends ChangeNotifier {
     session
       ..hasCompared = true
       ..note = update
-      ..problem = null
       ..needsPermission = false
       ..isReady = update != null && _download.find(update) != null;
+    if (_problem?.note != update) _problem = null;
     if (session.getting case final getting? when getting.note != update) {
       getting.stop();
       session.getting = null;
@@ -206,8 +226,13 @@ final class Updater extends ChangeNotifier {
   /// Whether all of [update] is here, and is what was sent.
   bool get isReady => _session?.isReady ?? false;
 
-  /// Why [update] couldn't be downloaded the last time. Null if that didn't fail.
-  Object? get problem => _session?.problem;
+  /// The version that the system is about to install. It takes a moment to get
+  /// there, and then someone has to say yes. Null if there is none.
+  String? get installing => _install?.note.version;
+
+  /// Why [update] couldn't be downloaded or installed the last time. Null if that
+  /// didn't fail. While the journal is locked, it is why nothing was installed.
+  Object? get problem => _problem?.reason;
 
   /// Whether the system has to let this app install updates first. [askToAllow]
   /// leads to that.
@@ -244,7 +269,7 @@ final class Updater extends ChangeNotifier {
     // It has locked in the meantime, or there is an even newer version.
     if (session != _session || session.note != note) return;
     session.needsPermission = false;
-    if (isAllowed) return _get(session);
+    if (isAllowed) return session.isReady ? install() : _get(session);
     await _want(session, null);
     _changed(session);
   }
@@ -255,7 +280,7 @@ final class Updater extends ChangeNotifier {
     final folder = _sync.openFolder();
     if (folder == null) return;
     final getting = session.getting = _Getting(note, folder);
-    session.problem = null;
+    _problem = null;
     notifyListeners();
     try {
       await _want(session, note.build);
@@ -273,7 +298,7 @@ final class Updater extends ChangeNotifier {
       await _want(session, null);
     } catch (error, stack) {
       if (getting.isStopped) return;
-      session.problem = error;
+      _problem = (note: note, reason: error);
       // The reasons of the storage are only ever about the app and the account.
       debugPrint(
         error is StorageException ? '$error' : '${error.runtimeType}\n$stack',
@@ -298,12 +323,73 @@ final class Updater extends ChangeNotifier {
     session.getting?.stop();
     session
       ..getting = null
-      ..isReady = false
-      ..problem = null;
+      ..isReady = false;
+    _problem = null;
     final forgotten = _want(session, null);
     notifyListeners();
     await forgotten;
     await _download.dropAllBut(null);
+  }
+
+  /// Hands [update] to the system, which asks before it installs it. Everything
+  /// is saved and closed by then, as that ends the app.
+  Future<void> install() async {
+    final session = _session;
+    final note = session?.note;
+    if (session == null || note == null || !session.isReady) return;
+    if (_install != null) return;
+    final install = _install = _Install(note);
+    _problem = null;
+    notifyListeners();
+    try {
+      final installer = _installer!;
+      // Someone can have changed that since the download.
+      session.needsPermission = !await installer.isAllowed;
+      if (session.needsPermission) {
+        _install = null;
+        return _changed(session);
+      }
+      final apk = _download.find(note);
+      if (apk == null) throw const NotInstalled(InstallProblem.gone);
+      // If something is wrong with it, that shows while the journal is still
+      // open.
+      final id = install.id = await installer.prepare(apk, build: note.build);
+      // The journal was locked and opened again meanwhile, which takes it back.
+      if (_install != install) return;
+      await closeJournal();
+      await installer.commit(id);
+    } on NotInstalled catch (reason) {
+      await _fail(install, reason);
+    }
+  }
+
+  /// The result can come late, and be about something that was taken back.
+  void _onNotInstalled(int id, NotInstalled reason) {
+    if (_install case final install? when install.id == id) {
+      unawaited(_fail(install, reason));
+    }
+  }
+
+  Future<void> _fail(_Install install, NotInstalled reason) async {
+    if (_install != install) return;
+    debugPrint('$reason');
+    _problem = (note: install.note, reason: reason);
+    if (_session case final session? when reason.isAboutApk) {
+      session.isReady = false;
+      unawaited(_download.dropAllBut(null));
+    }
+    await _takeBack();
+  }
+
+  /// Nothing is installed any more, whatever someone answers.
+  Future<void> _takeBack() async {
+    _install = null;
+    notifyListeners();
+    try {
+      await _installer?.giveUp();
+    } on NotInstalled catch (reason) {
+      debugPrint('$reason');
+    }
   }
 
   /// Keeps in the journal that the update with this [build] is wanted, until it
@@ -364,7 +450,6 @@ final class _Session {
   _Getting? getting;
   bool isReady = false;
   bool needsPermission = false;
-  Object? problem;
 
   /// Whether the shared folder could be reached the last time.
   bool isReachable = false;
@@ -385,6 +470,16 @@ final class _Getting {
     isStopped = true;
     _folder.close();
   }
+}
+
+/// An update on its way to the system.
+final class _Install {
+  _Install(this.note);
+
+  final UpdateNote note;
+
+  /// What the system calls it. Null until it has it.
+  int? id;
 }
 
 /// Whether [problem] is one that is gone after an update.

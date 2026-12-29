@@ -37,7 +37,18 @@ abstract interface class AppInstaller {
 
 /// Why an update wasn't installed.
 enum InstallProblem {
-  // What this app finds out by itself. The system never gets such an APK.
+  // What is in the way in this app, which has to be closed first
+
+  /// Something that is open can't be saved.
+  notSaved,
+
+  /// What couldn't be saved at an earlier lock is only in memory.
+  onlyInMemory,
+
+  /// The file with the journal is still in use.
+  notClosed,
+
+  // What this app finds out about the APK. The system never gets such a one.
 
   /// It belongs to another app, such as a debug build.
   otherApp,
@@ -79,8 +90,19 @@ final class NotInstalled implements Exception {
 
   final InstallProblem problem;
 
-  /// What the system says about it. That can be of use to who has made the app.
+  /// What the system says about it, which can be of use to who has made the app.
+  /// For [InstallProblem.notSaved], what the page says.
   final String? message;
+
+  /// Whether another try needs another APK.
+  bool get isAboutApk => switch (problem) {
+    InstallProblem.otherApp ||
+    InstallProblem.otherBuild ||
+    InstallProblem.otherKey ||
+    InstallProblem.unreadable ||
+    InstallProblem.gone => true,
+    _ => false,
+  };
 
   @override
   String toString() => 'NotInstalled: ${problem.name}, $message';

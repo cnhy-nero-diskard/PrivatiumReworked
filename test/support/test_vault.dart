@@ -58,7 +58,7 @@ final class TestVault {
   /// What the system says about the version of the app.
   Future<AppVersion?> Function() installed = () async =>
       (version: '1.1.0', build: 4);
-  final installer = FakeInstaller();
+  late final installer = FakeInstaller()..onCommit = _end;
   late final updater = Updater(
     vault,
     sync,
@@ -226,10 +226,15 @@ extension AppTester on WidgetTester {
     AppExitResponse.cancel,
   );
 
-  /// Quits the app, and returns a locked vault with what it left behind. It isn't
-  /// the app's own, so it can be used in [runAsync].
+  /// Quits the app, and returns what it [left] behind.
   Future<Vault> quit(TestVault test) async {
     await askToQuit();
+    return left(test);
+  }
+
+  /// Waits for the app to end, and returns a locked vault with what it left
+  /// behind. It isn't the app's own, so it can be used in [runAsync].
+  Future<Vault> left(TestVault test) async {
     await until(() => test.ended, reason: 'for the app to end');
     return (await runAsync(
       () async => Vault.open(

@@ -1,14 +1,18 @@
 import 'dart:async';
-import 'dart:io' show FileSystemException;
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/journal.dart';
 import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/update_screen.dart';
+import 'package:privatium/updates/app_installer.dart';
+import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/page_keys.dart';
@@ -25,6 +29,7 @@ const _mac = TargetPlatformVariant({TargetPlatform.macOS});
 
 final _card = find.widgetWithText(Card, 'Later');
 final _offer = find.text('Version 1.2.0 is available');
+final _ready = find.text('Version 1.2.0 is ready to install');
 
 /// The button, and not the title of the page.
 final _update = find.widgetWithText(FilledButton, 'Update');
@@ -76,6 +81,17 @@ extension on WidgetTester {
     );
     await finish(test.sync.sync);
     await pumpAndSettle();
+  }
+
+  /// Taps "Update". The download stops after 4,000 bytes, until what this returns
+  /// is completed.
+  Future<Completer<void>> begin(TestVault test) async {
+    final held = Completer<void>();
+    test.account.beforePart = (_, at) => at == 4000 ? held.future : null;
+    await scrollAndTap(_update);
+    await until(() => test.updater.arrived == 4000, reason: 'for half of it');
+    await pumpAndSettle();
+    return held;
   }
 
   Future<void> openSettings() async {
@@ -246,24 +262,13 @@ void main() {
   }, variant: _mac);
 
   group('downloading it', () {
-    /// Starts it on the home page, where it stops after 4,000 bytes until what
-    /// this returns is completed.
-    Future<Completer<void>> begin(WidgetTester tester, TestVault test) async {
-      final held = Completer<void>();
-      test.account.beforePart = (_, at) => at == 4000 ? held.future : null;
-      await tester.tap(_update);
-      await tester.until(() => test.updater.arrived == 4000, reason: 'for it');
-      await tester.pumpAndSettle();
-      return held;
-    }
-
     testWidgets('it says how far it is, and nobody has to wait', (
       tester,
     ) async {
       final test = await tester.openApp();
       await tester.send(test);
       expect(test.updater.isWanted, isFalse);
-      final held = await begin(tester, test);
+      final held = await tester.begin(test);
       expect(find.byType(EntryTile), findsNothing);
       expect(find.text('Downloading version 1.2.0'), findsOneWidget);
       expect(find.text('0.0 MB of 0.0 MB'), findsOneWidget);
@@ -284,13 +289,14 @@ void main() {
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       expect(find.text('Later'), findsNothing);
       held.complete();
-      await tester.see(find.text('Version 1.2.0 is ready to install'));
+      await tester.see(_ready);
       await tester.pumpAndSettle();
       expect(_card, findsOneWidget);
       await tester.choose(find.text('Show'));
       expect(find.byType(BackButton), findsOneWidget);
-      expect(find.text('Version 1.2.0 is ready to install'), findsOneWidget);
+      expect(_ready, findsOneWidget);
       expect(_screen, [true, false]);
+      expect(test.installer.calls, isEmpty);
     });
 
     testWidgets('Android has to allow it first', (tester) async {
@@ -313,8 +319,8 @@ void main() {
       test.installer.inSetting = () => test.installer.allows = true;
       await tester.choose(_update);
       await tester.tap(setting);
-      await tester.see(find.text('Version 1.2.0 is ready to install'));
-      expect(test.installer.calls, ['ask', 'ask']);
+      await tester.until(() => test.ended, reason: 'for the install');
+      expect(test.installer.calls, ['ask', 'ask', 'prepare 5', 'commit 1']);
     });
 
     testWidgets('what is open is saved before the app may end', (tester) async {
@@ -338,7 +344,7 @@ void main() {
     testWidgets('it can be cancelled', (tester) async {
       final test = await tester.openApp();
       await tester.send(test);
-      await begin(tester, test);
+      await tester.begin(test);
       await tester.tap(find.text('Cancel'));
       await tester.see(_update);
       await tester.pumpAndSettle();
@@ -363,8 +369,7 @@ void main() {
         ..beforePart = null
         ..isOffline = false;
       await tester.tap(find.text('Try again'));
-      await tester.see(find.text('Version 1.2.0 is ready to install'));
-      expect(find.byType(ProblemText), findsNothing);
+      await tester.until(() => test.ended, reason: 'for the install');
       expect(test.account.requests.where((it) => it.startsWith('download')), [
         endsWith(' from 0'),
         endsWith(' from 4000'),
@@ -390,6 +395,222 @@ void main() {
         updateProblem(const FileSystemException('No space left on device')),
         contains('storage may be full'),
       );
+    });
+  });
+
+  group('installing it', () {
+    /// On the home page, with all of the update on this phone.
+    Future<TestVault> openReady(WidgetTester tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      await tester.finish(test.updater.download);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: _card, matching: _ready), findsOneWidget);
+      return test;
+    }
+
+    /// Changes the title of the entry, and stays on its page.
+    Future<void> write(WidgetTester tester) async {
+      await tester.openEntry('An entry');
+      await tester.enterText(find.byType(EditableText).first, 'Another title');
+    }
+
+    testWidgets('it goes on by itself while someone is watching', (
+      tester,
+    ) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      var isClosed = false;
+      unawaited(test.database.closed.then((_) => isClosed = true));
+      bool? wasClosed;
+      test.installer.onCommit = () {
+        wasClosed = isClosed;
+      };
+      await tester.tap(_update);
+      await tester.until(() => wasClosed != null, reason: 'for the install');
+      expect(wasClosed, isTrue);
+      expect(test.installer.calls, ['prepare 5', 'commit 1']);
+      expect(test.vault.status, VaultStatus.locked);
+      await tester.see(find.text('Your journal is locked'));
+    });
+
+    testWidgets('it waits for a tap if they have left the page', (
+      tester,
+    ) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      final held = await tester.begin(test);
+      await tester.choose(find.byType(BackButton));
+      held.complete();
+      await tester.see(_ready);
+      await tester.wait(const Duration(seconds: 1));
+      expect(test.installer.calls, isEmpty);
+      expect(test.vault.status, VaultStatus.unlocked);
+
+      await tester.choose(find.text('Show'));
+      await tester.tap(find.text('Install'));
+      await tester.until(() => test.ended, reason: 'for the install');
+      expect(test.installer.calls, ['prepare 5', 'commit 1']);
+    });
+
+    testWidgets('it waits for a tap if they have left the app', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      final held = await tester.begin(test);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      held.complete();
+      await tester.until(() => test.updater.isReady, reason: 'for all of it');
+      await tester.wait(const Duration(seconds: 1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.wait(const Duration(seconds: 1));
+      expect(test.installer.calls, isEmpty);
+      expect(find.text('Install'), findsOneWidget);
+    });
+
+    testWidgets('an open entry is saved and sent first', (tester) async {
+      final test = await openReady(tester);
+      final sent = test.account.folder.ops.length;
+      await write(tester);
+      final (:holding, :release) = test.holdStorage();
+      unawaited(test.updater.install());
+      await tester.see(find.text('Saving and locking your journal…'));
+      expect(find.byType(EntryScreen), findsNothing);
+      // Whoever wants to lock it now gets that anyway.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(test.installer.calls, ['prepare 5']);
+      release();
+      await tester.finish(() => holding);
+
+      final left = await tester.left(test);
+      expect(test.installer.calls, ['prepare 5', 'commit 1']);
+      expect(test.account.folder.ops.length, greaterThan(sent));
+      await tester.runAsync(() async {
+        await left.unlockWithPassword(testPassword);
+        final entry = await Journal(left.database).readEntry('one');
+        expect(entry!.content.title, 'Another title');
+        await left.lock();
+      });
+    });
+
+    testWidgets('it does not wait long for what is being sent', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      test.account.wait = () => Completer<void>().future;
+      unawaited(test.updater.install());
+      await tester.until(() => test.ended, reason: 'for the install');
+    });
+
+    testWidgets('nothing is, if an entry cannot be saved', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      await fillDisk(tester, test);
+      await tester.finish(test.updater.install);
+      await tester.pumpAndSettle();
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+      expect(test.vault.status, VaultStatus.unlocked);
+      expect(find.text('Another title'), findsOneWidget);
+      expect(find.text('Not saved'), findsOneWidget);
+
+      openPage(
+        tester.element(find.byType(EntryScreen)),
+        UpdateScreen(updater: test.updater),
+      );
+      await tester.pumpAndSettle();
+      expect(_ready, findsOneWidget);
+      expect(
+        find.textContaining("that is open can't be saved"),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsOneWidget);
+    });
+
+    testWidgets('nothing is, if changes are only in memory', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      await fillDisk(tester, test);
+      await tester.finish(test.vault.lock);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      final notice = find.text("Your last changes still aren't saved");
+      await tester.see(notice);
+      // Now they can't even be kept in a file.
+      Future<void> allow(String mode) =>
+          Process.run('chmod', [mode, test.folder.path]);
+      await tester.finish(() => allow('555'));
+      addTearDown(() => allow('755'));
+      await tester.tap(notice);
+      await tester.see(find.textContaining('Leave the app open'));
+      await tester.until(() => test.updater.isReady, reason: 'for the update');
+      await tester.synced(test);
+      await tester.finish(test.updater.install);
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+      expect(test.vault.status, VaultStatus.unlocked);
+      await tester.pumpAndSettle();
+      await tester.choose(find.text('Show'));
+      expect(find.textContaining('and would be lost'), findsOneWidget);
+      await tester.choose(find.byType(BackButton));
+
+      await tester.finish(() => allow('755'));
+      await tester.finish(
+        () => test.database.customStatement('DROP TRIGGER full'),
+      );
+      await tester.tap(notice);
+      await tester.see(find.text('Your last changes are saved now'));
+      unawaited(test.updater.install());
+      await tester.until(() => test.ended, reason: 'for the install');
+    });
+
+    testWidgets('nothing is, if the journal does not close', (tester) async {
+      final test = await openReady(tester);
+      final (:holding, :release) = test.holdStorage();
+      await tester.finish(test.updater.install);
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+      expect(test.vault.status, VaultStatus.locked);
+      expect(
+        test.updater.problem,
+        isA<NotInstalled>().having(
+          (it) => it.problem,
+          'problem',
+          InstallProblem.notClosed,
+        ),
+      );
+      await tester.see(find.text('Your journal is locked'));
+      release();
+      await tester.finish(() => holding);
+    });
+
+    testWidgets('nothing is, if it locks by itself meanwhile', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      final (:holding, :release) = test.holdStorage();
+      unawaited(test.updater.install());
+      await tester.see(find.text('Saving and locking your journal…'));
+      final locking = test.vault.lock();
+      release();
+      await tester.finish(() => Future.wait([holding, locking]));
+      await tester.until(
+        () => test.updater.installing == null,
+        reason: 'for the update to be given up',
+      );
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+      await tester.see(find.text('Your journal is locked'));
+      // What was being written is still there.
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.text('Another title'));
+    });
+
+    testWidgets('Android has to allow it still', (tester) async {
+      final test = await openReady(tester);
+      test.installer.allows = false;
+      await tester.choose(find.text('Show'));
+      await tester.choose(find.text('Install'));
+      expect(test.installer.calls, isEmpty);
+      expect(test.vault.status, VaultStatus.unlocked);
+      test.installer.inSetting = () => test.installer.allows = true;
+      await tester.tap(find.text('Open the setting'));
+      await tester.until(() => test.ended, reason: 'for the install');
+      expect(test.installer.calls, ['ask', 'prepare 5', 'commit 1']);
     });
   });
 
@@ -621,11 +842,7 @@ void main() {
       await tester.ensureVisible(find.text('Later'));
       await tester.pumpAndSettle();
       await check();
-      final held = Completer<void>();
-      test.account.beforePart = (_, at) => at == 4000 ? held.future : null;
-      await tester.scrollAndTap(_update);
-      await tester.until(() => test.updater.arrived == 4000, reason: 'for it');
-      await tester.pumpAndSettle();
+      await tester.begin(test);
       await check();
       await tester.scrollAndTap(find.text('Cancel'));
       await tester.see(_update);

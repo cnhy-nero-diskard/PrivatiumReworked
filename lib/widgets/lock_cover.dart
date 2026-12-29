@@ -3,10 +3,17 @@ import 'package:material_ui/material_ui.dart';
 import 'page_keys.dart';
 
 /// What the journal has to be saved and hidden for.
-enum Goal { lock, quit }
+enum Goal {
+  lock,
+  quit,
 
-/// Someone pressed the keys to lock or quit, and what is open has to be saved
-/// first.
+  /// To install an update, which ends the app. Nothing may get lost for that, so
+  /// nobody is asked whether it may.
+  install,
+}
+
+/// Someone pressed the keys to lock or quit, or wants to install an update. What
+/// is open has to be saved first.
 class Leaving {
   Leaving(this.goal, {this.problem});
 
@@ -18,8 +25,9 @@ class Leaving {
 }
 
 /// Goes around every page, and takes their place from the moment that someone
-/// presses the keys to lock or quit. What is open is saved behind it. If that
-/// fails, this asks what to do, and still shows nothing of the journal.
+/// presses the keys to lock or quit, or installs an update. What is open is saved
+/// behind it. If that fails, this asks what to do, and still shows nothing of the
+/// journal.
 class LockCover extends StatefulWidget {
   const LockCover({
     super.key,
@@ -73,22 +81,25 @@ class _LockCoverState extends State<LockCover> {
     if (widget.leaving != null && _pages.hasFocus) _cover.requestFocus();
   }
 
-  Widget? _question(Leaving leaving) {
-    final problem = leaving.problem;
-    if (problem == null) return null;
-    final (title, now, button) = switch (leaving.goal) {
-      Goal.lock => ('Lock without saving?', 'lock', 'Lock'),
-      Goal.quit => ('Quit without saving?', 'quit', 'Quit'),
-    };
+  Widget? _message(Leaving leaving) => switch (leaving) {
+    // This one can take a few seconds.
+    Leaving(goal: Goal.install) => const Center(
+      child: Text('Saving and locking your journal…'),
+    ),
+    Leaving(:final problem?) => _question(leaving.goal, problem),
+    _ => null,
+  };
+
+  Widget _question(Goal goal, String problem) {
+    final (title, now, button) = goal == Goal.lock
+        ? ('Lock without saving?', 'lock', 'Lock')
+        : ('Quit without saving?', 'quit', 'Quit');
     return AlertDialog(
       title: Text(title),
       content: Text('$problem\n\nIf you $now now, your last changes are lost.'),
       actions: [
         TextButton(onPressed: widget.onStay, child: const Text('Stay')),
-        TextButton(
-          onPressed: () => widget.onLeave(leaving.goal),
-          child: Text(button),
-        ),
+        TextButton(onPressed: () => widget.onLeave(goal), child: Text(button)),
       ],
     );
   }
@@ -108,7 +119,7 @@ class _LockCoverState extends State<LockCover> {
             keys: const {},
             onEscape: leaving.problem == null ? () {} : widget.onStay,
             focus: _cover,
-            child: Material(child: _question(leaving)),
+            child: Material(child: _message(leaving)),
           ),
       ],
     );

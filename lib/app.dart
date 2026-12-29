@@ -13,6 +13,7 @@ import 'screens/missing_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/unlock_screen.dart';
 import 'sync/sync.dart';
+import 'updates/app_installer.dart';
 import 'updates/updater.dart';
 import 'vault/vault.dart';
 import 'widgets/lock_cover.dart';
@@ -66,6 +67,7 @@ class _PrivatiumAppState extends State<PrivatiumApp>
     WidgetsBinding.instance.addObserver(this);
     widget.vault.addListener(_onVaultChange);
     _onVaultChange();
+    widget.updater.closeJournal = _closeForInstall;
   }
 
   @override
@@ -78,7 +80,10 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   void _onVaultChange() {
     if (widget.vault.status == VaultStatus.unlocked) {
       _closed = widget.vault.database.closed;
-    } else if (_leaving case Leaving(goal: Goal.quit, problem: null)) {
+    } else if (_leaving case Leaving(
+      goal: Goal.quit || Goal.install,
+      problem: null,
+    )) {
       // Nobody should start to unlock it again on the way out.
     } else if (_leaving != null) {
       _stay();
@@ -110,6 +115,8 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   /// something can't be saved, it is up to who pressed the keys.
   Future<void> _leave(Goal goal) async {
     if (_leaving case final leaving?) {
+      // An install locks it as well.
+      if (leaving.goal == Goal.install) return;
       // Still saving, or asking. That doesn't start all over.
       return setState(() => leaving.goal = goal);
     }
@@ -130,14 +137,47 @@ class _PrivatiumAppState extends State<PrivatiumApp>
     // By hand, or the unlock screen would ask for a fingerprint right away.
     if (goal == Goal.lock) return widget.sync.lock();
     setState(() => _leaving?.problem = null);
+    await _close();
+    await widget.end();
+  }
+
+  /// Locks the journal, and gives what is on its way to the other devices a
+  /// moment. Returns whether the file is closed.
+  Future<bool> _close() async {
     try {
       await widget.sync.lock().timeout(patience);
       await _closed?.timeout(patience);
-      await widget.sync.sent.timeout(_sendWithin);
     } catch (error, stack) {
       debugPrint('${error.runtimeType}\n$stack');
+      return false;
     }
-    await widget.end();
+    try {
+      await widget.sync.sent.timeout(_sendWithin);
+    } catch (error) {
+      debugPrint('${error.runtimeType}');
+    }
+    return true;
+  }
+
+  /// Does what quitting does, so that the system can end the app to install an
+  /// update. But this only goes on if nothing gets lost. Throws a [NotInstalled]
+  /// if something is in the way.
+  Future<void> _closeForInstall() async {
+    // Someone locks it or quits, or it has locked by itself.
+    const cancelled = NotInstalled(InstallProblem.cancelled);
+    if (_leaving != null) throw cancelled;
+    setState(() => _leaving = Leaving(Goal.install));
+    try {
+      final unsaved = await QuitGuard.saveAll();
+      if (widget.vault.status != VaultStatus.unlocked) throw cancelled;
+      if (unsaved != null) throw NotInstalled(InstallProblem.notSaved, unsaved);
+      if (widget.vault.hasDraftsOnlyInMemory) {
+        throw const NotInstalled(InstallProblem.onlyInMemory);
+      }
+      if (!await _close()) throw const NotInstalled(InstallProblem.notClosed);
+    } finally {
+      if (mounted) _stay();
+    }
   }
 
   @override

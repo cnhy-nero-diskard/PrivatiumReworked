@@ -12,6 +12,7 @@ import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/app_installer.dart';
 import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
@@ -132,6 +133,13 @@ final class InstalledApp {
       installedVersion: () async => installed,
       now: now,
     );
+    // What the app itself does, without any pages to save.
+    updater.closeJournal = () async {
+      if (vault.status != VaultStatus.unlocked) {
+        throw const NotInstalled(InstallProblem.cancelled);
+      }
+      await sync.lock();
+    };
     await updater.start();
     addTearDown(() async {
       updater.stop();

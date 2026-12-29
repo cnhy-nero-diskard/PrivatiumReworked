@@ -25,20 +25,26 @@ final class FakeInstaller implements AppInstaller {
     return allows;
   }
 
-  /// What is wrong with the next APK. Null if it is as it should be.
-  NotInstalled? refuses;
+  /// Looks at the APK, and may throw a [NotInstalled].
+  FutureOr<void> Function(File apk)? onPrepare;
 
   int _last = 0;
 
   @override
   Future<int> prepare(File apk, {required int build}) async {
     calls.add('prepare $build');
-    if (refuses case final reason?) throw reason;
+    await onPrepare?.call(apk);
     return ++_last;
   }
 
+  /// From here on, Android can end the app at any time.
+  FutureOr<void> Function()? onCommit;
+
   @override
-  Future<void> commit(int id) async => calls.add('commit $id');
+  Future<void> commit(int id) async {
+    calls.add('commit $id');
+    await onCommit?.call();
+  }
 
   @override
   Future<void> giveUp() async => calls.add('give up');
