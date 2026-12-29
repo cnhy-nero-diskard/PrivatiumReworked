@@ -119,6 +119,24 @@ tool/check_identity.sh debug build/app/outputs/flutter-apk/app-debug.apk
 tool/check_identity.sh debug build/macos/Build/Products/Debug/Privatium.app
 ```
 
+## Change the icon
+
+The icon is a folded letter: four flaps tucked under each other, with the words just visible inside. The drawings are in `docs/icon`.
+
+- **Android** draws it from vectors, so there are no PNG files: `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml` in `android/app/src/main/res/drawable`, and the background color in `values/colors.xml`. The monochrome one is for themed icons.
+- **macOS** needs a PNG for each size, in `macos/Runner/Assets.xcassets/AppIcon.appiconset`. Make them again from the root of this repository with `rsvg-convert` (`brew install librsvg`). The two smallest have drawings of their own, with less detail:
+
+```sh
+icons=macos/Runner/Assets.xcassets/AppIcon.appiconset
+rsvg-convert -w 16 -h 16 -o $icons/app_icon_16.png docs/icon/privatium_macos_16.svg
+rsvg-convert -w 32 -h 32 -o $icons/app_icon_32.png docs/icon/privatium_macos_small.svg
+for size in 64 128 256 512 1024; do
+  rsvg-convert -w $size -h $size -o $icons/app_icon_$size.png docs/icon/privatium_macos.svg
+done
+```
+
+`privatium.svg` is the whole icon as a square, for anywhere else.
+
 ## Change the database
 
 The tables and queries are in `lib/data/journal.drift`. After changing it, run `dart run build_runner build`.
