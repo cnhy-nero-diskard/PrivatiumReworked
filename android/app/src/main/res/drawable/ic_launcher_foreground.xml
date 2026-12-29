@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The folded letter: four flaps, and the words inside. See docs/icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.96"
+        android:scaleY="0.96">
+        <path
+            android:fillColor="#F0A63C"
+            android:pathData="M42 39.5L68.5 42L66 68.5L39.5 66Z" />
+        <path
+            android:fillColor="#D48422"
+            android:pathData="M42 39.5L68.5 42L68.1 46.5L46.1 44.4L44 66.4L39.5 66Z" />
+        <path
+            android:fillColor="#E4EFEA"
+            android:pathData="M39 28.5L75 28.5Q79.5 28.5 79.5 33L79.5 39L68.5 42L42 39.5Z" />
+        <path
+            android:fillColor="#C3D8D1"
+            android:pathData="M39 28.5L46 28.5L42 39.5Z" />
+        <path
+            android:fillColor="#C9DFD8"
+            android:pathData="M79.5 39L79.5 75Q79.5 79.5 75 79.5L69 79.5L66 68.5L68.5 42Z" />
+        <path
+            android:fillColor="#A8C6BD"
+            android:pathData="M79.5 39L79.5 46L68.5 42Z" />
+        <path
+            android:fillColor="#7FAFA4"
+            android:pathData="M69 79.5L33 79.5Q28.5 79.5 28.5 75L28.5 69L39.5 66L66 68.5Z" />
+        <path
+            android:fillColor="#659589"
+            android:pathData="M69 79.5L62 79.5L66 68.5Z" />
+        <path
+            android:fillColor="#A9C9C0"
+            android:pathData="M28.5 69L28.5 33Q28.5 28.5 33 28.5L39 28.5L42 39.5L39.5 66Z" />
+        <path
+            android:fillColor="#8AB0A6"
+            android:pathData="M28.5 69L28.5 62L39.5 66Z" />
+        <path
+            android:strokeColor="#123238"
+            android:strokeWidth="2"
+            android:strokeLineJoin="round"
+            android:pathData="M38.6 27.2L42 39.5M80.8 38.6L68.5 42M69.4 80.8L66 68.5M27.2 69.4L39.5 66M42 39.5L68.5 42L66 68.5L39.5 66Z" />
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="5.4">
+            <path
+                android:strokeColor="#123238"
+                android:strokeWidth="3.8"
+                android:strokeLineCap="round"
+                android:pathData="M47.2 51h13.6M47.2 58.5h8.5" />
+        </group>
+    </group>
+</vector>

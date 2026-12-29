@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs><filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter></defs>
+  <rect x="100" y="112" width="824" height="824" rx="185" fill="#000" fill-opacity=".3" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#123238"/>
+  <g transform="translate(512 512) scale(11.902) translate(-54 -54)">
+  <path d="M42 39.5L68.5 42L66 68.5L39.5 66Z" fill="#F0A63C"/>
+  <path d="M42 39.5L68.5 42L68.1 46.5L46.1 44.4L44 66.4L39.5 66Z" fill="#D48422"/>
+  <path d="M39 28.5L75 28.5Q79.5 28.5 79.5 33L79.5 39L68.5 42L42 39.5Z" fill="#E4EFEA"/>
+  <path d="M39 28.5L46 28.5L42 39.5Z" fill="#C3D8D1"/>
+  <path d="M79.5 39L79.5 75Q79.5 79.5 75 79.5L69 79.5L66 68.5L68.5 42Z" fill="#C9DFD8"/>
+  <path d="M79.5 39L79.5 46L68.5 42Z" fill="#A8C6BD"/>
+  <path d="M69 79.5L33 79.5Q28.5 79.5 28.5 75L28.5 69L39.5 66L66 68.5Z" fill="#7FAFA4"/>
+  <path d="M69 79.5L62 79.5L66 68.5Z" fill="#659589"/>
+  <path d="M28.5 69L28.5 33Q28.5 28.5 33 28.5L39 28.5L42 39.5L39.5 66Z" fill="#A9C9C0"/>
+  <path d="M28.5 69L28.5 62L39.5 66Z" fill="#8AB0A6"/>
+  <path d="M38.6 27.2L42 39.5M80.8 38.6L68.5 42M69.4 80.8L66 68.5M27.2 69.4L39.5 66M42 39.5L68.5 42L66 68.5L39.5 66Z" fill="none" stroke="#123238" stroke-width="2" stroke-linejoin="round"/>
+  <g transform="rotate(5.4 54 54)">
+  <path d="M47.200 51h13.600M47.200 58.500h8.500" fill="none" stroke="#123238" stroke-width="3.8" stroke-linecap="round"/>
+  </g>
+  </g>
+</svg>
