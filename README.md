@@ -7,6 +7,22 @@ The old Next.js app in `cnhy-nero-diskard/privatium` stays as a read-only refere
 
 The build plan, with the architecture, data model, sync format, key handling and milestones, is in [docs/MVP_PLAN.md](docs/MVP_PLAN.md).
 
+## Your password and recovery code
+
+When you set up Privatium, you choose a password of at least 10 characters. Then it shows you a recovery code: 24 words that you only see this once. Write them on paper, in order, and keep them apart from your phone and your Mac. The app asks for three of them before it goes on.
+
+| What you have | What you can do |
+| --- | --- |
+| Your password | Open the journal, change the password, and get a new recovery code in the settings |
+| Only the recovery code | Press "Forgot your password?", type the 24 words, and choose a new password |
+| Neither of them | **Nobody can open the journal again, not even you.** There is no way to reset it |
+
+There is nobody to ask for help with that. The key to your journal only exists locked up, once with your password and once with your recovery code. The app has no server, and what is in Google Drive is just as unreadable without one of the two.
+
+A fingerprint, face or Touch ID only saves you typing. It opens the journal on the one device where you turned it on, until its fingerprints or faces change, and it can't set a new password or recovery code. So if that is all you have left, copy out what you want to keep while it still works.
+
+All your devices share one password and one recovery code. To add one, connect Google Drive on the device that has your journal first, in the settings under Sync. Then choose "I have a journal on another device" on the new one.
+
 ## Packages
 
 These are the fixed choices for the MVP. Adding or swapping one is a decision for the plan, not a side effect of another change. `test/dependencies_test.dart` fails if a package is missing from this table, or if a known telemetry, crash reporting, ads or AI package gets into the app, even through another package.
@@ -35,7 +51,7 @@ Every plugin supports Swift Package Manager, so the macOS build doesn't need Coc
 
 Sync needs a Google Cloud project of your own. Set it up in Personal mode: then only the account that made it can sign in, Google doesn't have to verify the app, and a sign-in doesn't end after 7 days. Turn on the Google Drive API in it, and make two OAuth clients:
 
-- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with. Google knows the app by these two, so there is nothing to build in.
+- One of the type **Android**, for the package name `io.github.cnhynerodiskard.privatium` and the SHA-1 of the key that the app is signed with (see Release builds). Google knows the app by these two, so there is nothing to build in. A debug build is another app, so it needs one more client to sync: for `io.github.cnhynerodiskard.privatium.debug` and the SHA-1 of the debug key.
 - One of the type **Desktop app**, for macOS. Put what it gives you in a file named `.env.google` in the root of this repository. Git ignores that file.
 
 ```sh
@@ -46,6 +62,36 @@ GOOGLE_DESKTOP_CLIENT_SECRET=...
 Then add `--dart-define-from-file=.env.google` to `flutter run` and `flutter build`. Without it, the app works but can't sync on a Mac.
 
 The only scope that the app asks for is `drive.appdata`: a hidden folder of its own, and none of the other files in someone's Drive.
+
+## Release builds
+
+Use these for your real journal. A debug build is slower, and other programs on the computer can look into it while it runs. On Android it is an app of its own, "Privatium debug", with a journal of its own. So you can try out a change next to the real one.
+
+**For Android**, make a key first, once. It is what tells your phone that an update really comes from you.
+
+```sh
+tool/android_key.sh
+```
+
+This asks you for a password, puts the key in `Privatium-key` in your home folder, and tells the build about it in `android/key.properties`, which Git ignores. It ends with the SHA-1 that the Android client in your Google Cloud project needs. Keep a copy of that folder and the password somewhere else.
+
+```sh
+flutter build apk --release --target-platform android-arm64
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+**Update the app on your phone with `adb install -r`, and with nothing else.** `flutter install` uninstalls it first, and `flutter run --release` does that when Android refuses the update. Both delete the journal on the phone, and don't ask.
+
+If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the phone was signed with another key. Uninstalling it to get past that deletes the journal too. Build it with the right key instead.
+
+**For macOS**, quit Privatium, build it, and copy it to your Applications folder:
+
+```sh
+flutter build macos --release --dart-define-from-file=.env.google
+ditto build/macos/Build/Products/Release/Privatium.app /Applications/Privatium.app
+```
+
+It is signed without an Apple account, which is enough for the Mac that built it. A new version finds the journal of the last one.
 
 ## Run the required checks
 

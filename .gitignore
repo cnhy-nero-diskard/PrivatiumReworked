@@ -124,6 +124,8 @@ app.*.symbols
 # Secrets and local data (never commit)
 .env*
 *.priv
+*.keystore
+key.properties
 
 # IDE and OS files
 *.iml

@@ -246,7 +246,7 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 - [x] First-run setup makes the data key, password wrap and recovery code, and writes keyring.enc locally
   - Built: keyring.enc and the database are written after the three words are typed back, not before the code is shown as in Flows. Quitting setup halfway then leaves nothing behind. Passwords need at least 10 characters.
 - [x] Argon2id settings tuned on a real Android phone and stored in keyring.enc
-  - Built: 128 MiB, 4 iterations and parallelism 1. On a Xiaomi 14T a whole unlock then takes about 0.8 seconds. The starting point of 64 MiB and 3 iterations took only 0.3 seconds there, and 5 iterations sometimes more than 1. To measure another phone, run `flutter run --release -t tool/argon2_timing.dart`.
+  - Built: 128 MiB, 4 iterations and parallelism 1. On a Xiaomi 14T a whole unlock then takes about 0.8 seconds. The starting point of 64 MiB and 3 iterations took only 0.3 seconds there, and 5 iterations sometimes more than 1. To measure another phone, run `flutter run --profile -t tool/argon2_timing.dart`.
 - [x] SQLCipher database opens only with the derived key. The file on disk is unreadable without it
 - [x] Unlock works by password, by recovery code and by biometrics on both platforms
   - Built: biometric unlock is offered after setup and off until then, so the data key is stored on the device only for people who want that. Turning it on asks for the password. The key is not kept by flutter\_secure\_storage or in the Keychain, but in a file sealed by an Android Keystore key or, on macOS, a Secure Enclave key. Opening it needs a new fingerprint, face or Touch ID every time, and it stops working when a fingerprint or face is added. This needs Android 9 and macOS 14, and on Android a fingerprint or face that the system rates as strong. Tried on a Xiaomi 14T, where face unlock isn’t, so only the fingerprint works. Touch ID works on a Mac. Adding a fingerprint has only been tried on the phone so far.
@@ -307,10 +307,32 @@ Build in this order. Each milestone runs on both Android and macOS before the ne
 
 ### M6. Release for personal use
 
-- [ ] Signed Android release build installed from a local APK
-- [ ] macOS build that runs on the user’s Mac
-- [ ] Privacy rules checked one by one, including a network capture showing only Google hosts, and the old Supabase project during an import from it
-- [ ] A short README section on setup, the recovery code, and what happens if both password and code are lost
+- [x] Signed Android release build installed from a local APK
+  - Built: `tool/android_key.sh` makes a signing key outside the repo, and without it a release build fails at once. The app on the phone was signed with the debug key of the Mac until then, and Android only takes an update by another key if the old one vouches for it. So on Dec 29, 2026 the phone got two builds in a row: one that carries both keys, and then an ordinary one. The very same files went over a copy of the app from the phone first, in emulators with Android 15 and 17 (the phone has 16) and with made-up entries. The journal, the password and the fingerprint came through each time. On the phone the user’s own entries did too, and sync works, with a second Android client at Google for the new key. The old key can’t sign an update any more. A debug build is an app of its own now, “Privatium debug”: when Android refuses an update, `flutter run` uninstalls the app and tries again, which would have deleted the journal.
+- [x] macOS build that runs on the user’s Mac
+  - Built: a release build that no other program can look into while it runs. Before, Xcode let debuggers in, also in a release build, and a small program of the same user could read the app’s memory. It is signed without an Apple account. Tried on the user’s Mac under another name first, with made-up entries: it opens a journal that a debug build made, and writes to it. Since Dec 29, 2026 it is in their Applications folder in place of the debug build. It opens their own journal, and sync works.
+- [x] Privacy rules checked one by one, including a network capture showing only Google hosts, and the old Supabase project during an import from it
+  - Checked: each rule, with the release builds. How, and what came of it, is in the table below. One thing was wrong and is fixed: an error that nothing caught was logged with its whole message, and one from the database quotes the values that it couldn’t save. While the user’s own Mac synced with the real Drive, the app connected to four addresses, all of them Google’s. The import was captured with a stand-in for the old project, as the real one waits until the user wants it (decided on Dec 29, 2026: that is enough).
+- [x] A short README section on setup, the recovery code, and what happens if both password and code are lost
+
+How each privacy rule was checked, in December 2026. On Android it was the release build in an emulator, and on macOS the release build under another name, with made-up entries. Only the last sync was a real one, and of that only the addresses were noted.
+
+| Rule | How | What came of it |
+| --- | --- | --- |
+| No AI, no telemetry | Read the code and the list of packages, and searched the finished APK for addresses | Only Google’s, those in links to documentation, and the example address on the import page |
+| Network, every day | Recorded every packet of the app during setup, writing and searching | None |
+| Network, sync | Recorded the app’s Drive requests on Android with a made-up token, and the addresses that the Mac app connected to in a real sync | Only addresses that Google lists as its own |
+| Network, import | Recorded an import from a stand-in for the old project | Only that stand-in, and nothing but reading. With a certificate that the device doesn’t trust, the app asked for nothing |
+| Android screen | Took a screenshot and looked at the recent apps | Black, and blank |
+| Android keyboard | Read what each text field asks of the keyboard | No learning in any of them, and no suggestions for passwords |
+| macOS | Took a picture of the window in two ways, one of them ScreenCaptureKit | Empty both times, while a plain window next to it came out |
+| Locked | Read how it locks, and ran the tests for it | Every open page is thrown away, and only the unlock screen is left |
+| Backups | Asked Android for a backup of the app | Not allowed |
+| Drive scope | Searched the code for scopes | Only drive.appdata |
+| Metadata | Cases 10 and 14 of the test plan below | Pass |
+| Logs | Searched the log and the files of the app for the words of the entries, also after errors on purpose | None, after the fix above |
+
+`test/privacy_rules_test.dart` holds on to those that are a setting, so that a change to one of them doesn’t go unnoticed.
 
 ## Two-device sync test plan
 
