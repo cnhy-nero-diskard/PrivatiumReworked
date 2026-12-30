@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/widgets.dart' show runApp;
 import 'package:path_provider/path_provider.dart';
 
@@ -7,6 +9,10 @@ import 'app.dart';
 import 'private_binding.dart';
 import 'sync/google_account.dart';
 import 'sync/sync.dart';
+import 'sync/sync_account.dart';
+import 'updates/app_installer.dart';
+import 'updates/update_download.dart';
+import 'updates/updater.dart';
 import 'vault/auto_lock.dart';
 import 'vault/biometric_seal.dart';
 import 'vault/lock_alarm.dart';
@@ -15,6 +21,15 @@ import 'vault/vault_crypto.dart';
 
 Future<void> main() async {
   PrivateBinding();
+  await start(
+    Platform.isAndroid
+        ? const AndroidGoogleAccount()
+        : DesktopGoogleAccount.ofThisBuild(),
+  );
+}
+
+/// Starts the app, with [account] as the way to the folder that devices share.
+Future<void> start(SyncAccount account) async {
   final appFolder = await getApplicationSupportDirectory();
   final vault = await Vault.open(
     folder: Directory('${appFolder.path}/vault'),
@@ -22,11 +37,15 @@ Future<void> main() async {
     biometrics: const DeviceBiometricSeal(),
   );
   AutoLock(vault, alarm: Platform.isAndroid ? const LockAlarm() : null).start();
-  final sync = Sync(
+  final sync = Sync(vault, account)..start();
+  final cache = await getTemporaryDirectory();
+  final updater = Updater(
     vault,
-    Platform.isAndroid
-        ? const AndroidGoogleAccount()
-        : DesktopGoogleAccount.ofThisBuild(),
-  )..start();
-  runApp(PrivatiumApp(vault: vault, sync: sync));
+    sync,
+    UpdateDownload(Directory('${cache.path}/updates')),
+    isEnabled: kReleaseMode,
+    installer: Platform.isAndroid ? const AndroidInstaller() : null,
+  );
+  unawaited(updater.start());
+  runApp(PrivatiumApp(vault: vault, sync: sync, updater: updater));
 }

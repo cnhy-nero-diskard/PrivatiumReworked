@@ -1,21 +1,128 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:privatium/sync/this_device.dart';
 import 'package:privatium/vault/biometric_seal.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 
+import '../support/memory_storage.dart';
 import '../support/test_vault.dart';
+import '../support/updates.dart';
 
 void main() {
-  Future<TestVault> openSettings(WidgetTester tester) async {
+  Future<TestVault> openSettings(
+    WidgetTester tester, {
+    void Function(TestVault test)? before,
+  }) async {
     final test = await TestVault.withJournal(tester);
+    before?.call(test);
     await tester.pumpApp(test);
     await tester.scrollAndTap(find.byTooltip('Settings'));
     await tester.see(find.text('Lock automatically'));
     await tester.pump(const Duration(seconds: 1));
     return test;
   }
+
+  group('the version of the app', () {
+    /// Stands in for the native half of this_device.dart.
+    void answer(WidgetTester tester, Object? Function() version) {
+      const channel = MethodChannel('privatium/device');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'version' => version(),
+          'name' => 'Phone',
+          _ => throw MissingPluginException(),
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+
+    testWidgets('is shown with its build number', (tester) async {
+      answer(tester, () => {'version': '1.2.3', 'build': 45});
+      await openSettings(
+        tester,
+        before: (test) => test.installed = installedVersion,
+      );
+      await tester.see(find.text('Version 1.2.3 (45)'));
+    });
+
+    testWidgets('is not in the way if the system does not say', (tester) async {
+      for (final version in <Object? Function()>[
+        () => null,
+        () => {'version': '1.1.0', 'build': null},
+        () => throw PlatformException(code: 'error'),
+        () => throw MissingPluginException(),
+      ]) {
+        answer(tester, version);
+        await openSettings(
+          tester,
+          before: (test) => test
+            ..installed = installedVersion
+            ..isRelease = true,
+        );
+        expect(find.textContaining('Version'), findsNothing);
+        expect(find.textContaining('Update'), findsNothing);
+        expect(find.text('Import'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+  });
+
+  group('whether there is an update', () {
+    Finder says(String text) => find.widgetWithText(ListTile, text);
+
+    Future<void> sync(WidgetTester tester, TestVault test) =>
+        tester.finish(test.sync.sync);
+
+    testWidgets('is always there', (tester) async {
+      final test = await openSettings(
+        tester,
+        before: (test) => test.isRelease = true,
+      );
+      final version = find.text('Version 1.1.0 (4)');
+      await tester.see(version);
+      await tester.ensureVisible(version);
+      expect(says('Updates come through sync, which is off'), findsOneWidget);
+
+      await tester.finish(test.sync.connect);
+      await tester.see(says('Up to date'));
+
+      final MemoryFolder folder = test.account.folder;
+      folder.putUpdate(test.vault.sealer, version: '1.2.0', build: 5);
+      await sync(tester, test);
+      await tester.see(says('Version 1.2.0 is available'));
+
+      folder['update.enc'].bytes[100] ^= 1;
+      await sync(tester, test);
+      await tester.see(
+        says("The last update can't be read, and has to be sent again"),
+      );
+
+      folder.removeUpdates();
+      await sync(tester, test);
+      await tester.see(says('Up to date'));
+
+      await tester.finish(test.sync.turnOff);
+      await tester.see(says('Updates come through sync, which is off'));
+      expect(version, findsOneWidget);
+    });
+
+    testWidgets('is no question for a debug build', (tester) async {
+      final test = await openSettings(tester);
+      await tester.finish(test.sync.connect);
+      test.account.folder.putUpdate(test.vault.sealer);
+      await sync(tester, test);
+      final tile = find.widgetWithText(ListTile, 'Version 1.1.0 (4)');
+      await tester.see(tile);
+      expect(tester.widget<ListTile>(tile).subtitle, isNull);
+      expect(find.textContaining('1.2.0'), findsNothing);
+      expect(find.textContaining(RegExp('[Uu]pdate')), findsNothing);
+    });
+  });
 
   testWidgets('changes the auto-lock time', (tester) async {
     final test = await openSettings(tester);

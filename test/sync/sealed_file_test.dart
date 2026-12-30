@@ -58,6 +58,8 @@ void main() {
       (SealedType.ops, 1),
       (SealedType.snapshot, 2),
       (SealedType.device, 3),
+      (SealedType.draft, 4),
+      (SealedType.update, 5),
     ]) {
       final file = sealer.seal(_name, type, _content);
 

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/app.dart';
@@ -10,6 +12,10 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
+import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/changelog.dart';
+import 'package:privatium/updates/update_download.dart';
+import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -17,6 +23,7 @@ import 'package:privatium/widgets/private_text_field.dart';
 
 import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'fake_installer.dart';
 import 'memory_storage.dart';
 
 /// The least work Argon2id allows, to keep the tests quick.
@@ -37,8 +44,49 @@ final class TestVault {
   late final sync = Sync(
     vault,
     account,
-    thisDevice: () async => const DeviceInfo(name: 'Phone', platform: 'test'),
+    thisDevice: () async => const DeviceInfo(
+      name: 'Phone',
+      platform: 'test',
+      version: '1.1.0',
+      build: 4,
+    ),
   );
+
+  /// Whether this is a release build, as only those take part in updates. It
+  /// counts from when the app is on screen.
+  bool isRelease = false;
+
+  /// What the system says about the version of the app.
+  Future<AppVersion?> Function() installed = () async =>
+      (version: '1.1.0', build: 4);
+  late final installer = FakeInstaller()..onCommit = _end;
+  late final updater = Updater(
+    vault,
+    sync,
+    UpdateDownload(Directory('${cache.path}/updates')),
+    isEnabled: isRelease,
+    installer: defaultTargetPlatform == TargetPlatform.android
+        ? installer
+        : null,
+    installedVersion: installed,
+    changelog: () async => changelog,
+    now: () => DateTime.now().add(ahead),
+  );
+
+  /// What it says about its versions.
+  Changelog changelog = Changelog.parse('');
+
+  /// What is in here may go at any time.
+  late final cache = _newCache();
+
+  static Directory _newCache() {
+    final cache = Directory.systemTemp.createTempSync('privatium_cache_');
+    addTearDown(() => cache.deleteSync(recursive: true));
+    return cache;
+  }
+
+  /// How far the clock of the updater is ahead.
+  Duration ahead = Duration.zero;
 
   /// The code from setup. Only there if the vault started with a journal.
   late final RecoveryCode recoveryCode;
@@ -116,8 +164,15 @@ extension AppTester on WidgetTester {
     addTearDown(() => pump(Duration.zero));
     test.sync.start();
     addTearDown(test.sync.stop);
+    unawaited(test.updater.start());
+    addTearDown(test.updater.stop);
     await pumpWidget(
-      PrivatiumApp(vault: test.vault, sync: test.sync, end: test._end),
+      PrivatiumApp(
+        vault: test.vault,
+        sync: test.sync,
+        updater: test.updater,
+        end: test._end,
+      ),
     );
     await pump();
   }
@@ -176,10 +231,15 @@ extension AppTester on WidgetTester {
     AppExitResponse.cancel,
   );
 
-  /// Quits the app, and returns a locked vault with what it left behind. It isn't
-  /// the app's own, so it can be used in [runAsync].
+  /// Quits the app, and returns what it [left] behind.
   Future<Vault> quit(TestVault test) async {
     await askToQuit();
+    return left(test);
+  }
+
+  /// Waits for the app to end, and returns a locked vault with what it left
+  /// behind. It isn't the app's own, so it can be used in [runAsync].
+  Future<Vault> left(TestVault test) async {
     await until(() => test.ended, reason: 'for the app to end');
     return (await runAsync(
       () async => Vault.open(

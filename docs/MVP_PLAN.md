@@ -84,19 +84,23 @@ Everything lives in the hidden appDataFolder. Names are flat, and the app lists 
 | File name | Written by | Holds |
 | --- | --- | --- |
 | keyring.enc | First device, updated on password change | The wrapped data key (see Key handling) |
-| device.\<deviceId>.enc | Each device, once | Device name and platform, encrypted |
+| device.\<deviceId>.enc | Each device. Again after an update of the app, or when it has a new name | Device name and platform, and the version and build number of the app, encrypted. Up to 1.0.1, the last two are missing |
 | ops.\<deviceId>.\<seq>.enc | Each device, append only | A batch of changed records. seq is 12 digits, zero padded, starts at 1, never reused |
 | snap.\<deviceId>.\<hlc>.enc | Any device, now and then | Every live record and tombstone, plus the per-device seq it covers |
+| update.enc | The Mac, whenever it sends a new version of the app. There is one, and it is replaced | The update note: which version that is, what’s new in it, and the size and hash of its file |
+| update.\<build>.apk | The Mac, before the note | That version of the app, as Android installs it. build is the build number, 12 digits, zero padded. This is the only file that isn’t encrypted |
 
 deviceId is a random UUID made at first launch. It says nothing about the device.
+
+The two update files came with version 1.1.0 (decided on Dec 29, 2026, issue 6). An app that doesn’t know them, or any other name, leaves them alone.
 
 ### Encrypted file layout
 
 | Bytes | Field | Value |
 | --- | --- | --- |
 | 0 to 3 | magic | ASCII PRVT |
-| 4 | version | 1 |
-| 5 | type | 1 ops batch, 2 snapshot, 3 device record, 4 draft (never uploaded, see On each device) |
+| 4 | version | The version of the format, which each type has for itself. All are 1 so far |
+| 5 | type | 1 ops batch, 2 snapshot, 3 device record, 4 draft (never uploaded, see On each device), 5 update note |
 | 6 to 21 | key\_id | 16 bytes naming the data key used |
 | 22 to 45 | nonce | 24 random bytes |
 | 46 to end | ciphertext + 16-byte tag | XChaCha20-Poly1305 |
@@ -106,7 +110,8 @@ deviceId is a random UUID made at first launch. It says nothing about the device
 - **Size buckets:** 4 KiB, 16 KiB, 64 KiB, 256 KiB, then whole multiples of 256 KiB. A short note and a long entry look the same from outside.
 - **No compression:** compressed sizes leak content, and padding already hides length.
 - **Ops batch JSON:** device\_id, seq, and a list of records. Each record is type (entry, folder or tag), id, hlc, deleted, and the full record. Records are whole states, never diffs. All folders and tags that have changed go into the same file, as two of them may have traded names.
-- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record.
+- **Changes to the format:** a file whose version is higher than the app knows is refused, and the app asks for an update. So a field may only be added together with a new version, or an older app would drop it when it saves the record. That goes for records that every device can save. A device record and an update note are only ever written by whoever made them, so they can get more fields without a new version, and an older app leaves out the ones it doesn’t know. These have to stay optional, as an older app doesn’t write them (decided on Dec 29, 2026, issue 6).
+- **Update note JSON:** version (such as 1.2.0), build (the build number), size (of the APK, in bytes), sha256 (of the APK, in hex), and news (what’s new, as plain text). These five never change or go, and the version of this type stays 1 for good. The note is how an app that can’t read the other files any more finds out that there is a newer one. test/updates/sealed\_update.json is a sample that every version has to be able to read.
 - **Batch size:** one file per push. A push over 256 KiB is split into several files with consecutive seq numbers.
 
 ### Hybrid logical clock (HLC)
@@ -142,6 +147,7 @@ This replaces the first version of the rule (decided on Dec 28, 2026). That one 
 5. **Repair:** Google deletes the whole app folder when someone removes Privatium from their Drive. A device that misses files it has already read or written uploads what is missing again: keyring.enc, its device record and a snapshot. That goes before its own changes, and is read before anyone’s. A device that is stopped at a gap goes on from a snapshot that covers it. A keyring.enc that is damaged or missing is only replaced if the folder has this journal in it, or nothing else at all. One file that opens with this journal’s key shows that. If none does, the device writes nothing and says so.
 6. **Two copies of a device:** a journal can be put back from a backup of the Mac, or be copied to a new one. If the next number of such a copy is taken already, or the folder doesn’t know its id, it goes on under a new id, and files that hadn’t arrived are sealed again under that. A text that someone replaced after the backup was made can come back as a conflict copy. If two copies upload for the first time within the same few seconds, they don’t notice each other. What one of them sent then stays on that device until it is changed again.
 7. **Timing:** sync runs on app open, when the app goes to the background, and from a Sync button. It never blocks typing. When the journal locks, at most 8 MiB of sealed files are kept in memory to be sent without the key. That is checked before a file is read, and the rest goes with the next sync.
+8. **Updates of the app:** as soon as a device has listed the folder, and before all the rest, it looks whether update.enc has changed, and only then reads it (decided on Dec 29, 2026, issue 6). So it finds out that there is a newer version also when only that one can read the keyring or the other files. If the note is damaged or can’t be fetched, the sync goes on without it. While someone is leaving the app, it isn’t looked at. It says nothing about whose folder this is, either.
 
 ## Key handling and unlock
 
@@ -169,6 +175,7 @@ The recovery code is 24 words from the standard BIP39 English list: 256 random b
 - **Auto-lock:** after 5 minutes in the background (adjustable: 1, 5 or 15 minutes), the app closes the database and drops the key from memory. A new choice counts once it is written.
 - **Unsaved changes:** the lock never waits for them. Before the key is dropped, what an open page hasn’t saved is sealed with it, as draft.\<id>.enc next to the database. It is deleted if the last try to save works. Otherwise the app saves it after the next unlock, like any other change that was made from the version on the page, and says so. If that fails too, it stays, with a button to try again. On a full disk it is only in memory, and the app says that as well. The lock screen shows nothing of this.
 - **A missing database:** if keyring.enc is there and journal.db is gone or empty, the app says so and creates nothing. The file can be put back, or someone starts with an empty journal under the same key, which gets everything back that was synced. During setup, an empty file named starting is there until the database is, so an interrupted setup isn’t taken for a loss.
+- **A copy before an upgrade:** before a new version of the app changes the tables, it copies the database to journal.v\<tables>.\<day>.db, next to it, with the version of the tables and the day (decided on Dec 29, 2026, issue 6). While it isn’t complete, it is named copying, and never counts. It is the same encrypted file, so the same key opens it, and it is never uploaded. Without a copy, nothing is changed: the journal stays locked, and the app says why. There is one at most. It goes at the first unlock after 30 days, as deleted entries live on in it until then, and when the journal joins another one, whose key doesn’t open it. On a Mac, someone can put it in the place of journal.db, as the README says, and a sync brings back the rest. On a phone, that takes a newer version of the app.
 
 ### Flows
 
@@ -177,7 +184,7 @@ The recovery code is 24 words from the standard BIP39 English list: 256 random b
 3. **A device with a journal of its own:** when Drive already has another journal, the two become one (decided on Dec 28, 2026). It takes the password or recovery code of the one in Drive, and the password of the one on the device, as for changing that. The database is copied, the copy is encrypted under that journal’s key and checked, and only then do it and the new keyring.enc take the place of the old ones, in one step. Then it syncs like any other device. Its old password and recovery code no longer work, and biometric unlock has to be turned on again.
 4. **Change password:** unwrap with the old password, wrap again with a new salt, upload keyring.enc. Data files are untouched.
 5. **New recovery code:** same as changing the password, for the recovery wrap.
-6. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP.
+6. **Data key rotation:** a new key\_id and a full re-encrypted snapshot. This is after the MVP. It has to keep update.enc under the old key until every device has a version that knows about the rotation. Under the new key, a phone with an older one couldn’t read which update it needs.
 
 ## Privacy rules
 
@@ -189,9 +196,10 @@ Nothing about the journal leaves the device unencrypted, and the app talks to Go
 - **Android screen:** FLAG\_SECURE on every screen, which blocks screenshots and blanks the preview in the recent-apps list.
 - **Android keyboard:** text fields ask for no personalized learning (imePersonalizedLearning off in Flutter) and turn off suggestions in the password field.
 - **macOS:** the window is hidden from screen sharing where the OS allows it, and the content is covered when the app is locked.
-- **Backups:** Android auto-backup is off (allowBackup false), so the local database never lands in Google’s device backup. Drive holds only the encrypted files above.
+- **Backups:** Android auto-backup is off (allowBackup false), so the local database never lands in Google’s device backup. Drive holds only the encrypted files above, and the app itself once an update was sent.
+- **Android installs:** REQUEST\_INSTALL\_PACKAGES, only for a newer version of this app that is signed with the same key (decided on Dec 29, 2026, issue 6). Android asks before each install, and no other app can reach the receiver that gets the result.
 - **Drive scope:** only drive.appdata. The app cannot see the user’s other Drive files, and the files are hidden from the Drive app.
-- **Metadata:** dates, moods, tags and folder names are inside the encrypted files. Google can see only the number of files, their padded sizes, upload times and the random device ids.
+- **Metadata:** dates, moods, tags and folder names are inside the encrypted files. Google can see only the number of files, their padded sizes, upload times and the random device ids. An update adds the app itself, which isn’t encrypted: its version, its build number, and when it was sent. Nothing of the journal or its owner is in there, and the note about the update is encrypted like the rest (decided on Dec 29, 2026, issue 6).
 - **Logs and clipboard:** no entry text in logs. Copying text out of an entry is allowed, since the user chose it.
 
 ## Imports
@@ -363,6 +371,33 @@ How each privacy rule was checked, in December 2026. On Android it was the relea
 Version 1.0.1 has all of this. While it was being prepared, one more thing turned up:
 
 - [x] An entry can be deleted while a change to it comes in from another device. Until then, pressing Delete did nothing if that had happened while the question was on the screen.
+
+### After 1.0.1: updates from inside the app
+
+With [issue 6](https://github.com/cnhy-nero-diskard/PrivatiumReworked/issues/6), the Mac sends a new version through Google Drive, and the phone installs it. How that works is in the sections above, and the README says how to make a release. Before a real device got any of it, it was rehearsed with made-up journals:
+
+- [x] Versions 1.0.1 and 1.1.0 can share a journal, and an update in Google Drive doesn’t disturb 1.0.1
+  - Checked with the code of both versions, which took turns on the same files. 1.1.0 joined a journal that 1.0.1 had made, wrote in it, and sent a real APK. Then 1.0.1 went on for eight weeks, on its own device and on one that joined later: it wrote, synced, sent everything again and changed the password. All entries got to all devices without a problem. None of its 78 requests was about the update, whose files stayed as they were, byte for byte. Back in 1.1.0, the update was still there, and the devices with 1.0.1 were listed without a version.
+- [x] An update gets from the Mac to a phone, and leaves the journal as it was
+  - Rehearsed with release builds, in emulators with Android 15 and 17: a Mac app with an id of its own sent updates, and the app in the emulator went from 1.1.0 to a made-up 1.5.0. `tool/rehearsal/` puts a folder in the place of Google Drive, which a script carried from one to the other. The script also operated both apps. The one in the emulator found the update with its next sync, and downloaded nothing before someone had tapped “Update”. An entry that was written without a connection right before the install was still sent. Afterwards the fingerprint, the password and the recovery code opened the journal, all entries were there, and sync went on. The app said once what was new, also in the versions that had been skipped. The APK and Android’s part of the install were gone, and the Mac listed the phone with its new version.
+- [x] What can go wrong with an update costs nothing but another try
+  - Rehearsed in the same two emulators. After each of these, the journal opened with all entries, and an update still worked.
+
+| What happened | What the app did |
+| --- | --- |
+| Someone came back from Android’s setting without allowing installs | Nothing was downloaded, and the update was offered as before |
+| The app ended while that setting was open | It went on with the update after the next unlock |
+| The connection was lost after 5 MB | It said so, and went on after 5 MB |
+| The journal locked after 14 MB | It went on by itself after the next unlock |
+| An even newer version was sent | It deleted the older APK, and offered the newer one |
+| There was no room for the download, or later for the install | It said so |
+| The APK was damaged, another app, signed with another key, or not newer than the installed one | It said which of these it was and deleted it. Android never got to see it |
+| Someone answered Android’s question with no | The unlock screen said that nothing was installed, and nothing started again by itself |
+| Someone left the question open and unlocked the journal | The install was taken back. Answering with yes after that did nothing |
+| The app ended while the question was open (only tried on Android 17) | The install was given up at the next start |
+| Play Protect stopped it (only on Android 17, as the other emulator has no Google Play) | It said that the update was blocked, and what Play Protect may have to do with it |
+
+The rehearsal has also changed two things. Android calls it cancelled when Play Protect stops an install, and so did the app. And Android takes its question away when someone comes back by the app’s icon, so the unlock screen now says what to do then. In Play Protect’s own question, “Scan app” wasn’t tried, as it sends the app to Google.
 
 ## Two-device sync test plan
 

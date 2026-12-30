@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
@@ -34,6 +35,19 @@ final class FakeDrive extends http.BaseClient {
   /// How the parts of large files came in, such as "0-9/20".
   final ranges = <String>[];
 
+  /// The headers of everything that was asked for a part of a file.
+  final asksForPart = <Map<String, String>>[];
+
+  /// How the parts of files go out, if not as they should.
+  http.StreamedResponse Function(MemoryFile file, int start, int end)? partOf;
+
+  /// If it is set, the connection is lost after so many bytes of a file.
+  int? losesAfter;
+
+  /// If it is set, nothing comes any more after so many bytes, until the client
+  /// is closed.
+  int? stallsAfter;
+
   /// Answers or throws before anything is done. If it returns null, the request
   /// is answered as usual.
   FutureOr<http.StreamedResponse?> Function(String request)? before;
@@ -42,6 +56,7 @@ final class FakeDrive extends http.BaseClient {
   void Function(String request)? after;
 
   bool isClosed = false;
+  final _closed = Completer<void>();
 
   final _uploads = <String, ({String? id, String? name, BytesBuilder bytes})>{};
   final _ids = Expando<String>();
@@ -114,11 +129,17 @@ final class FakeDrive extends http.BaseClient {
       case ('GET', _) when id == null:
         return _list(query);
       case ('GET', _):
-        return http.StreamedResponse(
-          Stream.value(_file(id!)!.bytes),
-          200,
-          headers: {'content-type': 'application/octet-stream'},
-        );
+        final file = _file(id!)!;
+        final range = request.headers['range'];
+        if (range == null) return contentOf(file);
+        asksForPart.add({...request.headers});
+        final [start, end] = [
+          for (final number in range.substring('bytes='.length).split('-'))
+            int.parse(number),
+        ];
+        if (start >= file.bytes.length) return answer(416);
+        final last = min(end, file.bytes.length - 1);
+        return partOf?.call(file, start, last) ?? contentOf(file, start, last);
       case ('DELETE', _):
         folder.files.remove(_file(id!));
         return answer(204);
@@ -141,6 +162,38 @@ final class FakeDrive extends http.BaseClient {
         return _continue(request, _uploads[query['upload_id']]!, body, query);
       case _:
         throw StateError('Google Drive has no $request.');
+    }
+  }
+
+  /// The bytes from [start] to [last], or else the whole file.
+  http.StreamedResponse contentOf(MemoryFile file, [int start = 0, int? last]) {
+    final end = last == null ? file.bytes.length : last + 1;
+    return http.StreamedResponse(
+      _asItArrives(file.bytes.sublist(start, end)),
+      last == null ? 200 : 206,
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-length': '${end - start}',
+        if (last != null)
+          'content-range': 'bytes $start-$last/${file.bytes.length}',
+      },
+    );
+  }
+
+  Stream<List<int>> _asItArrives(Uint8List bytes) async* {
+    const size = 16 << 10;
+    for (var at = 0; at < bytes.length; at += size) {
+      final end = min(at + size, bytes.length);
+      if (losesAfter case final most? when most <= end) {
+        yield bytes.sublist(at, most);
+        throw const SocketException('Connection reset by peer');
+      }
+      if (stallsAfter case final most? when most <= end) {
+        yield bytes.sublist(at, most);
+        await _closed.future;
+        throw http.ClientException('Client is already closed.');
+      }
+      yield bytes.sublist(at, end);
     }
   }
 
@@ -248,7 +301,10 @@ final class FakeDrive extends http.BaseClient {
   }
 
   @override
-  void close() => isClosed = true;
+  void close() {
+    isClosed = true;
+    if (!_closed.isCompleted) _closed.complete();
+  }
 }
 
 /// Puts a [FakeDrive] behind a server on this computer. The app's own client gets

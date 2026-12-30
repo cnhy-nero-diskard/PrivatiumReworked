@@ -8,7 +8,9 @@ import 'package:privatium/sync/drive_storage.dart';
 import 'package:privatium/sync/google_client.dart';
 import 'package:privatium/sync/storage.dart';
 
+import '../../tool/rehearsal/folder_storage.dart';
 import '../support/fake_drive.dart';
+import '../support/import_files.dart' show FakeFile;
 import '../support/memory_storage.dart';
 
 Uint8List _bytes(int length, [int seed = 0]) =>
@@ -51,13 +53,41 @@ void main() {
     wait: (time) async => waits.add(time),
   );
 
-  // The tests of everything else use the one in memory, so it has to do the
-  // same.
-  for (final (name, newStorage) in <(String, SyncStorage Function())>[
-    ('Google Drive', newDrive),
-    ('Google Drive over HTTP', newDriveOverHttp),
-    ('in memory', () => MemoryStorage(folder)),
-  ]) {
+  late Directory onDisk;
+  setUp(() {
+    onDisk = Directory.systemTemp.createTempSync('privatium_folder_');
+    addTearDown(() => onDisk.deleteSync(recursive: true));
+  });
+
+  MemoryFolder inMemory() => folder;
+
+  /// All that is in the folder on disk, as if it were the one in memory.
+  MemoryFolder fromDisk() {
+    final all = MemoryFolder();
+    final files = [...onDisk.listSync().whereType<File>()]
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in files) {
+      final name = file.uri.pathSegments.last;
+      all.files.add(
+        MemoryFile(
+          name.replaceFirst(RegExp(r'^\d{16} '), ''),
+          file.readAsBytesSync(),
+          all.now,
+        ),
+      );
+    }
+    return all;
+  }
+
+  // The tests of everything else use the one in memory, and an update is
+  // rehearsed with the one on disk. So both have to do the same.
+  for (final (name, newStorage, look)
+      in <(String, SyncStorage Function(), MemoryFolder Function())>[
+        ('Google Drive', newDrive, inMemory),
+        ('Google Drive over HTTP', newDriveOverHttp, inMemory),
+        ('in memory', () => MemoryStorage(folder), inMemory),
+        ('on disk', () => FolderStorage(onDisk), fromDisk),
+      ]) {
     group('$name,', () {
       late SyncStorage storage;
       setUp(() => storage = newStorage());
@@ -92,12 +122,12 @@ void main() {
         final second = await storage.write('keyring.enc', _bytes(20, 1));
         expect(second.addedAt, first.addedAt);
         expect(second.md5, isNot(first.md5));
-        expect(folder.names, ['keyring.enc']);
+        expect(look().names, ['keyring.enc']);
 
         final other = newStorage();
         await other.list();
         await other.write('keyring.enc', _bytes(30, 2));
-        expect(folder.names, ['keyring.enc']);
+        expect(look().names, ['keyring.enc']);
         expect(await storage.read('keyring.enc'), _bytes(30, 2));
       });
 
@@ -108,7 +138,7 @@ void main() {
         final first = await storage.write('keyring.enc', _bytes(1));
         // It hasn't seen that there is one.
         await other.write('keyring.enc', _bytes(2));
-        expect(folder.names, ['keyring.enc', 'keyring.enc']);
+        expect(look().names, ['keyring.enc', 'keyring.enc']);
         for (final each in [storage, other]) {
           final file = (await each.list()).single;
           expect((file.size, file.addedAt), (1, first.addedAt));
@@ -116,7 +146,7 @@ void main() {
         }
         await other.write('keyring.enc', _bytes(3));
         expect(await storage.read('keyring.enc'), _bytes(3));
-        expect(folder.names, hasLength(2));
+        expect(look().names, hasLength(2));
       });
 
       test('a file can be deleted, and then it is missing', () async {
@@ -125,7 +155,7 @@ void main() {
         final other = newStorage();
         await other.list();
         await storage.delete('a');
-        expect(folder.names, ['b']);
+        expect(look().names, ['b']);
         // Another device, which still thinks that it is there.
         await expectLater(other.read('a'), _problem(StorageProblem.missing));
         await other.delete('a');
@@ -147,22 +177,224 @@ void main() {
         expect(await storage.read('keyring.enc'), _bytes(2));
       });
 
+      group('a large file', () {
+        final file = _bytes((1 << 20) + 5);
+
+        setUp(() async {
+          await storage.write('update.apk', file);
+          await storage.write('empty', _bytes(0));
+          await storage.list();
+        });
+
+        Future<Uint8List> all(Stream<List<int>> bytes) async {
+          final builder = BytesBuilder();
+          await bytes.forEach(builder.add);
+          return builder.takeBytes();
+        }
+
+        test('arrives whole', () async {
+          final (:from, :bytes) = await storage.download('update.apk');
+          expect(from, 0);
+          expect(await all(bytes), file);
+        });
+
+        test('can go on from anywhere in it', () async {
+          for (final start in [1, 4096, file.length - 1]) {
+            final (:from, :bytes) = await storage.download(
+              'update.apk',
+              from: start,
+            );
+            expect(from, start);
+            expect(await all(bytes), file.sublist(start));
+          }
+        });
+
+        test('has nothing left at its end', () async {
+          for (final (name, start) in [
+            ('update.apk', file.length),
+            ('empty', 0),
+          ]) {
+            final (:from, :bytes) = await storage.download(name, from: start);
+            expect(from, start);
+            expect(await all(bytes), isEmpty);
+          }
+        });
+
+        test('is another one if it is shorter than that', () async {
+          final (:from, :bytes) = await storage.download(
+            'update.apk',
+            from: file.length + 1,
+          );
+          expect(from, 0);
+          expect(await all(bytes), file);
+        });
+
+        test('may be missing', () async {
+          final other = newStorage();
+          await other.list();
+          await other.delete('update.apk');
+          for (final name in ['update.apk', 'never there']) {
+            await expectLater(
+              storage.download(name),
+              _problem(StorageProblem.missing),
+            );
+          }
+        });
+
+        test('goes no further once it is closed', () async {
+          drive.stallsAfter = 300000;
+          final (from: _, :bytes) = await storage.download('update.apk');
+          var arrived = 0;
+          await expectLater(
+            bytes.forEach((part) {
+              arrived += part.length;
+              storage.close();
+            }),
+            _problem(StorageProblem.offline),
+          );
+          expect(arrived, inInclusiveRange(1, 300000));
+        });
+
+        test('ends at once for someone who has changed their mind', () async {
+          drive.stallsAfter = 300000;
+          final (from: _, :bytes) = await storage.download('update.apk');
+          final first = Completer<void>();
+          final download = bytes.listen((_) {
+            if (!first.isCompleted) first.complete();
+          });
+          await first.future;
+          await download.cancel();
+          // And that is all: everything else goes on.
+          drive.stallsAfter = null;
+          expect(await storage.read('update.apk'), file);
+        });
+      });
+
+      group('a file that goes up in parts', () {
+        final file = _bytes((9 << 20) + 5);
+
+        test('ends up like any other', () async {
+          for (final length in [0, 1, 300 << 10, file.length]) {
+            final bytes = _bytes(length);
+            final sent = <int>[];
+            final uploaded = await storage.upload(
+              'uploaded $length',
+              FakeFile(bytes),
+              onProgress: sent.add,
+            );
+            final written = await storage.write('written $length', bytes);
+            expect((uploaded.size, uploaded.md5), (length, written.md5));
+            expect(uploaded.name, 'uploaded $length');
+            expect(await storage.read('uploaded $length'), bytes);
+            expect(sent.isEmpty ? length : sent.last, length);
+            expect(sent, [...sent]..sort());
+            if (length == file.length) expect(sent.length, greaterThan(2));
+          }
+          expect(await listed(), hasLength(8));
+        });
+
+        test('takes the place of the one by its name', () async {
+          final first = await storage.upload(
+            'keyring.enc',
+            FakeFile(_bytes(700 << 10)),
+          );
+          final second = await storage.upload(
+            'keyring.enc',
+            FakeFile(_bytes(600 << 10, 1)),
+          );
+          expect(second.addedAt, first.addedAt);
+          expect(look().names, ['keyring.enc']);
+          expect(await storage.read('keyring.enc'), _bytes(600 << 10, 1));
+        });
+
+        test('is not there if it was cut off', () async {
+          // As if the connection was lost, or someone has changed their mind.
+          final upload = storage.upload(
+            'uploaded',
+            FakeFile(file),
+            onProgress: (sent) {
+              if (sent > file.length ~/ 3) storage.close();
+            },
+          );
+          await expectLater(upload, _problem(StorageProblem.offline));
+          expect(look().names, isEmpty);
+        });
+
+        test('fails if the file can not be read', () async {
+          const failure = FileSystemException('It was deleted');
+          await expectLater(
+            storage.upload('uploaded', _LostFile(file, failure)),
+            throwsA(failure),
+          );
+          expect(look().names, isEmpty);
+          expect(waits, isEmpty);
+          // It isn't in the way of anything else.
+          await storage.write('a', _bytes(1));
+        });
+      });
+
       test('nothing works once it is closed', () async {
         await storage.write('a', _bytes(1));
         storage.close();
         for (final use in [
           storage.list,
           () => storage.read('a'),
+          () => storage.download('a'),
           () => storage.write('a', _bytes(2)),
+          () => storage.upload('a', FakeFile(_bytes(2))),
           () => storage.delete('a'),
         ]) {
           await expectLater(use(), _problem(StorageProblem.offline));
         }
-        expect(folder['a'].bytes, _bytes(1));
+        expect(look().names, ['a']);
+        expect(look()['a'].bytes, _bytes(1));
         expect(waits, isEmpty);
       });
     });
   }
+
+  test('a folder on disk can be carried to another device', () async {
+    await FolderStorage(onDisk).write('keyring.enc', _bytes(1));
+    // It hasn't seen that there is one.
+    await FolderStorage(onDisk).write('keyring.enc', _bytes(2));
+    await FolderStorage(onDisk).write('update.enc', _bytes(3));
+    // Someone can look into it on a Mac.
+    File('${onDisk.path}/.DS_Store').createSync();
+    final elsewhere = Directory('${onDisk.path}/elsewhere')..createSync();
+    for (final file in onDisk.listSync().whereType<File>()) {
+      file.copySync('${elsewhere.path}/${file.uri.pathSegments.last}');
+    }
+
+    List<Object> all(List<StoredFile> files) => [
+      for (final file in files) (file.name, file.size, file.md5, file.addedAt),
+    ];
+    final there = all(await FolderStorage(elsewhere).list());
+    expect(there, hasLength(2));
+    expect(there, all(await FolderStorage(onDisk).list()));
+  });
+
+  test('a folder on disk can be cut off, also in the middle', () async {
+    final storage = FolderStorage(onDisk);
+    final file = _bytes((1 << 20) + 5);
+    await storage.write('update.apk', file);
+    final offline = File('${onDisk.path}/offline');
+    final (from: _, :bytes) = await storage.download('update.apk');
+    var arrived = 0;
+    await expectLater(
+      bytes.forEach((part) {
+        arrived += part.length;
+        offline.createSync();
+      }),
+      _problem(StorageProblem.offline),
+    );
+    await expectLater(storage.list(), _problem(StorageProblem.offline));
+
+    offline.deleteSync();
+    final rest = await storage.download('update.apk', from: arrived);
+    final builder = BytesBuilder();
+    await rest.bytes.forEach(builder.add);
+    expect(builder.takeBytes(), file.sublist(arrived));
+  });
 
   test('only the hidden folder is ever used', () async {
     final storage = newDrive();
@@ -203,6 +435,133 @@ void main() {
     expect(await storage.read('snapshot'), _bytes(8 << 20));
     expect(drive.ranges, hasLength(2));
     expect(folder.names, ['snapshot']);
+  });
+
+  test('a file from the disk goes up in the same parts', () async {
+    final storage = newDriveOverHttp();
+    final sent = <int>[];
+    await storage.upload(
+      'update.apk',
+      FakeFile(_bytes((9 << 20) + 5)),
+      onProgress: sent.add,
+    );
+    expect(drive.ranges, [
+      '0-4194303/9437189',
+      '4194304-8388607/9437189',
+      '8388608-9437188/9437189',
+    ]);
+    expect(sent, [4194304, 8388608, 9437189, 9437189]);
+    expect(await storage.read('update.apk'), _bytes((9 << 20) + 5));
+  });
+
+  test('and once more if the connection was lost', () async {
+    final sent = <int>[];
+    var times = 0;
+    drive.before = (_) => ++times == 3
+        ? throw const SocketException('Connection reset by peer')
+        : null;
+    await newDrive().upload(
+      'update.apk',
+      FakeFile(_bytes((5 << 20) + 5)),
+      onProgress: sent.add,
+    );
+    expect(sent, [4194304, 4194304, 5242885, 5242885]);
+    expect(waits, const [Duration(seconds: 1)]);
+    expect(folder.names, ['update.apk']);
+  });
+
+  group('a download', () {
+    final file = _bytes((1 << 20) + 5);
+    late DriveStorage storage;
+
+    setUp(() async {
+      storage = newDriveOverHttp();
+      await storage.write('update.apk', file);
+      drive.requests.clear();
+    });
+
+    test('asks for what is missing, and for nothing compressed', () async {
+      for (final start in [0, 500000]) {
+        final (from: _, :bytes) = await storage.download(
+          'update.apk',
+          from: start,
+        );
+        await bytes.drain<void>();
+        final headers = drive.asksForPart.last;
+        expect(headers['range'], 'bytes=$start-${file.length - 1}');
+        expect(headers['accept-encoding'], 'identity');
+      }
+      expect(drive.asksForPart, hasLength(2));
+      expect(drive.requests, hasLength(2));
+      expect(waits, isEmpty);
+    });
+
+    test('goes on after the connection was lost', () async {
+      drive.losesAfter = 300000;
+      final (from: _, bytes: first) = await storage.download('update.apk');
+      final arrived = BytesBuilder();
+      await expectLater(
+        first.forEach(arrived.add),
+        _problem(StorageProblem.offline),
+      );
+      // How much of it gets out before that is up to the system.
+      expect(arrived.length, inInclusiveRange(1, 300000));
+      expect(arrived.toBytes(), file.sublist(0, arrived.length));
+
+      drive.losesAfter = null;
+      final (:from, bytes: second) = await storage.download(
+        'update.apk',
+        from: arrived.length,
+      );
+      expect(from, arrived.length);
+      await second.forEach(arrived.add);
+      expect(arrived.takeBytes(), file);
+    });
+
+    test('begins anew if the answer is not what it asked for', () async {
+      for (final wrong
+          in <http.StreamedResponse Function(MemoryFile, int, int)>[
+            // It may always send all of it.
+            (file, start, end) => drive.contentOf(file),
+            (file, start, end) => drive.contentOf(file, start + 1, end),
+            (file, start, end) => drive.contentOf(file, start, end - 1),
+          ]) {
+        drive
+          ..partOf = wrong
+          ..requests.clear();
+        final (:from, :bytes) = await storage.download(
+          'update.apk',
+          from: 1000,
+        );
+        expect(from, 0);
+        expect((await bytes.toList()).expand((part) => part), file);
+        expect(drive.requests, hasLength(2), reason: 'once is enough');
+      }
+      expect(waits, isEmpty);
+    });
+
+    test('gets a new token, and tries again what may pass', () async {
+      drive.tokens = {'token 2'};
+      final (from: _, :bytes) = await storage.download('update.apk');
+      expect((await bytes.toList()).expand((part) => part), file);
+
+      var times = 0;
+      drive.before = (_) =>
+          ++times == 1 ? FakeDrive.error(503, 'backendError') : null;
+      final (:from, bytes: rest) = await storage.download(
+        'update.apk',
+        from: 7,
+      );
+      expect(from, 7);
+      expect((await rest.toList()).expand((part) => part), file.sublist(7));
+      expect(waits, const [Duration(seconds: 1)]);
+
+      drive.before = (_) => FakeDrive.error(403, 'accessNotConfigured');
+      await expectLater(
+        storage.download('update.apk'),
+        _problem(StorageProblem.refused, '403 accessNotConfigured'),
+      );
+    });
   });
 
   group('a token', () {
@@ -454,6 +813,17 @@ void main() {
       );
     });
   });
+}
+
+/// A file that is gone before all of it was read.
+final class _LostFile extends FakeFile {
+  _LostFile(super.bytes, this._failure);
+
+  final Exception _failure;
+
+  @override
+  Future<Uint8List> read(int start, int count) async =>
+      start > length ~/ 2 ? throw _failure : super.read(start, count);
 }
 
 final class _Client extends http.BaseClient {

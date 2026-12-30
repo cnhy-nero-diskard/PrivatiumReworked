@@ -30,21 +30,29 @@ class Meta extends Table {
 /// itself, and the steps from one version to the next are in [migration].
 @DriftDatabase(tables: [Meta], include: {'journal.drift'})
 class JournalDatabase extends _$JournalDatabase {
-  JournalDatabase(super.executor, {String? writerId})
+  JournalDatabase(super.executor, {String? writerId, this._beforeUpgrade})
     : writerId = writerId ?? newDeviceId();
 
   /// An id for the time that the file is open now. It isn't written down, so no
   /// copy of the file can go by the same one. Hlc.next says what it is for.
   final String writerId;
 
+  final Future<void> Function(int tables)? _beforeUpgrade;
+
   /// Opens [file] with a 256-bit [key], creating it if it isn't there. A file
   /// from an older version of the app gets today's tables.
+  ///
+  /// Before those are changed, this waits for [beforeUpgrade], which gets the
+  /// version of the ones in the file. If that fails, nothing is changed.
   ///
   /// Throws [JournalUnreadable] if the key is wrong or the file is damaged,
   /// [JournalUnavailable] if the file can't be used right now, and
   /// [JournalTooNew] if a newer version of the app has changed its tables.
-  static Future<JournalDatabase> open(File file, {required Uint8List key}) =>
-      _open(file, useKey(key));
+  static Future<JournalDatabase> open(
+    File file, {
+    required Uint8List key,
+    Future<void> Function(int tables)? beforeUpgrade,
+  }) => _open(file, useKey(key), beforeUpgrade: beforeUpgrade);
 
   /// Like [open], and encrypts all of [file] again with [newKey]. If that is cut
   /// off, it still has the old key.
@@ -54,9 +62,14 @@ class JournalDatabase extends _$JournalDatabase {
     required Uint8List newKey,
   }) => _open(file, changeKey(key, newKey));
 
-  static Future<JournalDatabase> _open(File file, DatabaseSetup setup) async {
+  static Future<JournalDatabase> _open(
+    File file,
+    DatabaseSetup setup, {
+    Future<void> Function(int tables)? beforeUpgrade,
+  }) async {
     final database = JournalDatabase(
       NativeDatabase.createInBackground(file, setup: setup),
+      beforeUpgrade: beforeUpgrade,
     );
     try {
       // The file is only opened, and the key only tried, by the first query.
@@ -84,6 +97,8 @@ class JournalDatabase extends _$JournalDatabase {
     }),
     onUpgrade: (migrator, from, to) async {
       if (from > to) throw JournalTooNew(from);
+      // Nothing has been written since the file was opened.
+      await _beforeUpgrade?.call(from);
       await _migrated(() => _steps(migrator, from, to));
     },
   );

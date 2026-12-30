@@ -47,8 +47,27 @@ void main() {
       'android.permission.USE_BIOMETRIC',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+      'android.permission.REQUEST_INSTALL_PACKAGES',
     });
     expect(manifest, contains('android:allowBackup="false"'));
+  });
+
+  test('other apps on Android can only start the first screen', () {
+    String? value(String name, String part) =>
+        RegExp('android:$name="([^"]+)"').firstMatch(part)?[1];
+    final parts = found(
+      r'<((?:activity|receiver|service|provider)\s[^>]*)>',
+      read('android/app/src/main/AndroidManifest.xml'),
+    );
+    expect(
+      {for (final part in parts) value('name', part): value('exported', part)},
+      {
+        '.MainActivity': 'true',
+        r'.LockAlarm$Receiver': 'false',
+        r'.AppUpdate$Receiver': 'false',
+        '.LockService': 'false',
+      },
+    );
   });
 
   test('every screen on Android is kept out of screenshots', () {

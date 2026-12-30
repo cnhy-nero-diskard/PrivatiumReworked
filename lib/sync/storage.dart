@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../data/file_bytes.dart';
+
 /// The folder that a journal's devices share. It holds files that have a name
 /// and nothing else, all of them sealed, or locked with the password.
 ///
@@ -12,9 +14,21 @@ abstract interface class SyncStorage {
 
   Future<Uint8List> read(String name);
 
+  /// Gets a file that is too large to be in memory, from the byte at [from] on.
+  /// So one that was cut off can go on where it was.
+  Future<Download> download(String name, {int from = 0});
+
   /// Adds the file, or replaces what is in it. Afterwards either all of [bytes]
   /// is there or none of it. Returns the same as [list] would for it.
   Future<StoredFile> write(String name, Uint8List bytes);
+
+  /// Does the same as [write] for a file that is too large to be in memory.
+  /// [onProgress] gets how many bytes have arrived.
+  Future<StoredFile> upload(
+    String name,
+    FileBytes file, {
+    void Function(int sent)? onProgress,
+  });
 
   Future<void> delete(String name);
 
@@ -22,6 +36,12 @@ abstract interface class SyncStorage {
   /// this afterwards.
   void close();
 }
+
+/// What there is of a file from the byte at [from] on, as it arrives. That is 0
+/// if the service only has the whole file to give. If the connection is lost, the
+/// stream ends with a [StorageException], and what has arrived until then is
+/// right.
+typedef Download = ({int from, Stream<List<int>> bytes});
 
 /// A file in a [SyncStorage].
 final class StoredFile {

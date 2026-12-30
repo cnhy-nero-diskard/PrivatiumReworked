@@ -18,6 +18,13 @@ abstract final class SyncFileName {
 
   static String snapshot(String deviceId, Hlc hlc) => 'snap.$deviceId.$hlc.enc';
 
+  /// What the newest version of the app is. See UpdateNote.
+  static const update = 'update.enc';
+
+  /// The app itself, as Android installs it. This one isn't sealed.
+  static String updateApk(int build) =>
+      'update.${'$build'.padLeft(12, '0')}.apk';
+
   /// The id of the device that wrote the snapshot called [name].
   static String deviceOfSnapshot(String name) => name.split('.')[1];
 }
@@ -40,6 +47,10 @@ final class SyncFolder {
       snapshots
         ..add(file)
         ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    } else if (file.name == SyncFileName.update) {
+      update = file;
+    } else if (_updateApk.firstMatch(file.name) case final match?) {
+      updateApks[int.parse(match[1]!)] = file;
     }
   }
 
@@ -49,6 +60,7 @@ final class SyncFolder {
   static final _snapshot = RegExp(
     '^snap\\.$_uuid\\.[0-9]{15}-[0-9a-f]{4}-$_uuid\\.enc\$',
   );
+  static final _updateApk = RegExp(r'^update\.([0-9]{12})\.apk$');
 
   StoredFile? keyring;
 
@@ -60,6 +72,12 @@ final class SyncFolder {
 
   /// The newest first.
   final snapshots = <StoredFile>[];
+
+  /// The note about the newest version of the app.
+  StoredFile? update;
+
+  /// The versions of the app, by their build numbers.
+  final updateApks = <int, StoredFile>{};
 
   bool hasOps(String deviceId, int seq) =>
       ops[deviceId]?.containsKey(seq) ?? false;
@@ -79,7 +97,7 @@ final class OpsBatch {
     Uint8List file, {
     required String deviceId,
     required int seq,
-  }) => _read(() {
+  }) => readSealed(() {
     final name = SyncFileName.ops(deviceId, seq);
     final json = sealer.open(name, SealedType.ops, file);
     if (json['device_id'] != deviceId || json['seq'] != seq) {
@@ -141,7 +159,7 @@ final class Snapshot {
   /// There is a whole journal in it, so this is up to another isolate. It has a
   /// function to itself, because that gets a copy of all it can see.
   static Future<Snapshot> _parse(Uint8List text) => Isolate.run(
-    () => _read(() {
+    () => readSealed(() {
       final json = FileSealer.decoded(text);
       final covers = json['covers']! as Map<String, Object?>;
       return Snapshot(
@@ -209,13 +227,21 @@ final class EncodedRecords {
   static const _mostAround = 100;
 }
 
-/// What a device calls itself.
+/// What a device says about itself.
+///
+/// Nobody else ever writes that. So more can be added without a new version of
+/// the format, and an older app leaves out what it doesn't know.
 final class DeviceInfo {
-  const DeviceInfo({required this.name, required this.platform});
+  const DeviceInfo({
+    required this.name,
+    required this.platform,
+    this.version,
+    this.build,
+  });
 
   /// Throws a [SealedFileException] if [file] isn't that.
   factory DeviceInfo.open(FileSealer sealer, String deviceId, Uint8List file) =>
-      _read(
+      readSealed(
         () => DeviceInfo.fromJson(
           sealer.open(SyncFileName.device(deviceId), SealedType.device, file),
         ),
@@ -224,6 +250,8 @@ final class DeviceInfo {
   factory DeviceInfo.fromJson(Map<String, Object?> json) => DeviceInfo(
     name: json['name']! as String,
     platform: json['platform']! as String,
+    version: json['version'] as String?,
+    build: json['build'] as int?,
   );
 
   Uint8List seal(FileSealer sealer, String deviceId) => sealer.seal(
@@ -232,24 +260,33 @@ final class DeviceInfo {
     {'device_id': deviceId, ...toJson()},
   );
 
-  Map<String, Object?> toJson() => {'name': name, 'platform': platform};
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'platform': platform,
+    'version': ?version,
+    'build': ?build,
+  };
 
   final String name;
   final String platform;
+
+  /// Which version of the app it has, and the build number of that. Up to 1.0.1,
+  /// it didn't say, and then both are null.
+  final String? version;
+  final int? build;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeviceInfo &&
+      other.name == name &&
+      other.platform == platform &&
+      other.version == version &&
+      other.build == build;
+
+  @override
+  int get hashCode => Object.hash(name, platform, version, build);
 }
 
 List<SyncRecord> _records(Object? json) => [
   for (final record in json! as List<Object?>) SyncRecord.fromJson(record),
 ];
-
-/// Turns anything that isn't as it should be into a [SealedFileException]. Then
-/// none of the file is used.
-T _read<T>(T Function() read) {
-  try {
-    return read();
-  } on FormatException {
-    throw const SealedFileException(SealedFileProblem.damaged);
-  } on TypeError {
-    throw const SealedFileException(SealedFileProblem.damaged);
-  }
-}

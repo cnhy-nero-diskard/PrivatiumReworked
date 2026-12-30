@@ -2,18 +2,22 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/journal_database.dart' show JournalTooNew;
+import '../updates/updater.dart';
 import '../vault/recovery_code.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/password_or_code.dart';
+import '../widgets/update_status.dart';
 
 /// Covers the journal while it is locked.
 class UnlockScreen extends StatefulWidget {
-  const UnlockScreen({super.key, required this.vault});
+  const UnlockScreen({super.key, required this.vault, required this.updater});
 
   final Vault vault;
+  final Updater updater;
 
   @override
   State<UnlockScreen> createState() => _UnlockScreenState();
@@ -56,6 +60,16 @@ class _UnlockScreenState extends State<UnlockScreen>
   /// to the prompt.
   Future<void> _useBiometrics() => attempt(widget.vault.unlockWithBiometrics);
 
+  /// Whether the journal is from a newer version than this one. Nothing syncs
+  /// while it is locked, so there is no update to lead to.
+  bool _isTooNew = false;
+
+  @override
+  String? say(Object error, StackTrace stack) {
+    _isTooNew = error is JournalTooNew;
+    return super.say(error, stack);
+  }
+
   @override
   Future<void> openWithPassword(String password) =>
       widget.vault.unlockWithPassword(password);
@@ -65,22 +79,51 @@ class _UnlockScreenState extends State<UnlockScreen>
       widget.vault.unlockWithRecoveryCode(code);
 
   @override
-  Widget build(BuildContext context) => NarrowPage(
-    title: 'Your journal is locked',
-    text: forgotPassword
-        ? 'Type the 24 words of your recovery code, in order.'
-        : null,
-    children: [
-      secretField(autofocus: !_promptAtOnce),
-      if (problem case final problem?) ProblemText(problem),
-      ActionButton(label: 'Unlock', busy: busy, onPressed: open),
-      if (widget.vault.biometricsOn)
-        OutlinedButton.icon(
-          onPressed: _useBiometrics,
-          icon: const Icon(Icons.fingerprint),
-          label: Text('Use $biometricsName'),
-        ),
-      switchButton(),
-    ],
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.updater,
+    builder: (context, _) => NarrowPage(
+      title: 'Your journal is locked',
+      text: forgotPassword
+          ? 'Type the 24 words of your recovery code, in order.'
+          : null,
+      children: [
+        ..._aboutUpdate,
+        secretField(autofocus: !_promptAtOnce),
+        if (problem case final problem?) ...[
+          ProblemText(problem),
+          if (_isTooNew) Text(updateByHand),
+        ],
+        ActionButton(label: 'Unlock', busy: busy, onPressed: open),
+        if (widget.vault.biometricsOn)
+          OutlinedButton.icon(
+            onPressed: _useBiometrics,
+            icon: const Icon(Icons.fingerprint),
+            label: Text('Use $biometricsName'),
+          ),
+        switchButton(),
+      ],
+    ),
   );
+
+  /// It locks before an update is installed. If that doesn't happen, this is the
+  /// first page to say why.
+  List<Widget> get _aboutUpdate {
+    if (widget.updater.installing case final version?) {
+      return [
+        // Android takes its question away if someone goes elsewhere meanwhile,
+        // and doesn't say so.
+        Text(
+          'Android asks whether to install version $version. When that is done, '
+          'open Privatium again. If the question is gone, or you have changed '
+          'your mind, just unlock your journal. Then nothing is installed.',
+        ),
+      ];
+    }
+    final problem = widget.updater.problem;
+    if (problem == null) return const [];
+    return [
+      ProblemText(updateProblem(problem)!),
+      if (isUpToHand(problem)) Text(updateByHand),
+    ];
+  }
 }

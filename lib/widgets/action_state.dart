@@ -10,6 +10,7 @@ import '../sync/storage.dart';
 import '../sync/sync.dart';
 import '../sync/sync_engine.dart';
 import '../vault/biometric_seal.dart';
+import '../vault/journal_copy.dart';
 import '../vault/keyring.dart';
 import '../vault/recovery_code.dart';
 
@@ -72,6 +73,14 @@ String? explain(Object error, [StackTrace? stack]) {
     case JournalTooNew() || KeyringUnreadable(isNewer: true):
       return 'A newer version of Privatium has changed this journal. Update '
           'the app on this device to open it.';
+    case JournalNotCopied(isFull: true):
+      return 'Privatium has to copy your journal before this version can change '
+          'it, and there is too little space for that on this device. Free '
+          'some, and try again. Your journal is still as it was.';
+    case JournalNotCopied():
+      return 'Privatium has to copy your journal before this version can change '
+          "it, and that didn't work. Check that this device's storage isn't "
+          'full, and try again. Your journal is still as it was.';
     case ImportException(:final message):
       return message;
     case NameTaken():

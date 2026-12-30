@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import '../data/file_bytes.dart';
 import '../data/imported.dart';
-import 'zip.dart';
 
-/// A file that someone has chosen to import.
+/// A file that someone has chosen, to import it or to send it.
 ///
 /// It is read where it is. A copy in the app's own folder would be a journal that
 /// isn't encrypted. The native halves are ImportFile.kt and ImportFile.swift.

@@ -11,12 +11,18 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_files.dart';
+import 'package:privatium/sync/this_device.dart';
+import 'package:privatium/updates/app_installer.dart';
+import 'package:privatium/updates/changelog.dart';
+import 'package:privatium/updates/update_download.dart';
+import 'package:privatium/updates/updater.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 
 import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'fake_installer.dart';
 import 'memory_storage.dart';
 import 'sync_device.dart';
 import 'test_vault.dart';
@@ -24,7 +30,13 @@ import 'test_vault.dart';
 /// The app as it is on one device: a real vault with files of its own, and sync
 /// on top of it. Only its pages are missing, and Google Drive.
 final class InstalledApp {
-  InstalledApp._(this.name, this.folder, this.account, this._crypto);
+  InstalledApp._(
+    this.name,
+    this.folder,
+    this.cache,
+    this.account,
+    this._crypto,
+  );
 
   static Future<InstalledApp> on(String name, MemoryFolder shared) async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,6 +44,7 @@ final class InstalledApp {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     final app = InstalledApp._(
       name,
+      await _newFolder(),
       await _newFolder(),
       FakeAccount(shared),
       await VaultCrypto.load(),
@@ -63,18 +76,33 @@ final class InstalledApp {
 
   static Future<Directory> _newFolder() async {
     final folder = await Directory.systemTemp.createTemp('privatium_device_');
-    addTearDown(() => folder.delete(recursive: true));
+    addTearDown(() {
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    });
     return folder;
   }
 
   final String name;
   Directory folder;
+
+  /// What is in here may go at any time.
+  Directory cache;
   final FakeAccount account;
+  final installer = FakeInstaller();
   final VaultCrypto _crypto;
 
   late Vault vault;
   late Sync sync;
+  late Updater updater;
   late RecoveryCode recoveryCode;
+
+  /// What it says about itself. Without a version, as up to 1.0.1.
+  late DeviceInfo info = DeviceInfo(name: name, platform: 'test');
+
+  /// What the updater gets to know about the app, from the next start on.
+  AppVersion installed = (version: '1.1.0', build: 4);
+  Changelog changelog = Changelog.parse('');
+  bool isRelease = true;
 
   /// How far its clock is ahead.
   Duration ahead = Duration.zero;
@@ -90,14 +118,34 @@ final class InstalledApp {
       crypto: _crypto,
       biometrics: FakeBiometricSeal(),
       settings: quickArgon2,
+      now: now,
     );
     final sync = this.sync = Sync(
       vault,
       account,
-      thisDevice: () async => DeviceInfo(name: name, platform: 'test'),
+      thisDevice: () async => info,
       now: now,
     )..start();
+    final updater = this.updater = Updater(
+      vault,
+      sync,
+      UpdateDownload(Directory('${cache.path}/updates')),
+      isEnabled: isRelease,
+      installer: installer,
+      installedVersion: () async => installed,
+      changelog: () async => changelog,
+      now: now,
+    );
+    // What the app itself does, without any pages to save.
+    updater.closeJournal = () async {
+      if (vault.status != VaultStatus.unlocked) {
+        throw const NotInstalled(InstallProblem.cancelled);
+      }
+      await sync.lock();
+    };
+    await updater.start();
     addTearDown(() async {
+      updater.stop();
       sync.stop();
       await vault.lock();
     });
@@ -113,13 +161,27 @@ final class InstalledApp {
   /// Ends the app at this very moment, and starts it again. Whatever it was
   /// doing doesn't get any further.
   Future<void> kill() async {
-    final left = await _newFolder();
-    for (final file in folder.listSync().whereType<File>()) {
-      file.copySync('${left.path}/${file.uri.pathSegments.last}');
+    final left = await _copyOf(folder);
+    final leftInCache = await _newFolder();
+    if (updates.existsSync()) {
+      (await _copyOf(updates)).renameSync('${leftInCache.path}/updates');
     }
+    updater.stop();
     sync.stop();
     folder = left;
+    cache = leftInCache;
     await _start();
+  }
+
+  /// Where an update is until it is installed.
+  Directory get updates => Directory('${cache.path}/updates');
+
+  static Future<Directory> _copyOf(Directory folder) async {
+    final copy = await _newFolder();
+    for (final file in folder.listSync().whereType<File>()) {
+      file.copySync('${copy.path}/${file.uri.pathSegments.last}');
+    }
+    return copy;
   }
 
   Future<void> unlock([String password = testPassword]) async {

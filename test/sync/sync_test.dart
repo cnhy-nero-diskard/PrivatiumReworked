@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
@@ -14,6 +15,7 @@ import 'package:privatium/sync/google_client.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync.dart';
 import 'package:privatium/sync/sync_engine.dart';
+import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault.dart';
 
@@ -207,7 +209,7 @@ void main() {
       expect(app.sync.lastDone, isNotNull);
       expect(seen, containsAllInOrder([true, false]));
       expect(shared.ops, hasLength(1));
-      expect(app.sync.devices.values.single.name, 'Phone');
+      expect(app.sync.devices.values.single, app.info);
 
       await app.write('After');
       await app.vault.lock();
@@ -221,6 +223,36 @@ void main() {
       await app.unlock();
       await app.until(() => shared.ops.length == 3);
       expect(app.account.asked, 1);
+    });
+
+    test('an update shows here at once, and elsewhere after a sync', () async {
+      final app = await InstalledApp.withJournal('Phone', shared);
+      final other = await InstalledApp.joined('Mac', shared);
+      final id = app.sync.deviceId!;
+      expect(other.sync.devices[id]!.version, isNull);
+
+      await app.vault.lock();
+      app
+        ..info = const DeviceInfo(
+          name: 'Phone',
+          platform: 'test',
+          version: '1.1.0',
+          build: 4,
+        )
+        ..account.isOffline = true;
+      await app.vault.unlockWithPassword(testPassword);
+      await app.until(() => app.sync.failure != null);
+      expect(app.sync.devices[id], app.info);
+      await other.syncNow();
+      expect(other.sync.devices[id]!.version, isNull);
+
+      app.account.isOffline = false;
+      await app.syncNow();
+      await other.syncNow();
+      for (final each in [app, other]) {
+        expect(each.sync.devices[id], app.info);
+        expect(each.sync.devices, hasLength(2));
+      }
     });
 
     test('what gets into the account is only in the journal', () async {
@@ -751,6 +783,91 @@ void main() {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await app.idle();
       expect(app.account.requests, ['list']);
+    });
+  });
+
+  group('a way to the folder of its own', () {
+    late InstalledApp app;
+    setUp(() async {
+      app = await InstalledApp.withJournal('Phone', shared);
+      shared.files.add(
+        MemoryFile('update.apk', Uint8List(5000), DateTime.utc(2026, 12, 29)),
+      );
+    });
+
+    /// Lets it go on from [at], once what [meanwhile] does is done.
+    Future<int> download(
+      SyncStorage folder, {
+      required int at,
+      required Future<void> Function() meanwhile,
+    }) async {
+      await folder.list();
+      final (from: _, :bytes) = await folder.download('update.apk');
+      var arrived = 0;
+      await for (final part in bytes) {
+        arrived += part.length;
+        if (arrived == at) await meanwhile();
+      }
+      return arrived;
+    }
+
+    test('stays open while syncs come and go', () async {
+      final folder = app.sync.openFolder()!;
+      final arrived = await download(
+        folder,
+        at: 2000,
+        meanwhile: () async {
+          await app.write('While it goes on');
+          await app.syncNow();
+          expect(shared.ops, hasLength(1));
+          // Even if that one is ended.
+          unawaited(app.sync.sync());
+          await app.idle();
+        },
+      );
+      expect(arrived, 5000);
+      expect(app.sync.failure, isNull);
+    });
+
+    test('can be open twice, and closing one is not the other', () async {
+      final one = app.sync.openFolder()!;
+      final other = app.sync.openFolder()!;
+      one.close();
+      expect(await other.list(), hasLength(shared.files.length));
+      await app.syncNow();
+    });
+
+    for (final (moment, end) in <(String, Future<void> Function())>[
+      ('the journal locks', () => app.vault.lock()),
+      ('it is locked by hand', () => app.sync.lock()),
+      ('sync is turned off', () => app.sync.turnOff()),
+      ('the app ends', () async => app.sync.stop()),
+    ]) {
+      test('is closed when $moment', () async {
+        final folder = app.sync.openFolder()!;
+        await expectLater(
+          download(folder, at: 2000, meanwhile: end),
+          throwsA(
+            isA<StorageException>().having(
+              (error) => error.problem,
+              'problem',
+              StorageProblem.offline,
+            ),
+          ),
+        );
+        expect(app.account.opened.map((storage) => storage.isClosed), [
+          for (final _ in app.account.opened) isTrue,
+        ]);
+        expect(app.sync.openFolder(), isNull);
+      });
+    }
+
+    test('is not there without a sign-in', () async {
+      final other = await InstalledApp.on('Tablet', shared);
+      expect(other.sync.openFolder(), isNull);
+      await other.setUp();
+      expect(other.sync.openFolder(), isNull);
+      expect(other.account.opened, isEmpty);
     });
   });
 

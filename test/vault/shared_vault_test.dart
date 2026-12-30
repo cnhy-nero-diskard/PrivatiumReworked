@@ -614,6 +614,11 @@ void main() {
       };
       const journal = 'journal.db';
       const keyring = 'keyring.enc';
+      // One from before an upgrade, which opens with the old key. It isn't old
+      // enough to go for that reason.
+      const copy = {
+        'journal.v3.2999-12-31.db': [1, 2, 3],
+      };
 
       // While the new files were being made.
       await restartWith({
@@ -629,17 +634,20 @@ void main() {
       // Once they count, before any of them was in its place.
       await restartWith({
         ...old,
+        ...copy,
         'journal.db-journal': [1, 2, 3],
         ...inside('joined', [journal, keyring]),
       }, opensWith: otherPassword);
       // After one of them was, whichever that was.
       await restartWith({
         ...old,
+        ...copy,
         journal: next[journal]!,
         ...inside('joined', [keyring]),
       }, opensWith: otherPassword);
       await restartWith({
         ...old,
+        ...copy,
         keyring: next[keyring]!,
         ...inside('joined', [journal]),
       }, opensWith: otherPassword);

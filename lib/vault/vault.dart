@@ -10,6 +10,7 @@ import '../sync/sync_engine.dart' show OtherJournal, SyncedKeyring;
 import 'biometric_seal.dart';
 import 'drafts.dart';
 import 'joined_files.dart';
+import 'journal_copy.dart';
 import 'keyring.dart';
 import 'recovery_code.dart';
 import 'vault_crypto.dart';
@@ -43,13 +44,19 @@ enum UnlockedWith { setup, password, recoveryCode, biometrics }
 /// Guards the journal: holds its key while it is open, and nothing when it is
 /// locked.
 class Vault extends ChangeNotifier implements SyncedKeyring {
-  Vault._(this._crypto, this._biometrics, this._settings, Directory folder)
-    : _keyringFile = KeyringFile(folder),
+  Vault._(
+    this._crypto,
+    this._biometrics,
+    this._settings,
+    Directory folder,
+    DateTime Function() now,
+  ) : _keyringFile = KeyringFile(folder),
       _journalFile = File('${folder.path}/journal.db'),
       _startingFile = File('${folder.path}/starting'),
       _draftFiles = DraftFiles(folder),
       _biometricFile = File('${folder.path}/biometric.key'),
-      _joinedFiles = JoinedFiles(folder);
+      _joinedFiles = JoinedFiles(folder),
+      _journalCopy = JournalCopy(folder, now: now);
 
   /// Looks at what is in [folder], which holds everything the app stores.
   static Future<Vault> open({
@@ -57,9 +64,10 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     required VaultCrypto crypto,
     required BiometricSeal biometrics,
     Argon2Settings settings = Argon2Settings.standard,
+    DateTime Function() now = DateTime.now,
   }) async {
     await folder.create(recursive: true);
-    final vault = Vault._(crypto, biometrics, settings, folder);
+    final vault = Vault._(crypto, biometrics, settings, folder, now);
     await vault.reload();
     return vault;
   }
@@ -93,6 +101,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
   final File _biometricFile;
 
   final JoinedFiles _joinedFiles;
+  final JournalCopy _journalCopy;
 
   VaultStatus _status = VaultStatus.empty;
   VaultStatus get status => _status;
@@ -517,6 +526,10 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
     }
   }
 
+  /// Whether something that was kept when the journal locked couldn't even be
+  /// written in a file. It is gone once the app is.
+  bool get hasDraftsOnlyInMemory => _draftFiles.hasOnlyInMemory;
+
   /// Hands everything that was kept when the journal locked to [save], and
   /// forgets it once that has worked. Null if there was nothing.
   ///
@@ -735,7 +748,12 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       final key = _journalKey(dataKey);
       try {
         database = await key.runUnlockedAsync(
-          (bytes) => JournalDatabase.open(_journalFile, key: bytes),
+          (bytes) => JournalDatabase.open(
+            _journalFile,
+            key: bytes,
+            beforeUpgrade: (tables) =>
+                _journalCopy.make(_journalFile, tables: tables),
+          ),
         );
       } finally {
         key.dispose();
@@ -743,6 +761,7 @@ class Vault extends ChangeNotifier implements SyncedKeyring {
       try {
         await _readSettings(database);
         if (_startingFile.existsSync()) await _startingFile.delete();
+        await _journalCopy.dropOld();
       } catch (_) {
         await database.close();
         rethrow;

@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- Only for a new version of this app. Android asks before it installs anything. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="${appName}"
         android:allowBackup="false"
@@ -34,6 +36,9 @@
         </activity>
         <receiver
             android:name=".LockAlarm$Receiver"
+            android:exported="false"/>
+        <receiver
+            android:name=".AppUpdate$Receiver"
             android:exported="false"/>
         <service
             android:name=".LockService"

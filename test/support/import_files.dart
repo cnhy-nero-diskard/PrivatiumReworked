@@ -3,12 +3,13 @@ import 'dart:io' show ZLibEncoder;
 import 'dart:typed_data';
 
 import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/file_bytes.dart';
 import 'package:privatium/data/imported.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/imports/zip.dart';
 
 /// A file that is only in memory.
-final class FakeFile implements FileBytes {
+base class FakeFile implements FileBytes {
   FakeFile(this.bytes);
 
   FakeFile.text(String text) : this(utf8.encode(text));

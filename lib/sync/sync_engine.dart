@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
+import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../updates/update_note.dart';
 import '../vault/keyring.dart';
 import 'hlc.dart';
 import 'journal_sync.dart';
@@ -84,6 +86,7 @@ final class SyncEngine {
     this._isLeaving = false,
     this._sendsAll = false,
     this._onProgress,
+    this._onUpdate,
     this._now = DateTime.now,
   });
 
@@ -104,6 +107,10 @@ final class SyncEngine {
   /// Whether someone has asked for a new snapshot.
   final bool _sendsAll;
   final void Function(SyncProgress progress)? _onProgress;
+
+  /// Gets what there is about the newest version of the app, if that isn't what
+  /// it was the last time. It is null if there is nothing any more.
+  final void Function(KnownUpdate? update)? _onUpdate;
   final DateTime Function() _now;
 
   bool _stopped = false;
@@ -137,6 +144,8 @@ final class SyncEngine {
   Future<List<SyncProblem>> sync() async {
     try {
       await _look();
+      // Before all that a newer version of the app can be in the way of.
+      if (!_isLeaving) await _findUpdate();
       await _syncKeyring();
       await _checkName();
       await _meetDevices();
@@ -175,6 +184,37 @@ final class SyncEngine {
     _checkStopped();
     _folder.add(await _storage.write(name, file));
     _checkStopped();
+  }
+
+  // The app itself
+
+  /// Finds out whether another version of the app was sent. Whatever goes wrong
+  /// with that, the journal counts for more, and the next sync tries again.
+  Future<void> _findUpdate() async {
+    try {
+      final file = _folder.update;
+      final known = await _journal.update();
+      if (known?.md5 == file?.md5) return;
+      final update = file == null
+          ? null
+          : (note: await _readUpdate(file.name), md5: file.md5);
+      await _journal.rememberUpdate(update);
+      _onUpdate?.call(update);
+    } on SyncStopped {
+      rethrow;
+    } catch (error) {
+      debugPrint('${error.runtimeType}');
+    }
+  }
+
+  /// Null if it is damaged.
+  Future<UpdateNote?> _readUpdate(String name) async {
+    final file = await _read(name);
+    try {
+      return UpdateNote.open(_sealer, file);
+    } on SealedFileException {
+      return null;
+    }
   }
 
   // The password and the recovery code
@@ -261,22 +301,27 @@ final class SyncEngine {
     if (isTaken) await _journal.becomeNewDevice(_sealer);
   }
 
-  /// Tells the others what this device calls itself, and learns who they are.
+  /// Tells the others what this device calls itself and which version it has,
+  /// and learns the same about them.
   Future<void> _meetDevices() async {
     final me = await _journal.deviceId();
-    if (!_folder.devices.containsKey(me)) {
+    final known = await _journal.knownDevices();
+    // Again after an update of the app, or if the device has got a new name.
+    if (known[me]?.info != _device ||
+        known[me]?.md5 != _folder.devices[me]?.md5) {
       await _write(SyncFileName.device(me), _device.seal(_sealer, me));
+      final StoredFile(:md5) = _folder.devices[me]!;
+      await _journal.rememberDevice(me, _device, md5: md5);
     }
-    final known = await _journal.devices();
-    if (!known.containsKey(me)) await _journal.rememberDevice(me, _device);
     for (final id in known.keys) {
       if (!_folder.devices.containsKey(id)) await _journal.forgetDevice(id);
     }
-    for (final id in [..._folder.devices.keys]) {
-      if (id == me || known.containsKey(id)) continue;
-      final file = await _read(SyncFileName.device(id));
+    for (final MapEntry(key: id, value: file) in {..._folder.devices}.entries) {
+      if (id == me || known[id]?.md5 == file.md5) continue;
+      final bytes = await _read(file.name);
       try {
-        await _journal.rememberDevice(id, DeviceInfo.open(_sealer, id, file));
+        final info = DeviceInfo.open(_sealer, id, bytes);
+        await _journal.rememberDevice(id, info, md5: file.md5);
       } on SealedFileException {
         // That is only a name. What matters is checked where it is used.
       }

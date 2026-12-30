@@ -101,6 +101,10 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
   /// Which of the [devices] this is. Null until that is known.
   String? get deviceId => _session?.deviceId;
 
+  /// What the shared folder has said about the newest version of the app. Null if
+  /// there is nothing, and while this device doesn't sync.
+  KnownUpdate? get update => isOn ? _session?.update : null;
+
   // When to sync
 
   void _onVaultChange() {
@@ -134,7 +138,8 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
         ..deviceId = await journal.deviceId()
         ..lastDone = await journal.lastDone()
         ..clocks = await journal.wrongClocks()
-        ..devices = await journal.devices();
+        ..devices = await _devicesOf(journal)
+        ..update = await journal.update();
       if (session.isClosed) return;
       if (signIn != null && !isOn && isAvailable) {
         _open(session, signIn);
@@ -144,6 +149,15 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
       _fail(session, error, stack);
     }
     _changed(session);
+  }
+
+  /// What the devices have said about themselves, and for this one what it would
+  /// say now. The others only get that with the next sync, such as after an
+  /// update of the app.
+  Future<Map<String, DeviceInfo>> _devicesOf(JournalSync journal) async {
+    final devices = await journal.devices();
+    final me = await journal.deviceId();
+    return {...devices, if (devices.containsKey(me)) me: await _thisDevice()};
   }
 
   void _open(_Session session, String signIn) => session
@@ -226,6 +240,10 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
           session.progress = progress;
           _changed(session);
         },
+        onUpdate: (update) {
+          session.update = update;
+          _changed(session);
+        },
         now: _now,
       );
       final problems = await engine.sync();
@@ -272,6 +290,19 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
     session.clocks = {};
     notifyListeners();
     await session.journal.rememberWrongClocks(const {});
+  }
+
+  /// Another way to the shared folder, for what takes longer than a sync, such
+  /// as an update of the app. Syncs go on next to it.
+  ///
+  /// It is closed when the journal is locked or sync is turned off, if nobody has
+  /// done that before. Null if this device doesn't sync.
+  SyncStorage? openFolder() {
+    final session = _session;
+    if (session == null || !isOn) return null;
+    final folder = _account.open(session.signIn!);
+    session.folders.add(folder);
+    return folder;
   }
 
   // Turning it on and off
@@ -502,6 +533,9 @@ final class _Session {
   SyncStorage? storage;
   StreamSubscription<void>? changes;
 
+  /// What [Sync.openFolder] has given out.
+  final folders = <SyncStorage>[];
+
   // While it is syncing
   Future<void>? running;
   SyncEngine? engine;
@@ -521,6 +555,7 @@ final class _Session {
   Map<String, Duration> clocks = {};
   Map<String, DeviceInfo> devices = const {};
   String? deviceId;
+  KnownUpdate? update;
 
   /// Keeps the most that each clock was wrong.
   Future<void> addClocks(Iterable<WrongClock> wrong) async {
@@ -536,6 +571,10 @@ final class _Session {
   void stopSync() {
     engine?.stop();
     storage?.close();
+    for (final folder in folders) {
+      folder.close();
+    }
+    folders.clear();
     unawaited(changes?.cancel());
     signIn = null;
     storage = null;

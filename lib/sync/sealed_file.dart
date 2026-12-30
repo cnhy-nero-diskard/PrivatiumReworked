@@ -8,16 +8,24 @@ import '../vault/vault_crypto.dart';
 
 /// What is in a file, as its header says.
 enum SealedType {
-  ops(1),
-  snapshot(2),
-  device(3),
+  ops(1, version: 1),
+  snapshot(2, version: 1),
+  device(3, version: 1),
 
   /// One that stays on this device: see DraftFiles.
-  draft(4);
+  draft(4, version: 1),
 
-  const SealedType(this.id);
+  /// This one keeps its version, whatever happens to the others. It is how an
+  /// app that can't read those any more finds out that there is a newer one. See
+  /// UpdateNote.
+  update(5, version: 1);
+
+  const SealedType(this.id, {required this.version});
 
   final int id;
+
+  /// The version of its format. An app refuses a file with a higher one.
+  final int version;
 }
 
 /// Seals what is synced, and opens what this journal's other devices have
@@ -28,8 +36,6 @@ enum SealedType {
 /// is filled up to one of a few sizes.
 final class FileSealer {
   FileSealer(this._crypto, this._dataKey, this._keyId);
-
-  static const _version = 1;
 
   /// PRVT.
   static const _magic = [0x50, 0x52, 0x56, 0x54];
@@ -64,7 +70,7 @@ final class FileSealer {
     final nonce = _crypto.randomBytes(VaultCrypto.nonceBytes);
     final header = Uint8List(_headerBytes)
       ..setAll(0, _magic)
-      ..[4] = _version
+      ..[4] = type.version
       ..[5] = type.id
       ..setAll(6, _keyId)
       ..setAll(_nonceAt, nonce);
@@ -88,15 +94,8 @@ final class FileSealer {
 
   /// What [openEncoded] returns, as JSON. Throws a [SealedFileException] if it
   /// isn't that.
-  static Map<String, Object?> decoded(Uint8List json) {
-    try {
-      return jsonDecode(utf8.decode(json)) as Map<String, Object?>;
-    } on FormatException {
-      throw const SealedFileException(SealedFileProblem.damaged);
-    } on TypeError {
-      throw const SealedFileException(SealedFileProblem.damaged);
-    }
-  }
+  static Map<String, Object?> decoded(Uint8List json) =>
+      readSealed(() => jsonDecode(utf8.decode(json)) as Map<String, Object?>);
 
   /// Like [open], but leaves it at JSON in UTF-8.
   Uint8List openEncoded(String name, SealedType type, Uint8List file) {
@@ -105,7 +104,7 @@ final class FileSealer {
         !listEquals(file.sublist(0, _magic.length), _magic)) {
       throw const SealedFileException(SealedFileProblem.damaged);
     }
-    if (file[4] > _version) {
+    if (file[4] > type.version) {
       throw const SealedFileException(SealedFileProblem.newerVersion);
     }
     final keyId = file.sublist(6, _nonceAt);
@@ -119,7 +118,7 @@ final class FileSealer {
       nonce: Uint8List.sublistView(file, _nonceAt, _headerBytes),
       associatedData: _associatedData(header, name),
     );
-    if (padded == null || file[4] != _version || file[5] != type.id) {
+    if (padded == null || file[4] != type.version || file[5] != type.id) {
       throw const SealedFileException(SealedFileProblem.damaged);
     }
     return _unpadded(padded);
@@ -153,6 +152,19 @@ final class FileSealer {
     (size) => length <= size,
     orElse: () => (length / largestBucket).ceil() * largestBucket,
   );
+}
+
+/// Does [read], which makes something out of what was in a sealed file. If that
+/// isn't as it should be, this throws a [SealedFileException], and none of it is
+/// used.
+T readSealed<T>(T Function() read) {
+  try {
+    return read();
+  } on FormatException {
+    throw const SealedFileException(SealedFileProblem.damaged);
+  } on TypeError {
+    throw const SealedFileException(SealedFileProblem.damaged);
+  }
 }
 
 enum SealedFileProblem {
