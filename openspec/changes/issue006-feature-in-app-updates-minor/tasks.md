@@ -68,8 +68,8 @@ Every `adb` command names its emulator, so that nothing can reach a phone that i
 ## 10. Release
 
 - [ ] 10.1 **(Owner)** Register with Google as a developer with limited distribution: the package name, the release key, and the phone as a device. It takes an account with 2-Step Verification, a payments profile, and an APK signed with the release key. Verify that Google's console shows the app and the key as registered. (Item 1)
-- [ ] 10.2 **(Owner)** Tag the commit of 1.0.1, `afcebf9`, as `v1.0.1` and push the tag. Verify that `git show v1.0.1:pubspec.yaml` has 1.0.1+3. (Item 3)
+- [x] 10.2 **(Owner)** Tag the commit of 1.0.1, `afcebf9`, as `v1.0.1` and push the tag. Verify that `git show v1.0.1:pubspec.yaml` has 1.0.1+3. (Item 3)
 - [x] 10.3 Raise the version to 1.1.0+4 and write its section in `CHANGELOG.md`. Verify that the README's checks pass.
 - [ ] 10.4 **(Owner)** After the pull request is merged, run `tool/release.sh`, install 1.1.0 on the phone with `adb install -r`, and replace the Mac app. Verify that both show "Version 1.1.0 (4)" in Settings, and each other's version in Settings > Sync once both have synced.
-- [ ] 10.5 In a pull request of its own, make version 1.1.1+5 with any small change. Verify that the README's checks pass.
+- [x] 10.5 In a pull request of its own, make version 1.1.1+5 with any small change. Verify that the README's checks pass.
 - [ ] 10.6 **(Owner)** Release 1.1.1, send it from the Mac, and update the phone from inside the app. Verify that the journal, the password, the fingerprint and sync came through, and that the Mac shows the phone with 1.1.1. Then replace the Mac app. (Item 21)

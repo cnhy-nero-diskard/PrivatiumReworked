@@ -167,6 +167,8 @@ cp "$apk" "$copy.new"
 git tag --no-sign "v$version"
 mv "$copy.new" "$copy"
 
+# Without rm, files that only the old version had would stay in the app, and break
+# its signature.
 echo "
 Privatium $version ($build) is built, and this commit has the tag v$version. What is
 left to do, in this order:
@@ -177,5 +179,6 @@ left to do, in this order:
    Settings > Send update, and choose
    $copy
    Over a cable, adb install -r does the same.
-3. Only then replace that Privatium. Quit it first:
+3. Only then replace that Privatium. Your journal isn't in it. Quit it first:
+   rm -r /Applications/Privatium.app
    ditto $app /Applications/Privatium.app"

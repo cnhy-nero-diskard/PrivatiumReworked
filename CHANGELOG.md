@@ -2,6 +2,10 @@
 
 What is new in each version of Privatium, the newest first. This is for whoever uses the app, which shows a section as it is here. So write plain sentences without links or other formatting.
 
+## 1.1.1
+
+- This is the first version that can reach your phone as an update from inside the app. Nothing else is different.
+
 ## 1.1.0
 
 - Your Mac can send a new version of Privatium to your other devices, through the hidden folder in your Google Drive. Your phone finds it when it syncs, and installs it once you agree.

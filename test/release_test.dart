@@ -194,6 +194,7 @@ echo "Signer #1 certificate SHA-1 digest: $key"
         'git push origin v1.1.0',
         'Send update',
         apk.path,
+        'rm -r /Applications/Privatium.app',
         'ditto $_app /Applications/Privatium.app',
       ])
         text.indexOf(step),
