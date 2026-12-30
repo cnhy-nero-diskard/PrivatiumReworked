@@ -106,11 +106,16 @@ class RichTextEditor extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.scrollController,
+    this.isNote = false,
   });
 
   final RichTextController controller;
   final FocusNode focusNode;
   final ScrollController scrollController;
+
+  /// Whether this is a quick note. Those don't go with the font and the size that
+  /// were chosen for entries.
+  final bool isNote;
 
   @override
   Widget build(BuildContext context) => EscapeToPage(
@@ -122,7 +127,10 @@ class RichTextEditor extends StatelessWidget {
         scrollable: false,
         minHeight: 160,
         placeholder: 'Write something',
-        customStyles: _styles(context),
+        customStyles: _styles(
+          context,
+          isNote ? JournalStyle.of(context).forNotes : JournalStyle.of(context),
+        ),
         customShortcuts: {
           ..._withoutDialogs,
           // Quill keeps Escape to itself, but it is for the page. On a Mac it
@@ -181,9 +189,8 @@ class _DismissMenu extends ContextAction<DismissIntent> {
 
 /// Text that is made for reading, with headings a step up from it. Quill's own
 /// styles have huge headings, and colors that can't be read on a dark page.
-DefaultStyles _styles(BuildContext context) {
+DefaultStyles _styles(BuildContext context, JournalStyle style) {
   final colors = Theme.of(context).colorScheme;
-  final style = JournalStyle.of(context);
   final text = style.prose;
   final faint = text.copyWith(color: colors.onSurfaceVariant);
 

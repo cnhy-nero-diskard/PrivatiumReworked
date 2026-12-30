@@ -610,6 +610,7 @@ class _EntryEditorState extends State<_EntryEditor>
                     controller: widget.body,
                     focusNode: _bodyFocus,
                     scrollController: _scroll,
+                    isNote: _isNote,
                   ),
               ],
             ),

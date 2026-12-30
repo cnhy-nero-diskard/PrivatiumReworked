@@ -92,6 +92,7 @@ class JournalStyle extends ThemeExtension<JournalStyle> {
     required this.searchHit,
     required this.onSearchHit,
     required this.prose,
+    required this.plain,
   });
 
   /// The style of the pages around [context].
@@ -108,6 +109,12 @@ class JournalStyle extends ThemeExtension<JournalStyle> {
 
   /// The text of an entry, in the font and the size that were chosen for it.
   final TextStyle prose;
+
+  /// What [prose] is before anyone chooses, in the font of the buttons.
+  final TextStyle plain;
+
+  /// The same for quick notes, which always look like that.
+  JournalStyle get forNotes => copyWith(prose: plain);
 
   /// The title of an entry.
   TextStyle get title => _sized(24, height: 1.33);
@@ -141,12 +148,14 @@ class JournalStyle extends ThemeExtension<JournalStyle> {
     Color? searchHit,
     Color? onSearchHit,
     TextStyle? prose,
+    TextStyle? plain,
   }) => JournalStyle(
     note: note ?? this.note,
     noteEdge: noteEdge ?? this.noteEdge,
     searchHit: searchHit ?? this.searchHit,
     onSearchHit: onSearchHit ?? this.onSearchHit,
     prose: prose ?? this.prose,
+    plain: plain ?? this.plain,
   );
 
   @override
@@ -158,6 +167,7 @@ class JournalStyle extends ThemeExtension<JournalStyle> {
           searchHit: Color.lerp(searchHit, other.searchHit, t)!,
           onSearchHit: Color.lerp(onSearchHit, other.onSearchHit, t)!,
           prose: TextStyle.lerp(prose, other.prose, t)!,
+          plain: TextStyle.lerp(plain, other.plain, t)!,
         );
 }
 
@@ -214,7 +224,10 @@ ThemeData journalTheme(
   );
   // The sizes are only in there once a page asks for its theme.
   final words = theme.typography.englishLike.merge(theme.textTheme);
-  final prose = words.bodyLarge!;
+  final plain = words.bodyLarge!.copyWith(
+    color: colors.onSurface,
+    letterSpacing: 0.2,
+  );
   return theme.copyWith(
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: _segments(colors, words.labelLarge!),
@@ -225,10 +238,9 @@ ThemeData journalTheme(
         noteEdge: isDark ? _amber : const Color(0xFFB0700C),
         searchHit: isDark ? colors.primary : const Color(0xFFA9E2CB),
         onSearchHit: isDark ? const Color(0xFF06282B) : const Color(0xFF0B2A2E),
-        prose: prose.copyWith(
-          color: colors.onSurface,
-          letterSpacing: 0.2,
-          fontSize: prose.fontSize! * appearance.size.scale,
+        plain: plain,
+        prose: plain.copyWith(
+          fontSize: plain.fontSize! * appearance.size.scale,
           fontFamily: appearance.font == ReadingFont.serif ? _serif : null,
           fontFamilyFallback: appearance.font == ReadingFont.serif
               ? _serifOnMac

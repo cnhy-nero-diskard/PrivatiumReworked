@@ -23,6 +23,20 @@ A fingerprint, face or Touch ID only saves you typing. It opens the journal on t
 
 All your devices share one password and one recovery code. To add one, connect Google Drive on the device that has your journal first, in the settings under Sync. Then choose "I have a journal on another device" on the new one.
 
+## Choose how the journal looks
+
+In the settings under Appearance, you choose how the journal looks on the device you are on. A made-up sample there shows every choice at once.
+
+| Choice | At first | What it does |
+| --- | --- | --- |
+| Theme | System | System goes with the device, also while the app is open. Light and Dark stay, whatever the device does |
+| Font of entries | Serif | Changes an open entry and its title. Code always stays monospaced, and quick notes, lists and buttons sans serif |
+| Text size of entries | Standard | Has five steps, from 88% to 150% of the standard size. The text size of the device still counts on top of that |
+
+This only changes how entries are shown, and never what is in them. The fonts are those of the system, so nothing is downloaded. The title bar of the window on a Mac and the first moment while the app starts on Android always go with the device.
+
+The three choices stay on the device, in the file `appearance.json` next to the folder with the journal. They aren't synced, so your phone and your Mac can look different. The file isn't encrypted, because the page that asks for your password already needs it, and it has nothing in it but these three choices. If it is missing, or something in it can't be read, the app uses what it had at first.
+
 ## If something goes wrong
 
 - **"Your journal is missing":** the app has your key, but the file with your entries is gone or empty. It never makes a new one by itself. Put the file back where it says, such as from a backup, and try again. If you have none, start with an empty journal, and turn on sync in the settings to get back what was in Google Drive.

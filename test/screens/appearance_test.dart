@@ -13,6 +13,7 @@ import 'package:privatium/data/entry.dart';
 import 'package:privatium/screens/appearance_screen.dart';
 import 'package:privatium/screens/settings_screen.dart';
 import 'package:privatium/widgets/journal_theme.dart';
+import 'package:privatium/widgets/private_text_field.dart';
 
 import '../support/journal_app.dart';
 import '../support/test_vault.dart';
@@ -205,6 +206,39 @@ void main() {
     expect(await test.everything(tester), before);
     final entry = (await test.rows(tester)).firstWhere((row) => row.id == 'a');
     expect(entry.bodyDelta, _delta);
+  });
+
+  testWidgets('quick notes stay as they are, also with a text', (tester) async {
+    final test = await openJournal(tester, {
+      'c': EntryContent(
+        kind: EntryKind.quickNote,
+        day: Day(2026, 9, 18),
+        title: 'Tides',
+        body: plainText('High at noon.'),
+      ),
+    });
+    Future<(TextStyle, TextStyle)> looks() async {
+      await tester.openEntry('Tides');
+      final field = tester.widget<EditableText>(
+        find.descendant(
+          of: find.widgetWithText(PrivateTextField, 'Tides'),
+          matching: find.byType(EditableText),
+        ),
+      );
+      final text = tester.look('High at noon.');
+      await tester.goBack();
+      return (field.style, text);
+    }
+
+    final (title, text) = await looks();
+    expect(text.fontSize, 16);
+    expect(text.fontFamily, isNot('serif'));
+    expect(title.fontFamily, isNot('serif'));
+    await tester.finish(
+      () => test.appearance.change(const Appearance(size: ReadingSize.largest)),
+    );
+    await tester.pumpAndSettle();
+    expect(await looks(), (title, text));
   });
 
   testWidgets('it comes on top of the text size of the device', (tester) async {
