@@ -409,6 +409,8 @@ A review after that found five small things, none of which could cost an entry (
 
 This was rehearsed too, in the emulator with Android 17. 1.1.0, built from its tag, got 1.1.1 from inside the app, and 1.1.1 got a made-up 1.2.0. Each time, the entry from before was still there. An update for an Android that doesn’t exist yet was refused before the download. When the APK was gone from the folder, the download went on by itself once it was back.
 
+Version 1.1.1 was then the first one to go this way for real, on Dec 30, 2026, through the real Google Drive and onto a real phone. The journal, the password, the fingerprint and sync came through.
+
 ## Two-device sync test plan
 
 Every case runs automatically, with two app instances sharing the in-memory storage adapter. By hand, on the Android phone and the Mac with a real Drive, it is only joining and writing on either one, which the devices themselves have a part in (decided on Dec 29, 2026). A case passes when both devices show the same journal and no text is lost.
