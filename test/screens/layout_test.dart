@@ -276,8 +276,7 @@ void main() {
       await tester.command(LogicalKeyboardKey.keyN);
       await tester.see(_page);
       await tester.pumpAndSettle();
-      tester.testTextInput.enterText('Written without a mouse');
-      await tester.pump();
+      await tester.writeTitle('Written without a mouse');
       await tester.pressKey(LogicalKeyboardKey.escape);
       await tester.seeHome();
       await tester.seeTitles(5);
@@ -359,6 +358,7 @@ void main() {
       await _openFew(tester);
       await tester.resize(1100, 760);
       await tester.openEntry('First week');
+      await tester.openDetails();
 
       Future<void> escapeFrom(Finder front, {required String reason}) async {
         expect(front, findsWidgets, reason: reason);
@@ -416,6 +416,7 @@ void main() {
       await pressIn(_words, LogicalKeyboardKey.arrowDown);
       expect(find.widgetWithText(PrivateTextField, 'light'), findsOneWidget);
       await tester.openEntry('First week');
+      await tester.openDetails();
       for (final field in [
         find.widgetWithText(PrivateTextField, 'First week'),
         find.byType(QuillEditor),
@@ -449,6 +450,7 @@ void main() {
       final test = await _openFew(tester);
       await tester.openEntry('First week');
       await tester.enterText(_words.first, 'New title');
+      await tester.openDetails();
       await tester.choose(find.byTooltip('Change the date'));
       final (:holding, :release) = test.holdStorage();
 
@@ -474,6 +476,7 @@ void main() {
       final test = await _openFew(tester);
       await tester.openEntry('First week');
       await tester.enterText(_words.first, 'New title');
+      await tester.openDetails();
       await tester.choose(find.byTooltip('Change the folder'));
       await tester.choose(find.text('New folder…'));
       final (:holding, :release) = test.holdStorage();
@@ -545,6 +548,7 @@ void main() {
       final test = await _openFew(tester);
       await tester.openEntry('First week');
       await tester.enterText(_words.first, 'New title');
+      await tester.openDetails();
       await fillDisk(tester, test);
       Future<void> lock() async {
         await tester.command(LogicalKeyboardKey.keyL);

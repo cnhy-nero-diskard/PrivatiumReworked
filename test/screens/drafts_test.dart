@@ -78,9 +78,6 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> emptyDisk(WidgetTester tester, TestVault test) =>
-      tester.finish(() => test.database.customStatement('DROP TRIGGER full'));
-
   testWidgets('it locks on time, and says after that what is not saved', (
     tester,
   ) async {
@@ -191,8 +188,8 @@ void main() {
       ),
     );
     await tester.create();
-    tester.testTextInput.enterText('In the hills');
-    await tester.pump();
+    await tester.writeTitle('In the hills');
+    await tester.openDetails();
     await tester.type('Add a tag', 'Lake');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.see(find.text('Not saved'));

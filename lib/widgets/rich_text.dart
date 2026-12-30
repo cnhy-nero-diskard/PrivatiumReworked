@@ -199,7 +199,18 @@ final _isMac = defaultTargetPlatform == TargetPlatform.macOS;
 class _DismissMenu extends ContextAction<DismissIntent> {
   @override
   Object? invoke(DismissIntent intent, [BuildContext? context]) {
-    final editor = context!.findAncestorStateOfType<EditorState>()!;
+    final editor = context!.findAncestorStateOfType<QuillRawEditorState>()!;
+    // See EscapeToPage.endLetter.
+    final TextRange(:isValid, :isCollapsed) = editor.composingRange.value;
+    if (defaultTargetPlatform == TargetPlatform.macOS &&
+        isValid &&
+        !isCollapsed) {
+      // The Mac only forgets about it with a new connection.
+      editor
+        ..closeConnectionIfNeeded()
+        ..openConnectionIfNeeded();
+      return null;
+    }
     if (editor.selectionOverlay?.toolbar == null) {
       return Actions.invoke(editor.context, intent);
     }

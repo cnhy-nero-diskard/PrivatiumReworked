@@ -29,8 +29,9 @@ void main() {
       await tester.create();
       expect(find.text('Saved'), findsNothing);
 
-      // The keyboard is there for the title, and Enter goes on to the text.
-      tester.testTextInput.enterText('By the sea');
+      // The title can wait, and Enter goes on from it to the text.
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.writeTitle('By the sea');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(find.text('Saving…'), findsOneWidget);
@@ -64,7 +65,7 @@ void main() {
       expect(await test.rows(tester), isEmpty);
 
       await tester.create();
-      tester.testTextInput.enterText('Never mind');
+      await tester.writeTitle('Never mind');
       await tester.see(find.text('Saved'));
       tester.testTextInput.enterText('');
       await tester.pump();
@@ -292,7 +293,7 @@ void main() {
     ) async {
       final test = await openJournal(tester);
       await tester.create();
-      tester.testTextInput.enterText('By the sea');
+      await tester.writeTitle('By the sea');
       await tester.see(find.text('Saved'));
       final id = (await test.row(tester)).id;
       for (final text in ['We rowed.', 'We rowed, and fished.']) {
@@ -312,7 +313,7 @@ void main() {
     ) async {
       final test = await openJournal(tester);
       await tester.create();
-      tester.testTextInput.enterText('By the sea');
+      await tester.writeTitle('By the sea');
       await tester.see(find.text('Saved'));
       final id = (await test.row(tester)).id;
       // A new entry is only in the journal while it says something.
@@ -486,6 +487,7 @@ void main() {
     testWidgets('with a new tag, however fast someone leaves', (tester) async {
       final test = await openJournal(tester, {'sea': sea});
       await tester.openEntry('By the sea');
+      await tester.openDetails();
       await tester.tap(field('Add a tag'));
       await tester.pump();
       tester.testTextInput.enterText('Lake');
@@ -512,9 +514,7 @@ void main() {
       expect(find.byType(QuillEditor), findsOneWidget);
       expect(find.text('Not saved'), findsOneWidget);
 
-      await tester.finish(
-        () => test.database.customStatement('DROP TRIGGER full'),
-      );
+      await emptyDisk(tester, test);
       await tester.goBack();
       expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
     });
@@ -565,6 +565,7 @@ void main() {
     ) async {
       final test = await writing(tester);
       await fillDisk(tester, test);
+      await tester.openDetails();
       await tester.choose(find.byTooltip('Change the date'));
       expect(find.byType(DatePickerDialog), findsOneWidget);
       await tester.askToQuit();
@@ -602,9 +603,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete'));
       await tester.see(find.textContaining("can't be used right now"));
-      await tester.finish(
-        () => test.database.customStatement('DROP TRIGGER full'),
-      );
+      await emptyDisk(tester, test);
       await tester.goBack();
       final stored = await test.row(tester);
       expect(stored.deletedHlc, isNull);

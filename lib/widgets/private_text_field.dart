@@ -75,8 +75,16 @@ class PrivateTextField extends StatelessWidget {
   /// Called on Enter. Without it, Enter moves on to the next field.
   final VoidCallback? onDone;
 
+  bool _endLetter() {
+    final TextRange(:isValid, :isCollapsed) = controller.value.composing;
+    if (!isValid || isCollapsed) return false;
+    controller.clearComposing();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) => EscapeToPage(
+    endLetter: _endLetter,
     child: TextField(
       controller: controller,
       focusNode: focusNode,

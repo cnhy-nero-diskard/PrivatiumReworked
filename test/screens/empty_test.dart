@@ -71,8 +71,7 @@ void main() {
     await tester.choose(find.text('Write the first entry'));
     await tester.see(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
-    tester.testTextInput.enterText('The first one');
-    await tester.pump();
+    await tester.writeTitle('The first one');
     await tester.goBack();
     await tester.see(find.text('The first one'));
     expect(find.byType(EmptyMessage), findsNothing);
