@@ -3617,6 +3617,56 @@ abstract class _$JournalDatabase extends GeneratedDatabase {
     );
   }
 
+  Selectable<DayWithCount> matchingDays(
+    Day from,
+    Day until,
+    String? kind,
+    String? folderId,
+    String? firstDay,
+    String? lastDay,
+    int moodCount,
+    List<Mood?> moods,
+    int tagCount,
+    List<String> tagIds,
+    String? words,
+  ) {
+    var $arrayStartIndex = 10;
+    final expandedmoods = $expandVar($arrayStartIndex, moods.length);
+    $arrayStartIndex += moods.length;
+    final expandedtagIds = $expandVar($arrayStartIndex, tagIds.length);
+    $arrayStartIndex += tagIds.length;
+    return customSelect(
+      'SELECT entry.entry_date, count(*) AS entry_count FROM entries AS entry WHERE entry.entry_date BETWEEN ?1 AND ?2 AND entry.deleted_hlc IS NULL AND (?3 IS NULL OR entry.kind = ?3) AND (?4 IS NULL OR entry.folder_id = ?4 OR entry.folder_id IN (SELECT id FROM replaced_names WHERE target = ?4)) AND (?5 IS NULL OR entry.entry_date >= ?5) AND (?6 IS NULL OR entry.entry_date <= ?6) AND (?7 = 0 OR entry.mood IN ($expandedmoods)) AND (?8 = 0 OR entry.id IN (SELECT link.entry_id FROM entry_tags AS link LEFT JOIN replaced_names AS replaced ON replaced.id = link.tag_id WHERE coalesce(replaced.target, link.tag_id) IN ($expandedtagIds) GROUP BY link.entry_id HAVING count(DISTINCT coalesce(replaced.target, link.tag_id)) = ?8)) AND (?9 IS NULL OR entry.local_id IN (SELECT "rowid" FROM entries_fts WHERE entries_fts MATCH ?9)) GROUP BY entry.entry_date',
+      variables: [
+        Variable<String>(Entries.$converterentryDate.toSql(from)),
+        Variable<String>(Entries.$converterentryDate.toSql(until)),
+        Variable<String>(kind),
+        Variable<String>(folderId),
+        Variable<String>(firstDay),
+        Variable<String>(lastDay),
+        Variable<int>(moodCount),
+        Variable<int>(tagCount),
+        Variable<String>(words),
+        for (var $ in moods) Variable<int>(Entries.$convertermoodn.toSql($)),
+        for (var $ in tagIds) Variable<String>($),
+      ],
+      readsFrom: {
+        this.entries,
+        this.entryTags,
+        this.entriesFts,
+        this.folders,
+        this.tags,
+      },
+    ).map(
+      (QueryRow row) => DayWithCount(
+        entryDate: Entries.$converterentryDate.fromSql(
+          row.read<String>('entry_date'),
+        ),
+        entryCount: row.read<int>('entry_count'),
+      ),
+    );
+  }
+
   Selectable<FolderWithCount> folderList() {
     return customSelect(
       'SELECT"folder"."id" AS "nested_0.id", "folder"."name" AS "nested_0.name", "folder"."color" AS "nested_0.color", "folder"."sort_order" AS "nested_0.sort_order", "folder"."created_at" AS "nested_0.created_at", "folder"."updated_hlc" AS "nested_0.updated_hlc", "folder"."deleted_hlc" AS "nested_0.deleted_hlc", "folder"."merged_into" AS "nested_0.merged_into", (SELECT count(*) FROM entries AS entry WHERE entry.deleted_hlc IS NULL AND entry.folder_id IN (SELECT folder.id UNION ALL SELECT id FROM replaced_names WHERE target = folder.id)) AS entry_count FROM folders AS folder WHERE folder.deleted_hlc IS NULL ORDER BY folder.sort_order, folder.name, folder.id',
@@ -5604,6 +5654,12 @@ class EntryListItem {
     required this.monthSize,
     required this.total,
   });
+}
+
+class DayWithCount {
+  final Day entryDate;
+  final int entryCount;
+  DayWithCount({required this.entryDate, required this.entryCount});
 }
 
 class FolderWithCount {

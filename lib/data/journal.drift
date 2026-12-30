@@ -309,6 +309,54 @@ LEFT JOIN folders AS folder
 ORDER BY entry.entry_date DESC, entry.entry_time DESC, entry.created_at DESC,
   entry.id DESC;
 
+-- The days between two others, themselves included, on which entryList would find
+-- something, with how many that are.
+--
+-- What follows the two days is the same as in entryList, word for word. SQLite
+-- has no way to share that without a change to the tables, so a test compares
+-- the two.
+matchingDays(
+  :kind AS TEXT OR NULL,
+  :folder_id AS TEXT OR NULL,
+  :first_day AS TEXT OR NULL,
+  :last_day AS TEXT OR NULL,
+  :words AS TEXT OR NULL
+) AS DayWithCount:
+SELECT entry.entry_date, count(*) AS entry_count
+FROM entries AS entry
+WHERE entry.entry_date BETWEEN :from AND :until
+  AND entry.deleted_hlc IS NULL
+  AND (:kind IS NULL OR entry.kind = :kind)
+  AND (
+    :folder_id IS NULL
+    OR entry.folder_id = :folder_id
+    OR entry.folder_id IN (
+      SELECT id FROM replaced_names WHERE target = :folder_id
+    )
+  )
+  AND (:first_day IS NULL OR entry.entry_date >= :first_day)
+  AND (:last_day IS NULL OR entry.entry_date <= :last_day)
+  AND (:mood_count = 0 OR entry.mood IN :moods)
+  AND (
+    :tag_count = 0
+    OR entry.id IN (
+      SELECT link.entry_id
+      FROM entry_tags AS link
+      LEFT JOIN replaced_names AS replaced ON replaced.id = link.tag_id
+      WHERE coalesce(replaced.target, link.tag_id) IN :tag_ids
+      GROUP BY link.entry_id
+      HAVING count(DISTINCT coalesce(replaced.target, link.tag_id))
+        = :tag_count
+    )
+  )
+  AND (
+    :words IS NULL
+    OR entry.local_id IN (
+      SELECT rowid FROM entries_fts WHERE entries_fts MATCH :words
+    )
+  )
+GROUP BY entry.entry_date;
+
 folderList AS FolderWithCount:
 SELECT
   folder.**,
