@@ -274,6 +274,8 @@ void main() {
       expect(formats(), [format], reason: 'redo $name');
       await press('Undo');
     }
+    // It has been saving all along.
+    await tester.goBack();
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('the menu of a Mac has other keys, or means the same', (
