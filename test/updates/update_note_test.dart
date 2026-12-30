@@ -77,6 +77,15 @@ void main() {
     expect(UpdateNote.open(sealer, file), _note);
   });
 
+  test('it can say which Android the update needs', () {
+    // The Mac that sends one may have a version that doesn't say that yet.
+    expect(_note.android, isNull);
+    final note = UpdateNote.fromJson({..._note.toJson(), 'android': 28});
+    expect(note.android, 28);
+    expect(note, isNot(_note));
+    expect(UpdateNote.open(sealer, note.seal(sealer)), note);
+  });
+
   test('it is damaged if anything is missing', () {
     for (final field in _note.toJson().keys) {
       final file = sealed(_note.toJson()..remove(field));
@@ -100,6 +109,7 @@ void main() {
       {'sha256': '../${'a' * 61}'},
       {'sha256': '${'ab' * 32}\n'},
       {'news': null},
+      {'android': '28'},
     ]) {
       final file = sealed({..._note.toJson(), ...wrong});
       expect(

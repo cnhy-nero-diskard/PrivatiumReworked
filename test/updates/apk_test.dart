@@ -8,16 +8,19 @@ import 'package:privatium/data/imported.dart';
 import 'package:privatium/updates/apk.dart';
 
 import '../support/import_files.dart';
+import '../support/updates.dart';
 
-/// The manifests of two real builds, and the first line that
+/// The manifests of two real builds, and the first two lines that
 /// `aapt2 dump badging` has about each. That is what Android goes by as well.
 const _builds = {
   'release':
       "package: name='io.github.cnhynerodiskard.privatium' "
-      "versionCode='3' versionName='1.0.1'",
+      "versionCode='3' versionName='1.0.1'\n"
+      "minSdkVersion:'28'",
   'debug':
       "package: name='io.github.cnhynerodiskard.privatium.debug' "
-      "versionCode='3' versionName='1.0.1'",
+      "versionCode='3' versionName='1.0.1'\n"
+      "minSdkVersion:'28'",
 };
 
 Uint8List _manifest(String build) =>
@@ -60,16 +63,29 @@ Matcher _unreadable([Object? message = anything]) => throwsA(
 );
 
 void main() {
-  for (final MapEntry(key: build, value: line) in _builds.entries) {
+  for (final MapEntry(key: build, value: lines) in _builds.entries) {
     test('a $build build is what aapt2 says it is', () async {
       final apk = await _read(_apk(manifest: _manifest(build)));
       expect(
         "package: name='${apk.appId}' versionCode='${apk.build}' "
-        "versionName='${apk.version}'",
-        line,
+        "versionName='${apk.version}'\n"
+        "minSdkVersion:'${apk.android}'",
+        lines,
       );
     });
   }
+
+  test('it may not say which Android it needs', () async {
+    for (final (which, old, other) in [
+      ('nothing', [0x0c, 2, 1, 1], [0x7f, 2, 1, 1]),
+      ('the name of one that is not finished', [16, 28, 0], [3, 28, 0]),
+    ]) {
+      final manifest = _manifest('release');
+      replaceBytes(manifest, old, other);
+      final apk = await _read(_apk(manifest: manifest));
+      expect((apk.build, apk.android), (3, null), reason: which);
+    }
+  });
 
   test("what's new is what its own changelog says", () async {
     final apk = await _read(_apk());

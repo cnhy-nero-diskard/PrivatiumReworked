@@ -20,6 +20,15 @@ The app SHALL start to download an update only after someone has tapped "Update"
 - **WHEN** someone taps "Update"
 - **THEN** the app downloads and checks it, and Android asks once more before it installs it
 
+### Requirement: An update that this Android can't run isn't downloaded
+
+The update note SHALL say which version of Android the update needs, if its APK does. If the phone has an older one, "Update" SHALL say so in place of downloading anything.
+
+#### Scenario: Android is too old
+
+- **WHEN** an update needs a newer Android than the one on the phone, and someone taps "Update"
+- **THEN** the app says that, and neither downloads anything nor leads to the setting for installs
+
 ### Requirement: Someone can see and stop a download
 
 The app SHALL show the size of an update before it is downloaded, and how far the download is. It SHALL be possible to cancel it at any time.
@@ -43,6 +52,12 @@ After a lost connection, a lock or the end of the app, a download that wasn't ca
 - **WHEN** the journal locks during a download, and someone unlocks it later
 - **THEN** the download goes on by itself, from where it was
 
+#### Scenario: The APK is gone from the folder
+
+- **WHEN** the folder has the note of an update, but not its APK any more
+- **THEN** the app says so, and that it may have to be sent again from the Mac
+- **AND** once it is there again, the download goes on by itself with the next sync
+
 #### Scenario: A newer update in the meantime
 
 - **WHEN** an even newer version is sent before the download is done
@@ -50,12 +65,13 @@ After a lost connection, a lock or the end of the app, a download that wasn't ca
 
 ### Requirement: Only the announced update reaches Android
 
-Before the app hands an APK to Android, it SHALL confirm that it has the size and checksum from the update note, that it is this app and signed with its key, and that its build number is the one from the note and higher than the installed one. If any of this is wrong, it MUST delete the APK and say so.
+Before the app hands an APK to Android, it SHALL confirm that it has the size and checksum from the update note, that it is this app and signed with its key, and that its build number is the one from the note and higher than the installed one. If any of this is wrong, it MUST delete the APK and say so. What it says to do about that SHALL work on the Mac, which only sends another APK if that has a higher build number.
 
 #### Scenario: A damaged APK
 
 - **WHEN** the APK that has arrived doesn't have the checksum from the note
 - **THEN** it is deleted, Android never sees it, and the app offers to download it again
+- **AND** if that ends in the same way, sending the same APK again from the Mac helps
 
 #### Scenario: Another app
 
@@ -65,7 +81,7 @@ Before the app hands an APK to Android, it SHALL confirm that it has the size an
 #### Scenario: Another signing key
 
 - **WHEN** the APK is signed with a key that isn't the one of the installed app
-- **THEN** it is deleted, and the app says that this update wasn't built with the right key, and not to uninstall the app for it
+- **THEN** it is deleted, and the app says that this update wasn't built with the right key, to build one with that key and a higher build number, and not to uninstall the app for it
 
 #### Scenario: Not a newer version
 
@@ -113,6 +129,12 @@ If something that is open can't be saved, if the journal can't be closed, or if 
 
 - **WHEN** changes from an earlier lock couldn't be written to a file and are only in memory
 - **THEN** nothing is installed, and the app says that they have to be saved first
+
+#### Scenario: Someone wants to lock the journal meanwhile
+
+- **WHEN** someone presses the keys to lock the journal while it is being saved for an install, and that is given up
+- **THEN** nothing of the journal comes back on the screen
+- **AND** it is locked, or the app asks whether to lock it without saving, as it does without an install
 
 ### Requirement: Android never installs while the journal is open
 

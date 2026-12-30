@@ -76,8 +76,9 @@ The APK is no secret, as the source is public. Its SHA-256 is in the note, which
 | `size` | The size of the APK in bytes |
 | `sha256` | The SHA-256 hash of the APK, in hex |
 | `news` | What's new, as plain text out of the changelog |
+| `android` | The oldest Android that the APK runs on, as an API level. Optional, from 1.1.1 on |
 
-These five never change. More can be added, but stays optional for good, because the Mac app that sends an update is the version before it. A sample made without the app's code, like `test/sync/sealed_ops.json`, keeps a test on that.
+The first five never change. More can be added, like `android`, but stays optional for good, because the Mac app that sends an update is the version before it. A sample made without the app's code, like `test/sync/sealed_ops.json`, keeps a test on that.
 
 The plan's rule that a field may only be added with a new format version is about records that other devices write again. A note and a device record are only written by whoever made them, so an older app can ignore what it doesn't know. The plan has to say so.
 
@@ -86,6 +87,8 @@ Replacing the data key is planned for later. A note under a new key would be unr
 ### 3. The check is the second step of a sync
 
 Right after `_look()`, the engine compares the note's MD5 with the one it knows, reads and opens the note if that has changed, stores the result, and reports it before the next step starts. It swallows what goes wrong with the note, but not `SyncStopped`. A sync for someone who is leaving skips it.
+
+A note with another key is only taken for a damaged one if the files next to it are this journal's. If they aren't, another journal has taken the folder, which is what the next step says, and there is no update for this one.
 
 *Instead of:* a check at the end, which wouldn't run just when an update is needed most. Or one of its own next to sync, which would list the folder twice.
 
@@ -127,7 +130,7 @@ The APK goes to `updates/` in the app's cache folder, under a name with the buil
 
 ### 7. The Mac app reads the APK itself
 
-An APK is a ZIP archive, and the app has a reader for those that only reads the parts it needs. `lib/updates/apk.dart` takes the app id, version and build number out of the binary `AndroidManifest.xml`, and what's new out of `assets/flutter_assets/CHANGELOG.md`. This was tried on the APK of 1.0.1: the manifest has 10 KB, and the result is the same as from `aapt2`.
+An APK is a ZIP archive, and the app has a reader for those that only reads the parts it needs. `lib/updates/apk.dart` takes the app id, the version, the build number and the oldest Android that it runs on out of the binary `AndroidManifest.xml`, and what's new out of `assets/flutter_assets/CHANGELOG.md`. This was tried on the APK of 1.0.1: the manifest has 10 KB, and the result is the same as from `aapt2`.
 
 So the note says what Android will see. *Instead of:* a second file from the release script, which could belong to another build. Or `pubspec.yaml` as an asset, which `--build-number` can overrule.
 
@@ -135,7 +138,11 @@ The Mac app doesn't look at the signing key. The release script does, and so doe
 
 ### 8. The APK first, the note last, and one place that deletes
 
-`UpdateSender` lists the folder, reads the note, and refuses a build number that isn't higher than the one in there. A note that can't be read doesn't count, so that the same update can be sent again. It sends the APK, unless the very same file is there already from a try that was cut off. Then it compares the size and MD5 that Drive reports with those of the file that was shown to the owner. The SHA-256 for the note was taken in the same go, so what has arrived is what the note is about. Only then does it write the note.
+`UpdateSender` lists the folder, and sends nothing if the keyring in there is another journal's. Then it reads the note, and refuses a build number that isn't higher than the one in there. That leaves two ways to repair an update. The very same APK can go again if the one in the folder is gone or damaged, and a damaged note doesn't count. A note with another key is only taken for a damaged one if the keyring is this journal's. Without a keyring that can be read, it could be another journal's update.
+
+An APK that was built again is another file, and the Mac only sends that with a higher build number. So wherever the phone asks for another APK, it says so.
+
+It sends the APK, unless the very same file is there already from a try that was cut off. Then it compares the size and MD5 that Drive reports with those of the file that was shown to the owner. The SHA-256 for the note was taken in the same go, so what has arrived is what the note is about. Only then does it write the note.
 
 After that it deletes older APKs. The function for that takes build numbers and makes the names itself, so it can't be given the name of another file. Its test uses a folder with every kind of file, and fails if anything else is deleted or changed.
 
@@ -153,7 +160,7 @@ The key is right if the installed app's certificate is in `getSigningCertificate
 ### 10. Write the session, lock, then commit
 
 1. With the journal still open, `AppUpdate.kt` checks the APK and writes it into a `PackageInstaller` session. If there is no space, it shows now.
-2. `PrivatiumApp._leave(Goal.install)` covers the pages and saves them. If that fails, or the vault has drafts that are only in memory, it says why, gives up the session and stays. Unlike for locking and quitting, there is no "anyway".
+2. `PrivatiumApp._leave(Goal.install)` covers the pages and saves them. If that fails, or the vault has drafts that are only in memory, it says why, gives up the session and stays. Unlike for locking and quitting, there is no "anyway". If someone has pressed the keys to lock the journal meanwhile, the app goes on with that, before anything of it is on the screen again.
 3. `_finish` does what it does for `quit`: it locks, waits for the file to be closed, and gives what is still to be sent 5 seconds. If the journal can't be closed, it stops here.
 4. Then it commits the session in place of ending the app. Android reports `STATUS_PENDING_USER_ACTION` with its question, which the activity shows while it is in front, or else when it is again.
 
@@ -171,7 +178,7 @@ If `canRequestPackageInstalls()` is false, "Update" says why Android has to allo
 
 The wish only reaches as far as "ready". From there, the app goes on to the install by itself only while the page of the update is on screen, which it never is right after an unlock. Otherwise someone who says no to Android and unlocks the journal would be locked out and asked again.
 
-Asking before the download means that nobody downloads 29 MB for nothing.
+Asking before the download means that nobody downloads 29 MB for nothing. For the same reason, the updater first compares the Android that the note asks for with the one on the phone, as the setting wouldn't help there. Once the APK has arrived, nobody could tell any more: `getPackageArchiveInfo` returns nothing for one that needs a newer Android, just as for one that is damaged.
 
 ### 13. What Android says, and what the app makes of it
 
@@ -198,6 +205,8 @@ Play Protect looks at the APK after someone has answered Android's question with
 ### 15. The journal is copied by the step that would change it
 
 Drift calls `onUpgrade` after it has opened the file and before any transaction, so the file is complete and nothing is being written. There, `JournalDatabase.open` first calls a function that the vault has given it, and only then changes anything. The copy is made under another name, flushed, and then renamed to `journal.v<tables>.<day>.db`, next to the journal. The names have all that is needed to find and delete it later, even if the journal doesn't open.
+
+If that day is still to come at an unlock, the clock was ahead when the copy was made, or it is behind now. Then the name gets today's date too, as in `journal.v4.2030-01-01.2026-12-30.db`, and the 30 days count from the first day in the name that has come. *Instead of:* putting today's date in the place of the other one. Then a clock that is behind at a single unlock would take days away from the copy, or all of them.
 
 It is a copy of the encrypted file, so it has the same key. Checking its age is part of a successful unlock, and `_join()` deletes it once the journal has another key.
 

@@ -57,6 +57,7 @@ class AppUpdate(private val activity: Activity) : MethodChannel.MethodCallHandle
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "systemLevel" -> result.success(Build.VERSION.SDK_INT)
             "isAllowed" -> result.success(packages.canRequestPackageInstalls())
             "askToAllow" -> askToAllow(result)
             "prepare" -> {

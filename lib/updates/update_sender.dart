@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' show min;
 
 import 'package:crypto/crypto.dart' show Digest, md5, sha256;
@@ -7,7 +8,9 @@ import '../data/file_bytes.dart';
 import '../data/imported.dart' show ImportException;
 import '../sync/sealed_file.dart';
 import '../sync/storage.dart';
+import '../sync/sync_engine.dart' show OtherJournal;
 import '../sync/sync_files.dart';
+import '../vault/keyring.dart';
 import 'apk.dart';
 import 'update_note.dart';
 
@@ -45,6 +48,7 @@ final class UpdateFile {
         size: file.length,
         sha256: '${forNote.digest}',
         news: apk.news,
+        android: apk.android,
       ),
     );
   }
@@ -78,9 +82,11 @@ final class UpdateSender {
   /// Sends [file], and tells the others about it once all of it is there.
   /// [onProgress] gets how many bytes have arrived.
   ///
-  /// Throws an [AlreadySent] if it isn't newer than the last one, an
-  /// [UpdateFileChanged], or a [StorageException]. Then nobody has heard of it,
-  /// and it can be tried again.
+  /// It has to be newer than the last one. The very same file can go again, if
+  /// the one in the folder is gone or damaged.
+  ///
+  /// Throws an [AlreadySent], an [OtherJournal], an [UpdateFileChanged], or a
+  /// [StorageException]. Then nobody has heard of it, and it can be tried again.
   Future<void> send(
     UpdateFile file, {
     void Function(int sent)? onProgress,
@@ -88,11 +94,14 @@ final class UpdateSender {
     final note = file.note;
     final sealed = note.seal(_sealer);
     final folder = SyncFolder(await _folder.list());
-    if (await _lastIn(folder) case final last? when last.build >= note.build) {
-      throw AlreadySent(last);
+    final last = await _lastIn(folder);
+    final isThere = file._is(folder.updateApks[note.build]);
+    if (last != null && last.build >= note.build) {
+      final isSame = last.sha256 == note.sha256;
+      if (isThere || !isSame) throw AlreadySent(last, isSame: isSame);
     }
     // It is there if only the note was missing the last time.
-    if (!file._is(folder.updateApks[note.build])) {
+    if (!isThere) {
       final arrived = await _folder.upload(
         SyncFileName.updateApk(note.build),
         file._bytes,
@@ -124,12 +133,36 @@ final class UpdateSender {
 
   /// What was sent last. Null if that is nothing, or if the note is damaged. It
   /// takes the same version once more to repair that.
+  ///
+  /// Throws an [OtherJournal] if the folder isn't the one of this journal. Its
+  /// devices could read nothing of what is sent from here.
   Future<UpdateNote?> _lastIn(SyncFolder folder) async {
+    final isOurs = await _isOurs(folder);
+    if (isOurs == false) throw const OtherJournal();
     if (folder.update == null) return null;
     final file = await _folder.read(SyncFileName.update);
     try {
       return UpdateNote.open(_sealer, file);
-    } on SealedFileException {
+    } on SealedFileException catch (error) {
+      // Version 1.1.0 could leave one in the folder of another journal, where it
+      // is as good as damaged.
+      if (error.problem == SealedFileProblem.otherKey && isOurs != true) {
+        throw const OtherJournal();
+      }
+      return null;
+    }
+  }
+
+  /// Whether the folder has this journal in it, which is up to the keyring there.
+  /// Null if that is missing or can't be read, as sync has to see to that.
+  Future<bool?> _isOurs(SyncFolder folder) async {
+    if (folder.keyring == null) return null;
+    final file = await _folder.read(SyncFileName.keyring);
+    try {
+      return _sealer.isFor(
+        Keyring.decode(utf8.decode(file, allowMalformed: true)),
+      );
+    } on KeyringUnreadable {
       return null;
     }
   }
@@ -137,9 +170,13 @@ final class UpdateSender {
 
 /// This version was sent before, or a newer one was.
 final class AlreadySent implements Exception {
-  const AlreadySent(this.last);
+  const AlreadySent(this.last, {required this.isSame});
 
   final UpdateNote last;
+
+  /// Whether it is the very same file, and the one in the folder is as it should
+  /// be.
+  final bool isSame;
 
   @override
   String toString() => 'AlreadySent';

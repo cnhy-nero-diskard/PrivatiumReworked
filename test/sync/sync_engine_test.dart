@@ -1728,6 +1728,36 @@ void main() {
       expect((await phone.sync.update())!.note, note);
     });
 
+    test('has to be sent again if another journal has replaced it', () async {
+      folder.putUpdate(sealerFor(await VaultCrypto.load(), keyId: 2));
+      expect(await phone.run(), isEmpty);
+      expect(await phone.shown(), ['Title: one']);
+      expect(await phone.sync.update(), isNotNull);
+      expect((await phone.sync.update())!.note, isNull);
+    });
+
+    test('is none if another journal has the folder', () async {
+      folder.putUpdate(sealer);
+      await phone.run();
+      folder.empty();
+      final other = sealerFor(await VaultCrypto.load(), keyId: 2);
+      final its = SyncDevice(other, folder);
+      its.keyring.shared = utf8.encode('of another journal');
+      await its.write('two');
+      await its.run();
+      folder.putUpdate(other, version: '1.3.0', build: 6);
+
+      final found = <KnownUpdate?>[];
+      for (var times = 0; times < 2; times++) {
+        await expectLater(
+          phone.engine(onUpdate: found.add).sync(),
+          throwsA(isA<OtherJournal>()),
+        );
+      }
+      expect(found, [null]);
+      expect(await phone.sync.update(), isNull);
+    });
+
     test('nor if its note can not be fetched', () async {
       final note = folder.putUpdate(sealer);
       for (final problem in [StorageProblem.refused, StorageProblem.missing]) {

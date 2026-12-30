@@ -9,6 +9,12 @@ final class FakeInstaller implements AppInstaller {
   /// What the app has asked for, in order.
   final calls = <String>[];
 
+  @override
+  Future<int> get systemLevel async => level;
+
+  /// Which Android it is.
+  int level = 36;
+
   /// Whether Android lets the app install anything.
   bool allows = true;
 

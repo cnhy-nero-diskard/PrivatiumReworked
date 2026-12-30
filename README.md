@@ -36,7 +36,7 @@ This is for a Mac. The copy is encrypted like the journal itself, and is never s
 1. Quit Privatium. If the version with the mistake is still in Applications, put another one there: the one before it, or a newer one. Otherwise it would change the copy in the same way.
 2. In Finder, press Shift-Cmd-G and go to `~/Library/Containers/io.github.cnhynerodiskard.privatium/Data/Library/Application Support/io.github.cnhynerodiskard.privatium/vault`.
 3. Move `journal.db` out of that folder, and also `journal.db-journal`, if there is one. Keep both until you are sure that nothing is missing.
-4. The copy has a name like `journal.v4.2026-12-29.db`, with the version of its tables and the day that it was made. Rename it to `journal.db`.
+4. The copy has a name like `journal.v4.2026-12-29.db`, with the version of its tables and the day that it was made. If the clock was wrong, there can be another day after that. Rename it to `journal.db`.
 5. Open Privatium, and unlock it with your password.
 
 If the Mac syncs, the next sync brings back what was synced since the copy was made. What wasn't is only in the files that you have moved.
@@ -119,7 +119,7 @@ It doesn't push, send or install anything. That is left for you, and it ends wit
 
 If a version syncs in a new format, the Mac would otherwise use that before your phone has anything to update to.
 
-The Mac refuses to send an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder that your devices sync with. It isn't encrypted, because it has nothing of your journal in it.
+The Mac refuses to send an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder that your devices sync with. It isn't encrypted, because it has nothing of your journal in it. If it is gone or damaged there, you can send the very same file again from `~/Privatium-releases`. One that you build again needs a higher build number.
 
 The app for the Mac is signed without an Apple account, which is enough for the Mac that built it. A new version finds the journal of the last one.
 

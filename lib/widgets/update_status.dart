@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../sync/storage.dart';
 import '../updates/app_installer.dart';
 import '../updates/update_download.dart';
 import '../updates/update_note.dart';
@@ -50,6 +51,9 @@ String? updateProblem(Object error) => switch (error) {
   UpdateDamaged() =>
     "What has arrived isn't the update that was sent, so it was deleted. Try "
         'again. If that happens once more, send it again from the Mac.',
+  StorageException(problem: StorageProblem.missing) =>
+    'The update is gone from your Google Drive. If it still is after the next '
+        'sync, send it again from the Mac.',
   FileSystemException() =>
     "The update couldn't be saved on this phone. Its storage may be full. Your "
         'journal is as it was.',
@@ -71,18 +75,19 @@ String _whyNotInstalled(
         'use. Close Privatium and open it again, and then try once more.',
   InstallProblem.otherApp =>
     "What was sent isn't Privatium, so it was deleted. Send the right file "
-        'from the Mac.',
+        'from the Mac. It needs a higher build number.',
   InstallProblem.otherBuild =>
     "What was sent isn't a newer version of Privatium, so it was deleted. "
-        'Send the right file from the Mac.',
+        'Send the right file from the Mac. It needs a higher build number.',
   InstallProblem.otherKey =>
     "This update wasn't built with the signing key of your Privatium, so it "
-        'was deleted. Build it with that key, and send it again. Never '
-        'uninstall Privatium to install it anyway, as that deletes the '
-        'journal on this phone.',
+        'was deleted. Build it with that key and a higher build number, and '
+        'send that one. Never uninstall Privatium to install it anyway, as '
+        'that deletes the journal on this phone.',
   InstallProblem.unreadable =>
     "Android can't read this update, so it was deleted. Try again. If that "
-        'happens once more, send it again from the Mac.',
+        'happens once more, build it again with a higher build number, and '
+        'send that one from the Mac.',
   InstallProblem.gone =>
     "The update isn't on this phone any more. Android deletes such files "
         'when it needs the space. Try again to download it.',

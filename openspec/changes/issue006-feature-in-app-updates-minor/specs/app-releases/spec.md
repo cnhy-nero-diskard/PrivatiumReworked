@@ -109,7 +109,7 @@ On a Mac that syncs, the app SHALL let the owner choose an APK and send it throu
 
 ### Requirement: Only a newer release of this app can be sent
 
-The app SHALL refuse an APK that it can't read, one of another app, and one whose build number isn't higher than that of the last update that was sent. A debug build counts as another app.
+The app SHALL refuse an APK that it can't read, one of another app, and one whose build number isn't higher than that of the last update that was sent. A debug build counts as another app. Only the APK of the last update itself SHALL be sent once more, if the one in the folder or its note is gone or damaged.
 
 #### Scenario: A debug build
 
@@ -118,13 +118,42 @@ The app SHALL refuse an APK that it can't read, one of another app, and one whos
 
 #### Scenario: Sent before
 
-- **WHEN** the APK has the same build number as the last update that was sent, or a lower one
-- **THEN** the app says which version was sent last, and nothing in the folder changes
+- **WHEN** the owner chooses the APK of the last update, and the folder still has it as it was sent
+- **THEN** the app says that it is there already, and nothing in the folder changes
+
+#### Scenario: Not a higher build number
+
+- **WHEN** any other APK has the same build number as the last update that was sent, or a lower one
+- **THEN** the app says which version was sent last and that the next one needs a higher build number, and nothing in the folder changes
+
+#### Scenario: The last APK is gone or damaged
+
+- **WHEN** the folder doesn't have the APK of the last update any more, or not as it was sent, and the owner chooses it again
+- **THEN** the app sends it again, and the other devices can download it
 
 #### Scenario: The last note is damaged
 
 - **WHEN** the note in the folder can't be read, and the owner chooses the APK that it was about
 - **THEN** the app sends that update again
+
+### Requirement: Another journal's folder gets no update
+
+If the folder has another journal in it, the app SHALL send nothing and say why. Neither the update of that journal nor anything else in there SHALL change, as its devices couldn't read a note from here.
+
+#### Scenario: Another journal has taken the folder
+
+- **WHEN** the owner sends an update, and the folder has the keyring of another journal
+- **THEN** the app says that there is another journal in Google Drive, and nothing in the folder changes
+
+#### Scenario: Only a note of another journal
+
+- **WHEN** the folder has no keyring that can be read, and its note was written with another key
+- **THEN** the app sends nothing either, and the note stays as it is
+
+#### Scenario: What another journal has left in this one's folder
+
+- **WHEN** the folder has the keyring of this journal and a note with another key, which version 1.1.0 could leave there
+- **THEN** that note counts as damaged, and the next update replaces it
 
 ### Requirement: An update is announced only once it has arrived
 

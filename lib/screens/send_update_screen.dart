@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../imports/import_file.dart';
 import '../sync/storage.dart';
 import '../sync/sync.dart';
+import '../sync/sync_engine.dart' show OtherJournal;
 import '../updates/update_note.dart';
 import '../updates/update_sender.dart';
 import '../updates/updater.dart';
@@ -99,6 +100,9 @@ class _SendUpdateScreenState extends State<SendUpdateScreen> with ActionState {
 
   @override
   String? say(Object error, StackTrace stack) => switch (error) {
+    AlreadySent(:final last, isSame: true) =>
+      '${versionText(last.version, last.build)} is there for your other devices '
+          'already, and it is the same as this file.',
     AlreadySent(:final last) =>
       '${versionText(last.version, last.build)} was the last one that you have '
           'sent. Only one with a higher build number can come after it.',
@@ -106,6 +110,9 @@ class _SendUpdateScreenState extends State<SendUpdateScreen> with ActionState {
       "What has arrived isn't the file that you had chosen. It must have "
           "changed in the meantime. Your other devices weren't told about it. "
           'Choose it again.',
+    OtherJournal() =>
+      'There is another journal in your Google Drive now, so nothing was sent. '
+          'To put the two together, go to Settings > Sync.',
     StorageException(problem: StorageProblem.full) =>
       'Your Google account has no room left for it.',
     _ => super.say(error, stack),

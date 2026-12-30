@@ -1,17 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/sync/storage.dart';
+import 'package:privatium/sync/sync_engine.dart' show OtherJournal;
+import 'package:privatium/updates/app_installer.dart';
 import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/updates/update_note.dart';
+import 'package:privatium/updates/update_sender.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/update_status.dart';
 
+import '../support/import_files.dart';
 import '../support/installed_app.dart';
 import '../support/memory_storage.dart';
 import '../support/test_vault.dart' show testPassword;
@@ -27,6 +32,13 @@ void main() {
   });
 
   String status() => updateStatus(phone.updater);
+
+  /// Sends [apk] from [app], as the page on a Mac does, and returns its note.
+  Future<UpdateNote> sendFrom(InstalledApp app, Uint8List apk) async {
+    final file = await UpdateFile.read(FakeFile(apk));
+    await UpdateSender(app.sync.openFolder()!, app.vault.sealer).send(file);
+    return file.note;
+  }
 
   test('an app is up to date until a newer one is sent', () async {
     expect(phone.updater.update, isNull);
@@ -150,6 +162,59 @@ void main() {
     await other.synced();
     expect(other.updater.update, isNull);
     expect(updateStatus(other.updater), 'Up to date');
+  });
+
+  group('with another journal in the same Google Drive,', () {
+    late InstalledApp other;
+
+    setUp(() async {
+      other = await InstalledApp.withJournal('Mac', MemoryFolder());
+    });
+
+    test('its folder gets none of the updates from here', () async {
+      shared.putUpdate(phone.vault.sealer);
+      await phone.syncNow();
+      expect(status(), 'Version 1.2.0 is available');
+
+      // Someone has removed Privatium from there, and the other one came first.
+      shared.files.clear();
+      other.account.folder = shared;
+      await other.sync.turnOff();
+      await other.sync.connect();
+      await other.synced();
+      Map<String, String> contents() => {
+        for (final file in shared.files) file.name: base64Encode(file.bytes),
+      };
+      for (final hasUpdate in [false, true]) {
+        if (hasUpdate) shared.putUpdate(other.vault.sealer);
+        final before = contents();
+        await expectLater(
+          sendFrom(phone, apkOf(version: '1.3.0', build: 6)),
+          throwsA(isA<OtherJournal>()),
+        );
+        expect(contents(), before);
+
+        // Nor does anyone here hear of what is in there.
+        await phone.sync.sync();
+        expect(phone.sync.failure, isA<OtherJournal>());
+        expect(phone.updater.update, isNull);
+        expect(phone.updater.isUnreadable, isFalse);
+        expect(status(), 'Up to date');
+      }
+    });
+
+    test('what that has left here can be replaced', () async {
+      // Version 1.1.0 did that.
+      shared.putUpdate(other.vault.sealer);
+      await phone.syncNow();
+      expect(
+        status(),
+        "The last update can't be read, and has to be sent again",
+      );
+      final note = await sendFrom(phone, apkOf());
+      await phone.syncNow();
+      expect(phone.updater.update, note);
+    });
   });
 
   group('a download', () {
@@ -334,6 +399,69 @@ void main() {
       await phone.updater.download();
       expect(phone.updater.problem, isNull);
       expect(status(), 'Version 1.2.0 is ready to install');
+    });
+
+    test('works again once the Mac has sent the same once more', () async {
+      const name = 'update.000000000006.apk';
+      final apk = apkOf(version: '1.3.0', build: 6);
+      final note = await sendFrom(phone, apk);
+      await phone.syncNow();
+      for (final (change, goesOn) in [
+        (() => shared.remove(name), true),
+        (() => shared[name].bytes[100] ^= 1, false),
+      ]) {
+        change();
+        for (var times = 0; times < 2; times++) {
+          await phone.updater.download();
+          expect(phone.updater.isReady, isFalse);
+          expect(
+            updateProblem(phone.updater.problem!),
+            contains('send it again from the Mac'),
+          );
+        }
+        expect(await sendFrom(phone, apk), note);
+        await phone.syncNow();
+        // Nobody has to wait for one that never came. But it doesn't get all of
+        // something wrong again and again.
+        if (!goesOn) await phone.updater.download();
+        await phone.until(() => phone.updater.isReady);
+        expect(phone.updater.problem, isNull);
+        expect(status(), 'Version 1.3.0 is ready to install');
+        await phone.updater.cancel();
+      }
+    });
+
+    test('does not begin if this Android is too old for it', () async {
+      shared.putUpdate(
+        phone.vault.sealer,
+        version: '1.3.0',
+        build: 6,
+        android: 37,
+      );
+      await phone.syncNow();
+      // The setting for that wouldn't help either.
+      phone.installer.allows = false;
+      await phone.updater.download();
+      expect(
+        phone.updater.problem,
+        isA<NotInstalled>().having(
+          (it) => it.problem,
+          'problem',
+          InstallProblem.systemTooOld,
+        ),
+      );
+      expect(phone.updater.needsPermission, isFalse);
+      expect(phone.updater.isWanted, isFalse);
+      expect(status(), 'Version 1.3.0 is available');
+      await phone.syncNow();
+      expect(asked(), isEmpty);
+
+      phone.installer
+        ..level = 37
+        ..allows = true;
+      await phone.updater.download();
+      expect(phone.updater.problem, isNull);
+      expect(status(), 'Version 1.3.0 is ready to install');
     });
 
     test('is only needed once', () async {
