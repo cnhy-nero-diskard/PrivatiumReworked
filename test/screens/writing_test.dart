@@ -111,6 +111,9 @@ void main() {
       expect(find.byTooltip('Change the time'), findsOneWidget);
       expect(find.byTooltip('Change the folder'), findsOneWidget);
       expect(field('Add a tag'), findsOneWidget);
+      // Each on its own for a screen reader.
+      expect(find.bySemanticsLabel('Add a tag'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Happy\nAdd')), findsNothing);
     }, variant: _phoneAndMac);
 
     testWidgets('keeps the text, the cursor and every change while the details '

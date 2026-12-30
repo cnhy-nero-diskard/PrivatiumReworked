@@ -53,7 +53,7 @@ A quick note is a sheet over the page on a phone, and a small window in front of
 
 Below an entry are the number of its words and about how long it takes to read, at 200 words a minute. The app works that out on the device. In Chinese and Japanese, each character counts as a word.
 
-On a Mac, there are keys for most of this, such as ⌘N for an entry, ⇧⌘N for a quick note, ⌘↩︎ to be done with it, and ⇧⌘F for focus mode. ⌘/ shows all of them. That page is also in the settings, and behind the keyboard next to them.
+On a Mac, there are keys for most of this, such as ⌘N for an entry, ⇧⌘N for a quick note, ⌘↵ to be done with it, and ⇧⌘F for focus mode. ⌘/ shows all of them. That page is also in the settings, and behind the keyboard next to them.
 
 ## Find something in your journal
 

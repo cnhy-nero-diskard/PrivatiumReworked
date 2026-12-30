@@ -53,8 +53,8 @@ String keysText(SingleActivator keys) {
     ].join('+');
   }
   final name = switch (key) {
-    // As text, and not as the picture that the Mac also has for it.
-    LogicalKeyboardKey.enter => '↩\u{FE0E}',
+    // Not ↩, which a Mac shows as a colored picture.
+    LogicalKeyboardKey.enter => '↵',
     LogicalKeyboardKey.escape => 'Esc',
     _ => _arrows[key] ?? key.keyLabel,
   };

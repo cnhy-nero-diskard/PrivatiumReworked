@@ -129,24 +129,31 @@ class _EntryDetailsState extends State<EntryDetails> {
         // What was typed for a tag is still there when it is opened again.
         Focus(
           focusNode: _controls,
+          includeSemantics: false,
           child: ExcludeFocus(
             excluding: !widget.isOpen,
             child: Offstage(
               offstage: !widget.isOpen,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Gap.small),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _dateTimeAndFolder(context),
-                    MoodPicker(
-                      mood: _content.mood,
-                      onChanged: (mood) => widget.onChange(
-                        (now) => now.copyWith(mood: () => mood),
+                // Or a screen reader takes the name of the mood for a part of
+                // the field for a tag.
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _dateTimeAndFolder(context),
+                      MoodPicker(
+                        mood: _content.mood,
+                        onChanged: (mood) => widget.onChange(
+                          (now) => now.copyWith(mood: () => mood),
+                        ),
                       ),
-                    ),
-                    _tags(),
-                  ],
+                      _tags(),
+                    ],
+                  ),
                 ),
               ),
             ),
