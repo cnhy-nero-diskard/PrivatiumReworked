@@ -41,6 +41,7 @@ import 'entry_screen.dart';
 import 'folders_screen.dart';
 import 'note_in_front.dart';
 import 'settings_screen.dart';
+import 'shortcuts_screen.dart';
 import 'sync_screen.dart';
 import 'tags_screen.dart';
 import 'turn_on_biometrics_screen.dart';
@@ -308,6 +309,11 @@ class _HomeScreenState extends State<HomeScreen> {
   );
   void _openSync() =>
       _open(SyncScreen(vault: _vault, sync: _sync, updater: _updater));
+  void _openShortcuts() {
+    // There is nothing to press them on.
+    if (!isTouch(context)) _open(const ShortcutsScreen());
+  }
+
   void _openUpdate() => _open(UpdateScreen(updater: _updater));
 
   /// Before something else comes to the front. Or it would be back, in front of
@@ -408,6 +414,7 @@ class _HomeScreenState extends State<HomeScreen> {
       noteKeys: () => _create(EntryKind.quickNote),
       settingsKeys: _openSettings,
       syncKeys: _sync.sync,
+      shortcutsKeys: _openShortcuts,
       if (_opened != null)
         backKeys: _leaveOpened
       else if (_calendar.day != null)
@@ -866,6 +873,11 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListTile(
             leading: const Icon(Icons.settings_outlined),
             title: const Text('Settings'),
+            trailing: IconButton(
+              tooltip: withKeys(context, 'Keyboard shortcuts', shortcutsKeys),
+              icon: const Icon(Icons.keyboard_outlined),
+              onPressed: _openShortcuts,
+            ),
             onTap: _openSettings,
           ),
         ),
