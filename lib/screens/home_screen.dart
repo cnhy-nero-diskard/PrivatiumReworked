@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../appearance/appearance_settings.dart';
 import '../data/columns.dart';
 import '../data/entry_browser.dart';
 import '../data/entry_draft.dart';
@@ -43,12 +44,14 @@ class HomeScreen extends StatefulWidget {
     required this.vault,
     required this.sync,
     required this.updater,
+    required this.appearance,
     required this.onLock,
   });
 
   final Vault vault;
   final Sync sync;
   final Updater updater;
+  final AppearanceSettings appearance;
   final VoidCallback onLock;
 
   @override
@@ -124,8 +127,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
-  void _openSettings() =>
-      _open(SettingsScreen(vault: _vault, sync: _sync, updater: _updater));
+  void _openSettings() => _open(
+    SettingsScreen(
+      vault: _vault,
+      sync: _sync,
+      updater: _updater,
+      appearance: widget.appearance,
+    ),
+  );
   void _openSync() =>
       _open(SyncScreen(vault: _vault, sync: _sync, updater: _updater));
   void _openUpdate() => _open(UpdateScreen(updater: _updater));

@@ -249,6 +249,7 @@ class _PrivatiumAppState extends State<PrivatiumApp>
             vault: vault,
             sync: widget.sync,
             updater: widget.updater,
+            appearance: widget.appearance,
             onLock: _lock,
           ),
           VaultStatus.joining => const JoiningScreen(),

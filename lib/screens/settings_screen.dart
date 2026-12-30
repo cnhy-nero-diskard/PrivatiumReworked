@@ -1,16 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../appearance/appearance_settings.dart';
 import '../data/journal.dart';
 import '../sync/sync.dart';
 import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/choices.dart';
 import '../widgets/journal_theme.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/update_status.dart';
 import '../widgets/versions.dart';
+import 'appearance_screen.dart';
 import 'change_password_screen.dart';
 import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
@@ -25,11 +28,13 @@ class SettingsScreen extends StatefulWidget {
     required this.vault,
     required this.sync,
     required this.updater,
+    required this.appearance,
   });
 
   final Vault vault;
   final Sync sync;
   final Updater updater;
+  final AppearanceSettings appearance;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -60,18 +65,15 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,
                   children: [
-                    SegmentedButton<Duration>(
-                      segments: [
+                    Choices(
+                      choices: {
                         for (final choice in Vault.autoLockChoices)
-                          ButtonSegment(
-                            value: choice,
-                            label: Text('${choice.inMinutes} min'),
-                          ),
-                      ],
+                          choice: '${choice.inMinutes} min',
+                      },
                       // What is written, whatever was pressed.
-                      selected: {vault.autoLockAfter},
-                      onSelectionChanged: (choice) =>
-                          attempt(() => vault.setAutoLockAfter(choice.single)),
+                      chosen: vault.autoLockAfter,
+                      onChosen: (choice) =>
+                          attempt(() => vault.setAutoLockAfter(choice)),
                     ),
                     if (problem case final problem?)
                       ProblemText("That wasn't changed. $problem"),
@@ -115,6 +117,15 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
                 onTap: () => openPage(
                   context,
                   ImportScreen(journal: Journal(vault.database)),
+                ),
+              ),
+              ListTile(
+                title: const Text('Appearance'),
+                subtitle: const Text('Theme, font and text size'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openPage(
+                  context,
+                  AppearanceScreen(appearance: widget.appearance),
                 ),
               ),
               ListenableBuilder(
