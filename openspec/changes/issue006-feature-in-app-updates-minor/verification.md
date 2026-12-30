@@ -30,8 +30,13 @@ Each scenario of this change, and the test that shows it. "Rehearsed" means that
 | Changing one's mind | update page: "someone can change their mind"; update_sender: "nor if someone changes their mind" |
 | Sync is off | update page: "there is no way without sync" |
 | A debug build | update_sender: "a debug build is another app"; update page: "only a newer version of this app will do" |
-| Sent before | update_sender: "only a higher build number can be sent"; update page: "only a newer version of this app will do" |
+| Sent before | update_sender: "only a higher build number can be sent"; update page: "the same file goes again if it has to" |
+| Not a higher build number | update_sender: "only a higher build number can be sent"; update page: "only a newer version of this app will do" |
+| The last APK is gone or damaged | update_sender: "the same one goes again if its APK is gone or damaged"; updater: "a download works again once the Mac has sent the same once more"; update page: "the same file goes again if it has to" |
 | The last note is damaged | update_sender: "the same one goes again if the note is damaged" |
+| Another journal has taken the folder | updater: "with another journal in the same Google Drive, its folder gets none of the updates from here"; update page: "another journal in the folder gets none" |
+| Only a note of another journal | update_sender: "the update of another journal stays as it is" |
+| What another journal has left in this one's folder | updater: "with another journal in the same Google Drive, what that has left here can be replaced"; sync_engine: "has to be sent again if another journal has replaced it" |
 | The connection is lost halfway | update_sender: "without a connection, nobody hears of it"; update page: "a lost connection takes another try" |
 | The file changes while it is being sent | update_sender: "a file that changes on the way is not what was shown"; update page: "it has to stay the file that was shown" |
 | A folder with a journal in it | update_sender: "the older ones go and nothing else". Rehearsed |
@@ -51,7 +56,9 @@ Each scenario of this change, and the test that shows it. "Rehearsed" means that
 | Reading the copy without the key | journal_copy: "the copy takes the key too" |
 | Syncing | journal_copy: "it is never sent anywhere" |
 | A month later | journal_copy: "it is deleted at the first unlock after 30 days" |
-| Two upgrades in a row | journal_copy: "another upgrade puts a new one in its place" |
+| The clock was ahead | journal_copy: "it goes after 30 days although the clock was ahead"; "but not before that, and its name says both days" |
+| The clock is behind for a while | journal_copy: "it is deleted at the first unlock after 30 days" |
+| Two upgrades in a row | journal_copy: "another upgrade puts a new one in the place of journal.v2.2026-12-20.db" |
 | The journal becomes part of another one | journal_copy: "it is deleted when the journal joins another" |
 | Going back | journal_copy: "in the place of the journal it gets back what was synced since" |
 
@@ -64,6 +71,7 @@ Each scenario of this change, and the test that shows it. "Rehearsed" means that
 | Nothing has changed | sync_engine: "its note is read once" |
 | The update files are gone | sync_engine: "is forgotten when it is gone" |
 | A damaged note | sync_engine: "holds nothing up if its note is damaged"; updater: "if nobody can read what was sent, it says so"; settings page: "whether there is an update is always there" |
+| The note of another journal | sync_engine: "is none if another journal has the folder"; updater: "with another journal in the same Google Drive, its folder gets none of the updates from here" |
 | A newer keyring | sync_engine: "is found if only that one can read the keyring" |
 | A newer format | sync_engine: "is found if only that one can read the changes"; sync page: "leads to the update" |
 | A note with more in it | update_note: "what a later version adds is ignored" |
@@ -90,11 +98,13 @@ Each scenario of this change, and the test that shows it. "Rehearsed" means that
 | --- | --- |
 | An update is noticed | updater: "a download only begins if someone wants it". Rehearsed |
 | An update is wanted | update page: "it goes on by itself while someone is watching". Rehearsed |
+| Android is too old | updater: "a download does not begin if this Android is too old for it"; update page: "it does not begin if this Android is too old"; apk: "a release build is what aapt2 says it is". Rehearsed |
 | Cancelling | updater: "a download can be cancelled, and then it is as before"; update page: "it can be cancelled" |
 | The connection is lost | update_download: "after a lost connection, only the rest is asked for"; update page: "without a connection, it can be tried again". Rehearsed |
 | The journal locks | updater: "a download goes on after the journal was locked". Rehearsed |
+| The APK is gone from the folder | updater: "a download works again once the Mac has sent the same once more". Rehearsed, but before the app had words of its own for it |
 | A newer update in the meantime | updater: "a download ends if there is an even newer version"; update_download: "nor of an older version". Rehearsed |
-| A damaged APK | update_download: "anything else than what the note says is deleted"; update page: "something else than what was sent is no update". Rehearsed |
+| A damaged APK | update_download: "anything else than what the note says is deleted"; update page: "something else than what was sent is no update"; updater: "a download works again once the Mac has sent the same once more". Rehearsed |
 | Another app | Rehearsed, as only Android can tell. What the app then says, update page: "the journal stays open if the APK is otherApp" |
 | Another signing key | Rehearsed, as only Android can tell. What the app then says, update page: "the journal stays open if the APK is otherKey" |
 | Not a newer version | Rehearsed, as only Android can tell. What the app then says, update page: "the journal stays open if the APK is otherBuild" |
@@ -104,6 +114,7 @@ Each scenario of this change, and the test that shows it. "Rehearsed" means that
 | The other devices are behind | update page: "an open entry is saved and sent first"; "it does not wait long for what is being sent". Rehearsed |
 | The storage is full | update page: "nothing is, if an entry cannot be saved" |
 | Changes that are only in memory | update page: "nothing is, if changes are only in memory" |
+| Someone wants to lock the journal meanwhile | update page: "it stays locked for who has pressed the keys" |
 | Unlocking instead of answering | update page: "unlocking takes it back, whatever Android says later". Rehearsed |
 | Writing in the meantime | update page: "it waits for a tap if they have left the page" |
 | Cancelled | update page: "it says so if Android answers cancelled". Rehearsed |

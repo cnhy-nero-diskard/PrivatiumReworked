@@ -18,7 +18,8 @@ final class JournalCopy {
   /// Long enough to notice a mistake and to get a version without it.
   static const _daysKept = 30;
 
-  static final _name = RegExp(r'^journal\.v\d+\.(\d{4}-\d\d-\d\d)\.db$');
+  /// With the day that it was made, and those that [dropOld] has added.
+  static final _name = RegExp(r'^journal\.v\d+((?:\.\d{4}-\d\d-\d\d)+)\.db$');
 
   /// Where the vault has its files.
   final Directory _folder;
@@ -53,10 +54,28 @@ final class JournalCopy {
   }
 
   /// Deletes the copy if it is older than 30 days.
+  ///
+  /// If the day that it was made is still to come, the clock was ahead then or is
+  /// behind now, and nobody can tell which. So its name gets the day of today as
+  /// well, and the 30 days count from that one until the other one has come.
   Future<void> dropOld() async {
-    final today = _count(Day.of(_now()));
-    for (final (file, day) in _all()) {
-      if (today - _count(day) > _daysKept) await _drop(file);
+    final today = Day.of(_now());
+    for (final (file, days) in _all()) {
+      final past = days.where((day) => _count(day) <= _count(today));
+      if (past.isEmpty) {
+        await _add(today, file);
+      } else if (_count(today) - _count(past.first) > _daysKept) {
+        await _drop(file);
+      }
+    }
+  }
+
+  static Future<void> _add(Day day, File file) async {
+    final path = file.path;
+    try {
+      await file.rename('${path.substring(0, path.length - 3)}.$day.db');
+    } on FileSystemException {
+      // The next unlock tries again.
     }
   }
 
@@ -68,12 +87,13 @@ final class JournalCopy {
     }
   }
 
-  /// The copies that are complete, and the day of each.
-  List<(File, Day)> _all() {
+  /// The copies that are complete, and the days in the name of each.
+  List<(File, List<Day>)> _all() {
     try {
       return [
         for (final file in _folder.listSync().whereType<File>())
-          if (_dayOf(file.uri.pathSegments.last) case final day?) (file, day),
+          if (_daysIn(file.uri.pathSegments.last) case final days?)
+            (file, days),
       ];
     } on FileSystemException {
       // They can go another time. Nothing has to wait for that.
@@ -81,12 +101,12 @@ final class JournalCopy {
     }
   }
 
-  /// The day in the [name] of a copy. Null for any other file.
-  static Day? _dayOf(String name) {
+  /// The days in the [name] of a copy. Null for any other file.
+  static List<Day>? _daysIn(String name) {
     final match = _name.firstMatch(name);
     if (match == null) return null;
     try {
-      return Day.parse(match[1]!);
+      return [...match[1]!.split('.').skip(1).map(Day.parse)];
     } on FormatException {
       return null;
     }

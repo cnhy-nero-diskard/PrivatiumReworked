@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 /// Hands a new version of the app to the system, which asks before it installs
 /// it.
 abstract interface class AppInstaller {
+  /// The API level of the system. An app says by that what it needs.
+  Future<int> get systemLevel;
+
   /// Whether the system lets this app install anything.
   Future<bool> get isAllowed;
 
@@ -77,7 +80,8 @@ enum InstallProblem {
   /// Google doesn't know who has made it, or there was no connection to ask.
   unverified,
 
-  /// It needs a newer version of the system.
+  /// It needs a newer version of the system. If its note says so, it isn't even
+  /// downloaded.
   systemTooOld,
 
   /// Anything else. The system has a message about it.
@@ -113,6 +117,9 @@ final class AndroidInstaller implements AppInstaller {
   const AndroidInstaller();
 
   static const _channel = MethodChannel('privatium/app_update');
+
+  @override
+  Future<int> get systemLevel => _ask('systemLevel');
 
   @override
   Future<bool> get isAllowed => _ask('isAllowed');

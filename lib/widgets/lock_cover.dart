@@ -20,6 +20,9 @@ class Leaving {
   /// What they pressed last.
   Goal goal;
 
+  /// What they pressed during an install, for if nothing comes of that.
+  Goal? next;
+
   /// Why something couldn't be saved. If this is set, it is up to them.
   String? problem;
 }

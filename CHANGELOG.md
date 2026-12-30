@@ -2,6 +2,15 @@
 
 What is new in each version of Privatium, the newest first. This is for whoever uses the app, which shows a section as it is here. So write plain sentences without links or other formatting.
 
+## 1.1.1
+
+- This is the first version that can reach your phone as an update from inside the app.
+- If an update is gone from your Google Drive or damaged there, your Mac can send the same one again.
+- Your phone says before the download if an update needs a newer Android.
+- If another journal has taken the place of yours in your Google Drive, your Mac leaves its updates alone.
+- If you press the keys to lock your journal while an update is about to be installed, it stays locked, even if nothing is installed.
+- The copy from before an upgrade is deleted after 30 days, even if the clock was wrong when it was made.
+
 ## 1.1.0
 
 - Your Mac can send a new version of Privatium to your other devices, through the hidden folder in your Google Drive. Your phone finds it when it syncs, and installs it once you agree.

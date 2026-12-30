@@ -195,9 +195,9 @@ final class SyncEngine {
       final file = _folder.update;
       final known = await _journal.update();
       if (known?.md5 == file?.md5) return;
-      final update = file == null
-          ? null
-          : (note: await _readUpdate(file.name), md5: file.md5);
+      final update = file == null ? null : await _readUpdate(file);
+      // There was none before either.
+      if (update == known) return;
       await _journal.rememberUpdate(update);
       _onUpdate?.call(update);
     } on SyncStopped {
@@ -207,14 +207,20 @@ final class SyncEngine {
     }
   }
 
-  /// Null if it is damaged.
-  Future<UpdateNote?> _readUpdate(String name) async {
-    final file = await _read(name);
+  /// What [file] says, without a note if it is damaged. Null if it is for the
+  /// devices of another journal, which has taken the folder.
+  Future<KnownUpdate?> _readUpdate(StoredFile file) async {
+    final sealed = await _read(file.name);
+    UpdateNote? note;
     try {
-      return UpdateNote.open(_sealer, file);
-    } on SealedFileException {
-      return null;
+      note = UpdateNote.open(_sealer, sealed);
+    } on SealedFileException catch (error) {
+      // Version 1.1.0 could leave one in the folder of another journal, where it
+      // is as good as damaged.
+      final isOther = error.problem == SealedFileProblem.otherKey;
+      if (isOther && !await _isOurs()) return null;
     }
+    return (note: note, md5: file.md5);
   }
 
   // The password and the recovery code

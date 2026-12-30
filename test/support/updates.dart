@@ -25,9 +25,9 @@ Uint8List apkOf({
     for (final unit in text.codeUnits) ...[unit, 0],
   ];
   // As it is changed where it is, it has to have the same length.
-  _replace(manifest, text('1.0.1'), text(version));
+  replaceBytes(manifest, text('1.0.1'), text(version));
   // Its size, its kind, and the number.
-  _replace(manifest, [8, 0, 0, 16, 3, 0], [8, 0, 0, 16, build, 0]);
+  replaceBytes(manifest, [8, 0, 0, 16, 3, 0], [8, 0, 0, 16, build, 0]);
   return zipOf({
     'AndroidManifest.xml': manifest,
     'classes.dex': _code(build),
@@ -37,7 +37,8 @@ Uint8List apkOf({
   }, packed: false);
 }
 
-void _replace(Uint8List bytes, List<int> old, List<int> other) {
+/// Puts [other] in the place of the first [old] in there.
+void replaceBytes(Uint8List bytes, List<int> old, List<int> other) {
   if (old.length != other.length) throw ArgumentError('Not the same length');
   var at = 0;
   while (!old.indexed.every((byte) => bytes[at + byte.$1] == byte.$2)) {
@@ -59,6 +60,7 @@ extension UpdatesInFolder on MemoryFolder {
     String version = '1.2.0',
     int build = 5,
     String news = '• Something new.',
+    int? android,
     Uint8List? apk,
   }) {
     final file = apk ?? _code(build);
@@ -68,6 +70,7 @@ extension UpdatesInFolder on MemoryFolder {
       size: file.length,
       sha256: '${sha256.convert(file)}',
       news: news,
+      android: android,
     );
     remove(SyncFileName.update);
     files

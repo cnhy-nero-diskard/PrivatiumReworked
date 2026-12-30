@@ -35,18 +35,21 @@ void main() {
   test('it asks Android for each of these by its name', () async {
     answer(
       (call) => switch (call.method) {
+        'systemLevel' => 36,
         'isAllowed' => false,
         'askToAllow' => true,
         'prepare' => 7,
         _ => null,
       },
     );
+    expect(await installer.systemLevel, 36);
     expect(await installer.isAllowed, isFalse);
     expect(await installer.askToAllow(), isTrue);
     expect(await installer.prepare(File('/5.apk'), build: 5), 7);
     await installer.commit(7);
     await installer.giveUp();
     expect(calls, [
+      isMethodCall('systemLevel', arguments: null),
       isMethodCall('isAllowed', arguments: null),
       isMethodCall('askToAllow', arguments: null),
       isMethodCall('prepare', arguments: {'apk': '/5.apk', 'build': 5}),

@@ -178,8 +178,14 @@ final class InstalledApp {
 
   static Future<Directory> _copyOf(Directory folder) async {
     final copy = await _newFolder();
-    for (final file in folder.listSync().whereType<File>()) {
-      file.copySync('${copy.path}/${file.uri.pathSegments.last}');
+    try {
+      for (final file in folder.listSync().whereType<File>()) {
+        file.copySync('${copy.path}/${file.uri.pathSegments.last}');
+      }
+    } on PathNotFoundException {
+      // The app has renamed it since, such as a new keyring. So this copy would
+      // have some files from before that, and some from after it.
+      return _copyOf(folder);
     }
     return copy;
   }

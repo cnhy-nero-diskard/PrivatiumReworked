@@ -115,8 +115,11 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   /// something can't be saved, it is up to who pressed the keys.
   Future<void> _leave(Goal goal) async {
     if (_leaving case final leaving?) {
-      // An install locks it as well.
-      if (leaving.goal == Goal.install) return;
+      // It locks for an install as well, if that isn't given up.
+      if (leaving.goal == Goal.install) {
+        leaving.next = goal;
+        return;
+      }
       // Still saving, or asking. That doesn't start all over.
       return setState(() => leaving.goal = goal);
     }
@@ -166,7 +169,8 @@ class _PrivatiumAppState extends State<PrivatiumApp>
     // Someone locks it or quits, or it has locked by itself.
     const cancelled = NotInstalled(InstallProblem.cancelled);
     if (_leaving != null) throw cancelled;
-    setState(() => _leaving = Leaving(Goal.install));
+    final leaving = Leaving(Goal.install);
+    setState(() => _leaving = leaving);
     try {
       final unsaved = await QuitGuard.saveAll();
       if (widget.vault.status != VaultStatus.unlocked) throw cancelled;
@@ -176,7 +180,14 @@ class _PrivatiumAppState extends State<PrivatiumApp>
       }
       if (!await _close()) throw const NotInstalled(InstallProblem.notClosed);
     } finally {
-      if (mounted) _stay();
+      if (mounted) {
+        _stay();
+        final next = leaving.next;
+        // At once, so that nothing of the journal is on screen in between.
+        if (next != null && widget.vault.status == VaultStatus.unlocked) {
+          unawaited(_leave(next));
+        }
+      }
     }
   }
 

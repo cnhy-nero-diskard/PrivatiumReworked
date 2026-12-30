@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -457,6 +458,22 @@ void main() {
       ]);
     });
 
+    testWidgets('it does not begin if this Android is too old', (tester) async {
+      final test = await tester.openApp();
+      test.account.folder.putUpdate(test.vault.sealer, android: 37);
+      await tester.finish(test.sync.sync);
+      await tester.pumpAndSettle();
+      await tester.scrollAndTap(_update);
+      await tester.see(find.textContaining('needs a newer Android'));
+      await tester.pumpAndSettle();
+      expect(_offer, findsOneWidget);
+      expect(find.text('Open the setting'), findsNothing);
+      expect(
+        test.account.requests.where((it) => it.startsWith('download')),
+        isEmpty,
+      );
+    });
+
     testWidgets('something else than what was sent is no update', (
       tester,
     ) async {
@@ -607,6 +624,30 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
 
+    testWidgets('it stays locked for who has pressed the keys', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      await fillDisk(tester, test);
+      unawaited(test.updater.install());
+      await tester.see(find.text('Saving and locking your journal…'));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      var wasSeen = false;
+      await tester.until(() {
+        wasSeen |= find.byType(EntryScreen).evaluate().isNotEmpty;
+        return test.installer.calls.contains('give up');
+      }, reason: 'for the install to fail');
+      // As without an install, which asks whether to lock without saving.
+      await tester.see(find.text('Lock without saving?'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryScreen), findsNothing);
+      expect(wasSeen, isFalse);
+      await tester.tap(find.text('Lock'));
+      await tester.see(find.text('Your journal is locked'));
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+    });
+
     testWidgets('nothing is, if changes are only in memory', (tester) async {
       final test = await openReady(tester);
       await write(tester);
@@ -742,13 +783,18 @@ void main() {
       expect(_asks, findsNothing);
     });
 
-    for (final (problem, words) in const [
-      (InstallProblem.otherApp, "isn't Privatium"),
-      (InstallProblem.otherBuild, "isn't a newer version"),
-      (InstallProblem.otherKey, 'Never uninstall Privatium to install it'),
-      (InstallProblem.unreadable, "can't read this update"),
-      (InstallProblem.gone, "isn't on this phone any more"),
-      (InstallProblem.noSpace, 'too little space on this phone'),
+    // The Mac doesn't send another file with the same number.
+    for (final (problem, words, isOtherFile) in const [
+      (InstallProblem.otherApp, "isn't Privatium", true),
+      (InstallProblem.otherBuild, "isn't a newer version", true),
+      (
+        InstallProblem.otherKey,
+        'Never uninstall Privatium to install it',
+        true,
+      ),
+      (InstallProblem.unreadable, "can't read this update", true),
+      (InstallProblem.gone, "isn't on this phone any more", false),
+      (InstallProblem.noSpace, 'too little space on this phone', false),
     ]) {
       testWidgets('the journal stays open if the APK is ${problem.name}', (
         tester,
@@ -760,6 +806,10 @@ void main() {
         await tester.tap(find.text('Install'));
         await tester.see(find.textContaining(words));
         await tester.pumpAndSettle();
+        expect(
+          find.textContaining('a higher build number'),
+          isOtherFile ? findsOneWidget : findsNothing,
+        );
         expect(test.vault.status, VaultStatus.unlocked);
         expect(test.installer.calls, ['prepare 5']);
 
@@ -946,6 +996,42 @@ void main() {
       expect(find.byType(ProblemText), findsNothing);
       await tester.tap(send());
       await tester.see(find.textContaining('Version 1.3.0 (6) is there'));
+    }, variant: _mac);
+
+    testWidgets('the same file goes again if it has to', (tester) async {
+      final test = await open(tester);
+      final folder = test.account.folder;
+      final apk = apkOf();
+      folder.putUpdate(test.vault.sealer, apk: apk);
+      await choose(tester, apk);
+      await tester.tap(send());
+      await tester.see(
+        find.textContaining('Version 1.2.0 (5) is there for your other '),
+      );
+      expect(find.textContaining('the same as this file'), findsOneWidget);
+      expect(send(), findsNothing);
+
+      folder['update.000000000005.apk'].bytes = Uint8List(10);
+      await choose(tester, apk);
+      await tester.tap(send());
+      await tester.see(sent());
+      expect(folder['update.000000000005.apk'].bytes, apk);
+    }, variant: _mac);
+
+    testWidgets('another journal in the folder gets none', (tester) async {
+      final test = await open(tester);
+      final keyring = test.account.folder['keyring.enc'];
+      keyring.bytes = utf8.encode(
+        jsonEncode({
+          ...jsonDecode(utf8.decode(keyring.bytes)) as Map<String, Object?>,
+          'key_id': base64Encode(Uint8List(16)),
+        }),
+      );
+      await choose(tester, apkOf());
+      await tester.tap(send());
+      await tester.see(find.textContaining('so nothing was sent'));
+      expect(find.textContaining('go to Settings > Sync'), findsOneWidget);
+      expect(updates(test), isEmpty);
     }, variant: _mac);
 
     testWidgets('it has to stay the file that was shown', (tester) async {

@@ -55,12 +55,22 @@ The copy SHALL be encrypted with the same key as the journal, and SHALL NOT leav
 
 ### Requirement: The copy is only kept for a while
 
-The app SHALL keep no more than one copy, and SHALL delete it the first time that the journal is opened after 30 days. Entries that someone deletes live on in it until then.
+The app SHALL keep no more than one copy, and SHALL delete it the first time that the journal is opened after 30 days. Entries that someone deletes live on in it until then. While the day that it was made is still to come, as the clock was ahead then or is behind now, the 30 days SHALL count from the first time that the journal is opened like that.
 
 #### Scenario: A month later
 
 - **WHEN** the journal is opened more than 30 days after the copy was made
 - **THEN** the copy is deleted
+
+#### Scenario: The clock was ahead
+
+- **WHEN** the clock was years ahead when the copy was made, and the journal is opened once it is right, and again more than 30 days later
+- **THEN** the copy is still there the first time, and is deleted the second time
+
+#### Scenario: The clock is behind for a while
+
+- **WHEN** the journal is opened while the clock is behind, and again after it was put right
+- **THEN** the copy stays until 30 days after it was made
 
 #### Scenario: Two upgrades in a row
 

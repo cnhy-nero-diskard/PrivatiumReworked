@@ -26,9 +26,10 @@ class MainFlutterWindow: NSWindow {
           result(Host.current().localizedName)
         case "version":
           let app = Bundle.main.infoDictionary
+          let version = app?["CFBundleShortVersionString"] as? String
           let build = app?["CFBundleVersion"] as? String
           result([
-            "version": app?["CFBundleShortVersionString"] as? String,
+            "version": version as Any,
             "build": build.flatMap { Int($0) } as Any,
           ])
         default:

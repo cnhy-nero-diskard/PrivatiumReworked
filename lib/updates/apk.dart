@@ -13,6 +13,7 @@ final class Apk {
     required this.appId,
     required this.version,
     required this.build,
+    required this.android,
     required this.news,
   });
 
@@ -25,12 +26,13 @@ final class Apk {
         : null;
     final manifest = await find('AndroidManifest.xml');
     if (manifest == null) throw _notAnApk;
-    final (:appId, :version, :build) = _readManifest(manifest);
+    final (:appId, :version, :build, :android) = _readManifest(manifest);
     final changelog = await find('assets/flutter_assets/${Changelog.asset}');
     return Apk(
       appId: appId,
       version: version,
       build: build,
+      android: android,
       news: changelog == null
           ? ''
           : Changelog.parse(utf8.decode(changelog)).newsOf(version) ?? '',
@@ -45,19 +47,26 @@ final class Apk {
 
   final int build;
 
+  /// The oldest Android that it runs on, by its API level, such as 28 for Android
+  /// 9. Null if the app doesn't say.
+  final int? android;
+
   /// What's new in this version, or nothing if the app doesn't say.
   final String news;
 }
 
 const _notAnApk = ImportException("This file isn't an app for Android.");
 
-/// Reads the outermost element of a manifest, which has all that is needed.
+/// Reads the outermost element of a manifest, and the one that says which Android
+/// it needs.
 ///
 /// In an APK, XML is a row of blocks. Each starts with what it is, how long its
 /// header is, and how long all of it is. The first ones have the texts, and the
 /// numbers of the attributes that Android knows. See ResourceTypes.h in the
 /// source of Android.
-({String appId, String version, int build}) _readManifest(Uint8List manifest) {
+({String appId, String version, int build, int? android}) _readManifest(
+  Uint8List manifest,
+) {
   final bytes = ByteData.sublistView(manifest);
   int short(int at) => bytes.getUint16(at, Endian.little);
   int long(int at) => bytes.getUint32(at, Endian.little);
@@ -66,8 +75,9 @@ const _notAnApk = ImportException("This file isn't an app for Android.");
     var texts = 0;
     var numbers = 0;
     var numbersEnd = 0;
+    int next(int at) => at + max(8, long(at + 4));
     var at = short(2);
-    for (; short(at) != 0x0102; at += max(8, long(at + 4))) {
+    for (; short(at) != _element; at = next(at)) {
       if (short(at) == 0x0001) texts = at;
       if (short(at) == 0x0180) {
         numbers = at + short(at + 2);
@@ -86,17 +96,29 @@ const _notAnApk = ImportException("This file isn't an app for Android.");
       ]);
     }
 
+    /// What the element at [at] says about itself.
+    Iterable<({int name, int? number, int kind, int value})> attributes(
+      int at,
+    ) sync* {
+      final first = at + 16 + short(at + 24);
+      for (var index = 0; index < short(at + 28); index++) {
+        final attribute = first + index * short(at + 26);
+        final name = long(attribute + 4);
+        final numberAt = numbers + 4 * name;
+        yield (
+          name: name,
+          number: numberAt < numbersEnd ? long(numberAt) : null,
+          kind: bytes.getUint8(attribute + 15),
+          value: long(attribute + 16),
+        );
+      }
+    }
+
     String? appId;
     String? version;
     int? build;
-    final first = at + 16 + short(at + 24);
-    for (var index = 0; index < short(at + 28); index++) {
-      final attribute = first + index * short(at + 26);
-      final name = long(attribute + 4);
-      final numberAt = numbers + 4 * name;
-      final number = numberAt < numbersEnd ? long(numberAt) : null;
-      final value = long(attribute + 16);
-      switch ((number, bytes.getUint8(attribute + 15))) {
+    for (final (:name, :number, :kind, :value) in attributes(at)) {
+      switch ((number, kind)) {
         case (null, _text) when text(name) == 'package':
           appId = text(value);
         case (_versionCode, _decimal || _hexadecimal):
@@ -106,13 +128,27 @@ const _notAnApk = ImportException("This file isn't an app for Android.");
       }
     }
     if (appId == null || version == null || build == null) throw _notAnApk;
-    return (appId: appId, version: version, build: build);
+
+    int? android;
+    final end = long(4);
+    for (at = next(at); android == null && at < end; at = next(at)) {
+      if (short(at) != _element || text(long(at + 20)) != 'uses-sdk') continue;
+      for (final (name: _, :number, :kind, :value) in attributes(at)) {
+        // It is a text for an Android that isn't finished yet.
+        if (number == _minSdkVersion && kind != _text) android = value;
+      }
+    }
+    return (appId: appId, version: version, build: build, android: android);
   } on RangeError {
     throw _notAnApk;
   }
 }
 
+/// The start of an element.
+const _element = 0x0102;
+
 // The attributes that Android knows, from android.R.attr
+const _minSdkVersion = 0x0101020c;
 const _versionCode = 0x0101021b;
 const _versionName = 0x0101021c;
 

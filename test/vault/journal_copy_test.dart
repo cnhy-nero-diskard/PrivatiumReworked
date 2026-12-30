@@ -162,27 +162,65 @@ void main() {
     expect(vault.status, VaultStatus.unlocked);
   });
 
-  test('another upgrade puts a new one in its place', () async {
-    final old = await OldJournal.make(folder, crypto, tables: 3);
-    final before = old.file.readAsBytesSync();
-    // From when the tables had changed the last time.
-    const last = 'journal.v2.2026-12-20.db';
-    File('${folder.path}/$last').writeAsBytesSync([1, 2, 3]);
-    final obstacle = Directory('${folder.path}/copying')..createSync();
-    final vault = await start();
-
-    // Not before the new one is complete.
-    await expectLater(
-      vault.unlockWithPassword(testPassword),
-      throwsA(isA<JournalNotCopied>()),
-    );
-    expect(old.copies.keys, [last]);
-
-    obstacle.deleteSync();
+  test('it goes after 30 days although the clock was ahead', () async {
+    now = DateTime(2030);
+    final (old, vault) = await withOldJournal();
     await vault.unlockWithPassword(testPassword);
-    expect(old.copies.keys, ['journal.v3.2026-12-29.db']);
-    expect(old.copies.values.single.readAsBytesSync(), before);
+    // The clock is put right, and then more than 30 days go by.
+    for (final time in [DateTime(2026, 12, 30), DateTime(2027, 2)]) {
+      await vault.lock();
+      now = time;
+      await vault.unlockWithPassword(testPassword);
+    }
+    expect(old.copies, isEmpty);
   });
+
+  test('but not before that, and its name says both days', () async {
+    now = DateTime(2030);
+    final (old, vault) = await withOldJournal();
+    await vault.unlockWithPassword(testPassword);
+    final before = old.copies.values.single.readAsBytesSync();
+    for (final time in [
+      DateTime(2026, 12, 30),
+      DateTime(2027, 1, 29, 23, 59),
+    ]) {
+      await vault.lock();
+      now = time;
+      await vault.unlockWithPassword(testPassword);
+      expect(old.copies.keys, ['journal.v3.2030-01-01.2026-12-30.db']);
+      expect(old.copies.values.single.readAsBytesSync(), before);
+    }
+    await vault.lock();
+    now = DateTime(2027, 1, 30);
+    await vault.unlockWithPassword(testPassword);
+    expect(old.copies, isEmpty);
+  });
+
+  // From when the tables had changed the last time.
+  for (final last in [
+    'journal.v2.2026-12-20.db',
+    'journal.v2.2030-01-01.2026-12-20.db',
+  ]) {
+    test('another upgrade puts a new one in the place of $last', () async {
+      final old = await OldJournal.make(folder, crypto, tables: 3);
+      final before = old.file.readAsBytesSync();
+      File('${folder.path}/$last').writeAsBytesSync([1, 2, 3]);
+      final obstacle = Directory('${folder.path}/copying')..createSync();
+      final vault = await start();
+
+      // Not before the new one is complete.
+      await expectLater(
+        vault.unlockWithPassword(testPassword),
+        throwsA(isA<JournalNotCopied>()),
+      );
+      expect(old.copies.keys, [last]);
+
+      obstacle.deleteSync();
+      await vault.unlockWithPassword(testPassword);
+      expect(old.copies.keys, ['journal.v3.2026-12-29.db']);
+      expect(old.copies.values.single.readAsBytesSync(), before);
+    });
+  }
 
   test('it is deleted when the journal joins another', () async {
     final shared = MemoryFolder();

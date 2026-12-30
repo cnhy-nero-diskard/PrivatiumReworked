@@ -44,6 +44,11 @@ An update note that is missing, damaged or can't be fetched SHALL NOT make a syn
 - **THEN** everything else is synced as usual
 - **AND** Settings says that the last update can't be read and has to be sent again
 
+#### Scenario: The note of another journal
+
+- **WHEN** another journal has taken the folder, and its note is in there
+- **THEN** the app offers no update, and doesn't say that the last one has to be sent again
+
 ### Requirement: An update is found when the rest of sync can't go on
 
 A device SHALL find an update also when a newer version of the app has changed the keyring or the format of the synced files, so that the rest of its sync fails.

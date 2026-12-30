@@ -281,7 +281,16 @@ final class Updater extends ChangeNotifier {
       session.later = null;
       unawaited(_write(session, _laterRow, null));
     }
-    // Or someone would download all of it for nothing.
+    // Or someone would download all of it for nothing. And all that an older
+    // Android says about this version is that it can't read it.
+    final level = await installer.systemLevel;
+    final note = update;
+    if (session != _session || note == null) return;
+    if ((note.android ?? 0) > level) {
+      const reason = NotInstalled(InstallProblem.systemTooOld);
+      _problem = (note: note, reason: reason);
+      return _changed(session);
+    }
     session.needsPermission = !await installer.isAllowed;
     if (session.needsPermission) return _changed(session);
     await _get(session);

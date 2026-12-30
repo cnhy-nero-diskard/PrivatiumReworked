@@ -56,6 +56,9 @@ final class FileSealer {
   final Uint8List _keyId;
   bool _closed = false;
 
+  /// Whether [keyring] is the one of the journal that this seals for.
+  bool isFor(Keyring keyring) => listEquals(keyring.keyId, _keyId);
+
   /// Has to be called before the data key is wiped. Using it after that would
   /// crash the app, so from now on this throws instead.
   void close() => _closed = true;

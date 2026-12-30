@@ -34,6 +34,8 @@ final class FixedKeyring implements SyncedKeyring {
         throw const KeyringUnreadable('damaged');
       case 'newer':
         throw const KeyringUnreadable('newer', isNewer: true);
+      case 'of another journal':
+        throw const OtherJournal();
     }
     this.shared = shared;
   }

@@ -7,6 +7,7 @@ import 'package:privatium/data/imported.dart';
 import 'package:privatium/sync/hlc.dart';
 import 'package:privatium/sync/sealed_file.dart';
 import 'package:privatium/sync/storage.dart';
+import 'package:privatium/sync/sync_engine.dart' show OtherJournal;
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/updates/update_note.dart';
 import 'package:privatium/updates/update_sender.dart';
@@ -69,6 +70,7 @@ void main() {
         size: apk.length,
         sha256: '${sha256.convert(apk)}',
         news: '• One thing.\n• Another.',
+        android: 28,
       ),
     );
     await send(file);
@@ -147,12 +149,18 @@ void main() {
     final last = await chosen(apkOf());
     await send(last);
     final before = contents();
-    for (final (version, build) in [('1.2.0', 5), ('1.3.0', 5), ('9.0.0', 4)]) {
+    for (final (version, build, isSame) in [
+      ('1.2.0', 5, true),
+      ('1.3.0', 5, false),
+      ('9.0.0', 4, false),
+    ]) {
       final file = await chosen(apkOf(version: version, build: build));
       await expectLater(
         send(file),
         throwsA(
-          isA<AlreadySent>().having((error) => error.last, 'last', last.note),
+          isA<AlreadySent>()
+              .having((error) => error.last, 'last', last.note)
+              .having((error) => error.isSame, 'isSame', isSame),
         ),
       );
       expect(storage.requests, ['list', 'read $_note']);
@@ -176,6 +184,34 @@ void main() {
     expect(noted()?.news, '• Something else.');
     expect(folder[_apk(5)].bytes, apk);
     expect(folder.files, hasLength(2));
+  });
+
+  test('the same one goes again if its APK is gone or damaged', () async {
+    final apk = apkOf();
+    final file = await chosen(apk);
+    await send(file);
+    for (final change in [
+      () => folder.remove(_apk(5)),
+      () => folder[_apk(5)].bytes = Uint8List.fromList([1, 2, 3]),
+    ]) {
+      change();
+      // Another one with that number would not be what the note says.
+      final other = await chosen(apkOf(news: '- Something else.'));
+      await expectLater(send(other), throwsA(isA<AlreadySent>()));
+      await send(file);
+      expect(folder[_apk(5)].bytes, apk);
+      expect(noted(), file.note);
+      expect(folder.files, hasLength(2));
+    }
+  });
+
+  test('the update of another journal stays as it is', () async {
+    final other = sealerFor(await VaultCrypto.load(), keyId: 2);
+    folder.putUpdate(other, version: '1.1.0', build: 4);
+    final before = contents();
+    final file = await chosen(apkOf());
+    await expectLater(send(file), throwsA(isA<OtherJournal>()));
+    expect(contents(), before);
   });
 
   group('the older ones go', () {
