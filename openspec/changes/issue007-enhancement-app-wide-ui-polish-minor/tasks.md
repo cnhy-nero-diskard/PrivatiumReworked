@@ -25,7 +25,7 @@
 - [ ] 3.1 Share save, lifecycle and draft handling across full entries and notes while keeping one writer per ID. Test overlapping saves, two-second autosave, blank entries, remote changes and failed switching in the entry and drafts suites.
 - [ ] 3.2 Focus the body of new entries, keep existing entries in reading mode on open and collapse details into a summary. Test optional titles, date and time edits, mood, folder, tag suggestions and selection restoration.
 - [ ] 3.3 Adapt formatting controls and focus mode to both platforms. Verify the keyboard never hides editing actions, rich paste rules survive and leaving focus mode restores the caret and panes.
-- [ ] 3.4 Add local word count and reading time. Test empty, styled, multiline and non-ASCII bodies and verify formatting-only changes leave the counts unchanged.
+- [x] 3.4 Add local word count and reading time. Test empty, styled, multiline and non-ASCII bodies and verify formatting-only changes leave the counts unchanged.
 - [ ] 3.5 Add the Android note sheet and Mac popover with a focused private text field, optional Details and Done. Test wrapping, keyboard insets, Command-Shift-N, Command-Enter and narrow-window placement.
 - [ ] 3.6 Route dismissal through the save check. Test back, swipe, outside click, Escape, failed writes, empty notes and returning to an interrupted entry with its text and selection intact.
 - [ ] 3.7 Convert notes in place and open legacy notes with bodies in the full editor. Assert one ID, preserved creation time, user date, optional time, rich body, title, mood, folder and tags across reload and filter changes.

@@ -31,8 +31,11 @@ class RichTextController extends QuillController {
 
   EntryBody get body => EntryBody(
     delta: jsonEncode(document.toDelta().toJson()),
-    text: document.toPlainText().trimRight(),
+    text: words.trimRight(),
   );
+
+  /// The text without its formatting.
+  String get words => document.toPlainText();
 
   /// Near a web address, Quill puts the new text in front of the old one and
   /// then deletes the wrong part. So there the old text goes first.
@@ -107,6 +110,7 @@ class RichTextEditor extends StatelessWidget {
     required this.focusNode,
     required this.scrollController,
     this.isNote = false,
+    this.autofocus = false,
   });
 
   final RichTextController controller;
@@ -117,6 +121,9 @@ class RichTextEditor extends StatelessWidget {
   /// were chosen for entries.
   final bool isNote;
 
+  /// Whether to start writing here right away.
+  final bool autofocus;
+
   @override
   Widget build(BuildContext context) => EscapeToPage(
     child: QuillEditor(
@@ -125,6 +132,7 @@ class RichTextEditor extends StatelessWidget {
       scrollController: scrollController,
       config: QuillEditorConfig(
         scrollable: false,
+        autoFocus: autofocus,
         minHeight: 160,
         placeholder: 'Write something',
         customStyles: _styles(
