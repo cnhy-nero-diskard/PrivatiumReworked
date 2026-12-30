@@ -380,15 +380,9 @@ void main() {
     tester,
   ) async {
     await _openFew(tester);
-    tester.view.physicalSize = const Size(1000, 760);
-    await tester.pumpAndSettle();
+    await tester.resize(1000, 760);
     await tester.choose(_findDay.first);
     await tester.see(_day('Sunday, August 30, 2026, 1 entry'));
-
-    Future<void> press(LogicalKeyboardKey key) async {
-      await tester.sendKeyEvent(key);
-      await tester.pumpAndSettle();
-    }
 
     /// The label of the button that has the focus.
     String? focused() {
@@ -401,19 +395,19 @@ void main() {
 
     final stops = <String?>[];
     for (var times = 0; times < 40; times++) {
-      await press(LogicalKeyboardKey.tab);
+      await tester.pressKey(LogicalKeyboardKey.tab);
       stops.add(focused());
       if (focused()?.startsWith('Tuesday') ?? false) break;
     }
     expect(stops.nonNulls, hasLength(3));
-    await press(LogicalKeyboardKey.arrowLeft);
+    await tester.pressKey(LogicalKeyboardKey.arrowLeft);
     expect(focused(), startsWith('Monday, August 31'));
-    await press(LogicalKeyboardKey.enter);
+    await tester.pressKey(LogicalKeyboardKey.enter);
     await tester.seeTitles(['Harvest']);
-    await press(LogicalKeyboardKey.escape);
+    await tester.pressKey(LogicalKeyboardKey.escape);
     expect(tester.titles, hasLength(5));
     expect(_bar, findsOneWidget);
-    await press(LogicalKeyboardKey.escape);
+    await tester.pressKey(LogicalKeyboardKey.escape);
     expect(_bar, findsNothing);
   }, variant: _computers);
 }

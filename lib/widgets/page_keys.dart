@@ -24,6 +24,9 @@ SingleActivator command(LogicalKeyboardKey key, {bool shift = false}) =>
 /// These lock the journal from every page and dialog.
 SingleActivator get lockKeys => command(LogicalKeyboardKey.keyL);
 
+/// These go back from any page, like Escape.
+SingleActivator get backKeys => command(LogicalKeyboardKey.bracketLeft);
+
 /// The tooltip of a button that [keys] do the same as, such as "Search (⌘F)".
 /// Without the keys where there is nothing to press them on.
 String withKeys(BuildContext context, String label, SingleActivator keys) {
@@ -43,7 +46,7 @@ Future<void> openPage(BuildContext context, Widget page) =>
           // This asks the page first, which may have something to save.
           void goBack() => Navigator.of(context).maybePop();
           return PageKeys(
-            keys: {command(LogicalKeyboardKey.bracketLeft): goBack},
+            keys: {backKeys: goBack},
             onEscape: goBack,
             child: page,
           );

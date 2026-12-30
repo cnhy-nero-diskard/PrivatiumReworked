@@ -33,11 +33,24 @@ void main() {
               Expanded(
                 child: RowFocus<_Row>(
                   node: node,
+                  placeOf: (row) => int.parse(row.name),
+                  covered: 60,
                   child: ListView(
                     primary: true,
                     children: [
                       TextButton(onPressed: () {}, child: const Text('notice')),
-                      for (var row = 0; row < 100; row++) _Row('$row'),
+                      for (var row = 0; row < 100; row++) ...[
+                        // Like the heading of a month, with a button on it.
+                        if (row == 50)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () {},
+                              child: const Text('between'),
+                            ),
+                          ),
+                        _Row('$row'),
+                      ],
                     ],
                   ),
                 ),
@@ -101,14 +114,48 @@ void main() {
     RowFocus.enter(node);
     await tester.pumpAndSettle();
     expect(focused(), '0');
+    final place = tester.getRect(find.byType(ListView));
     for (var row = 1; row < 100; row++) {
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(focused(), '$row');
-      final place = tester.getRect(find.byType(ListView));
-      expect(place.contains(tester.getCenter(find.text('$row'))), isTrue);
+      expect(primaryFocus!.rect.bottom, lessThanOrEqualTo(place.bottom));
     }
-    await press(tester, LogicalKeyboardKey.arrowUp, times: 99);
-    expect(focused(), '0');
+    for (var row = 98; row >= 0; row--) {
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(), '$row');
+      // Not behind what covers the top, which is less than this at the end.
+      final top = row == 0 ? 0 : 60;
+      expect(primaryFocus!.rect.top, greaterThanOrEqualTo(place.top + top));
+    }
+    // Past the first is what is above it.
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    expect(focused(), 'notice');
+  });
+
+  testWidgets('goes to one that is asked for, if it is there', (tester) async {
+    final node = await open(tester);
+    bool goTo(String name) =>
+        RowFocus.enterAt<_Row>(node, (row) => row.name == name);
+    final position = Scrollable.of(tester.element(find.text('0'))).position;
+
+    expect(goTo('4'), isTrue);
+    await tester.pumpAndSettle();
+    expect(focused(), '4');
+    expect(RowFocus.current<_Row>(node)!.name, '4');
+    expect(position.pixels, 0, reason: 'all of it was in view');
+
+    // Only just out of view, and then too far.
+    expect(goTo('11'), isTrue);
+    await tester.pumpAndSettle();
+    expect(focused(), '11');
+    expect(position.pixels, inExclusiveRange(0, 200));
+    expect(goTo('90'), isFalse);
+    await tester.pumpAndSettle();
+    expect(focused(), '11');
+
+    primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(RowFocus.current<_Row>(node), isNull);
   });
 
   testWidgets('goes on from what is in view after the page is scrolled', (

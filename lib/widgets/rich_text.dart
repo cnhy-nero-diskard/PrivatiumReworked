@@ -160,6 +160,9 @@ class RichTextEditor extends StatelessWidget {
 /// Quill's shortcuts for a link, a picture and a search open windows of its own,
 /// with text fields that aren't a PrivateTextField, or do nothing useful here.
 ///
+/// The page may have a use for the keys of a search. Nothing in the editor knows
+/// that intent, so they go on to there.
+///
 /// They are with Cmd on a Mac, where Ctrl+F moves the cursor in any text. Like
 /// Quill, this looks only once at what it runs on.
 final _withoutDialogs = {
@@ -168,9 +171,19 @@ final _withoutDialogs = {
     LogicalKeyboardKey.keyG,
     LogicalKeyboardKey.keyF,
   ])
-    SingleActivator(key, meta: _isMac, control: !_isMac):
-        const DoNothingIntent(),
+    SingleActivator(
+      key,
+      meta: _isMac,
+      control: !_isMac,
+    ): key == LogicalKeyboardKey.keyF
+        ? const _PageIntent()
+        : const DoNothingIntent(),
 };
+
+class _PageIntent extends Intent {
+  const _PageIntent();
+}
+
 final _isMac = defaultTargetPlatform == TargetPlatform.macOS;
 
 /// Closes the menu to copy and paste with. If it isn't open, this is for what is

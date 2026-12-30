@@ -16,6 +16,7 @@ class EntryTile extends StatelessWidget {
     this.entry, {
     super.key,
     this.startsDay = true,
+    this.isOpen = false,
     required this.onTap,
   });
 
@@ -24,12 +25,16 @@ class EntryTile extends StatelessWidget {
   /// Whether this is the first of its day, which has the date next to it. For the
   /// others, only a screen reader says it again.
   final bool startsDay;
+
+  /// Whether this is the one that is open next to the list.
+  final bool isOpen;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => MergeSemantics(
     child: Semantics(
       button: true,
+      selected: isOpen ? true : null,
       child: Padding(
         padding: EdgeInsetsDirectional.fromSTEB(
           Gap.medium,
@@ -49,9 +54,9 @@ class EntryTile extends StatelessWidget {
                         end: Gap.small,
                         bottom: Gap.tiny,
                       ),
-                      child: _NoteCard(entry, onTap: onTap),
+                      child: _NoteCard(entry, isOpen: isOpen, onTap: onTap),
                     )
-                  : _OpenEntry(entry, onTap: onTap),
+                  : _PlainEntry(entry, isOpen: isOpen, onTap: onTap),
             ),
           ],
         ),
@@ -62,13 +67,23 @@ class EntryTile extends StatelessWidget {
 
 const _corners = BorderRadius.all(Radius.circular(8));
 
+/// Around the entry that is open, or nothing.
+ShapeBorder _edge(BuildContext context, {required bool isOpen}) =>
+    RoundedRectangleBorder(
+      borderRadius: _corners,
+      side: isOpen
+          ? BorderSide(color: Theme.of(context).colorScheme.primary, width: 2)
+          : BorderSide.none,
+    );
+
 /// Text from the list on one line, whatever it had in between.
 String _line(String text) => text.trim().replaceAll(RegExp(r'\s+'), ' ');
 
-class _OpenEntry extends StatelessWidget {
-  const _OpenEntry(this.entry, {required this.onTap});
+class _PlainEntry extends StatelessWidget {
+  const _PlainEntry(this.entry, {required this.isOpen, required this.onTap});
 
   final EntryListItem entry;
+  final bool isOpen;
   final VoidCallback onTap;
 
   @override
@@ -79,7 +94,9 @@ class _OpenEntry extends StatelessWidget {
     final title = entry.title.trim();
     final text = _line(entry.excerpt);
     return Material(
-      type: MaterialType.transparency,
+      type: isOpen ? MaterialType.canvas : MaterialType.transparency,
+      color: isOpen ? theme.colorScheme.secondaryContainer : null,
+      shape: _edge(context, isOpen: isOpen),
       child: InkWell(
         onTap: onTap,
         borderRadius: _corners,
@@ -127,9 +144,10 @@ class _OpenEntry extends StatelessWidget {
 }
 
 class _NoteCard extends StatelessWidget {
-  const _NoteCard(this.entry, {required this.onTap});
+  const _NoteCard(this.entry, {required this.isOpen, required this.onTap});
 
   final EntryListItem entry;
+  final bool isOpen;
   final VoidCallback onTap;
 
   @override
@@ -142,7 +160,7 @@ class _NoteCard extends StatelessWidget {
     final text = _line(entry.excerpt);
     return Material(
       color: style.note,
-      borderRadius: _corners,
+      shape: _edge(context, isOpen: isOpen),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,

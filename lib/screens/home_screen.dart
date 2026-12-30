@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../data/day.dart';
 import '../data/entry_browser.dart';
 import '../data/entry_draft.dart';
 import '../data/entry_filter.dart';
+import '../data/ids.dart';
 import '../data/journal.dart';
 import '../data/journal_calendar.dart';
 import '../data/journal_database.dart';
@@ -132,6 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _wordsFocus.dispose();
     _all.dispose();
     _oneDay.dispose();
+    _opened?.focus.dispose();
     _pageFocus.dispose();
     super.dispose();
   }
@@ -141,8 +144,51 @@ class _HomeScreenState extends State<HomeScreen> {
     openPage(context, page);
   }
 
-  void _create(EntryKind kind) =>
-      _open(EntryScreen.create(vault: _vault, journal: _journal, kind: kind));
+  /// The entry that is next to the list, or instead of it in a narrow window. On
+  /// a phone, an entry has a page of its own.
+  _OpenEntry? _opened;
+
+  /// Counts what was asked for, so that only the last of it happens.
+  int _turn = 0;
+
+  void _create(EntryKind kind) => isTouch(context)
+      ? _open(EntryScreen.create(vault: _vault, journal: _journal, kind: kind))
+      : _replaceOpened(_OpenEntry(newRecordId(), kind: kind));
+
+  void _openEntry(EntryListItem entry) {
+    if (isTouch(context)) {
+      _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id));
+    } else if (_opened case final opened? when opened.id == entry.id) {
+      _turn++;
+      opened.focus.requestFocus();
+    } else {
+      _replaceOpened(_OpenEntry(entry.id));
+    }
+  }
+
+  /// Opens [next], or nothing, in the place of what is open. That is saved first,
+  /// and stays if someone says so. It says whether [next] is there now. If that is
+  /// nothing, the focus goes back [toList].
+  Future<bool> _replaceOpened(_OpenEntry? next, {bool toList = true}) async {
+    final turn = ++_turn;
+    final opened = _opened;
+    final mayGo = await opened?.page.currentState?.leave() ?? true;
+    if (!mounted || !mayGo || turn != _turn) {
+      next?.focus.dispose();
+      return false;
+    }
+    setState(() => _opened = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Its page has used it until now, and that of the next only does now.
+      opened?.focus.dispose();
+      if (!mounted || _opened != next) return;
+      if (next != null) return next.focus.requestFocus();
+      if (opened != null && toList) _place.focusRow(opened.id);
+    });
+    return true;
+  }
+
+  Future<bool> _closeOpened() => _replaceOpened(null);
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
@@ -164,9 +210,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (isTouch(context)) _wordsFocus.unfocus();
   }
 
-  void _search() {
+  Future<void> _search() async {
     if (isTouch(context)) setState(() => _searching = true);
     _scaffold.currentState?.closeDrawer();
+    if (_opened != null && _panes!.list == 0) {
+      if (!await _replaceOpened(null, toList: false)) return;
+      // Nothing in the list can have the focus until it is there again.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     _wordsFocus.requestFocus();
     // To type something else right away.
     _words.selection = TextSelection(
@@ -196,15 +248,17 @@ class _HomeScreenState extends State<HomeScreen> {
   String get _allResults =>
       _browser.filter.isEmpty ? 'Back to all entries' : 'Back to results';
 
-  /// Leaves what is on top of the list: first the search that is being typed, and
-  /// then a day and its calendar.
+  /// Leaves what is on top of the list: first the search that is being typed, then
+  /// a day and its calendar, and at last the entry next to it.
   void _goBack() {
     if (_words.text.isNotEmpty || _searching || _wordsFocus.hasFocus) {
       _stopSearching();
     } else if (_calendar.day != null) {
       _calendar.leaveDay();
-    } else {
+    } else if (_calendar.week != null) {
       _calendar.close();
+    } else if (_opened != null) {
+      _closeOpened();
     }
   }
 
@@ -248,6 +302,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _noteKeys: () => _create(EntryKind.quickNote),
       _settingsKeys: _openSettings,
       _syncKeys: _sync.sync,
+      if (_opened != null)
+        backKeys: _closeOpened
+      else if (_calendar.day != null)
+        backKeys: _calendar.leaveDay,
     },
     onEscape: _goBack,
     focus: _pageFocus,
@@ -352,13 +410,9 @@ class _HomeScreenState extends State<HomeScreen> {
       onPressed: _search,
     ),
     const Spacer(),
-    // On the paper of a note, as they are in the list.
     IconButton(
       tooltip: 'New quick note',
-      style: IconButton.styleFrom(
-        backgroundColor: JournalStyle.of(context).note,
-        foregroundColor: JournalStyle.of(context).noteEdge,
-      ),
+      style: _noteButton(context),
       icon: const Icon(Icons.sticky_note_2_outlined),
       onPressed: () => _create(EntryKind.quickNote),
     ),
@@ -449,75 +503,210 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // For a pointer and a keyboard
 
-  Widget _forPointer(BuildContext context) {
-    final width = MediaQuery.widthOf(context);
-    final hasRoom = width >= 720;
-    const newEntry = Icon(Icons.edit_outlined);
-    return Scaffold(
-      key: _scaffold,
-      drawer: hasRoom ? null : Drawer(child: _sidebar(context)),
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (hasRoom) SizedBox(width: 280, child: _sidebar(context)),
-            Expanded(
-              child: Column(
-                children: [
-                  InList(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          if (!hasRoom)
-                            _filterButton(
-                              () => _scaffold.currentState!.openDrawer(),
-                            ),
-                          Expanded(child: _searchField),
-                          IconButton(
-                            tooltip: withKeys(
-                              context,
-                              'New quick note',
-                              _noteKeys,
-                            ),
-                            icon: const Icon(Icons.sticky_note_2_outlined),
-                            onPressed: () => _create(EntryKind.quickNote),
-                          ),
-                          Tooltip(
-                            message: withKeys(context, 'New entry', _entryKeys),
-                            child: width >= 480
-                                ? FilledButton.icon(
-                                    icon: newEntry,
-                                    label: const Text('New entry'),
-                                    onPressed: () => _create(EntryKind.entry),
-                                  )
-                                : IconButton.filled(
-                                    icon: newEntry,
-                                    onPressed: () => _create(EntryKind.entry),
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_hasSummary) InList(child: _summary),
-                  Expanded(child: _timeline()),
-                ],
+  /// Where everything is right now.
+  _Panes? _panes;
+
+  /// Whether to have the filters next to the list, if there is room for them.
+  bool _wantsSidebar = true;
+
+  Widget _forPointer(BuildContext context) => LayoutBuilder(
+    builder: (context, window) {
+      final opened = _opened;
+      final panes = _panes = _Panes.of(
+        context,
+        window.maxWidth,
+        hasEntry: opened != null,
+        wantsSidebar: _wantsSidebar,
+      );
+      // What is hidden keeps the width that it would have, so that it is still
+      // the same when it comes back.
+      final listWidth = panes.list == 0 ? panes.rest : panes.list;
+      return Scaffold(
+        key: _scaffold,
+        drawer: panes.hasRoomForSidebar
+            ? null
+            : Drawer(child: _sidebar(context, isInDrawer: true)),
+        body: SafeArea(
+          // All of them stay the same while the window changes.
+          child: Stack(
+            children: [
+              if (panes.sidebar > 0)
+                Positioned(
+                  key: const ValueKey('sidebar'),
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: panes.sidebar,
+                  child: _sidebar(context, isInDrawer: false),
+                ),
+              Positioned(
+                key: const ValueKey('list'),
+                left: panes.sidebar,
+                top: 0,
+                bottom: 0,
+                width: listWidth,
+                child: Kept(
+                  isShown: panes.list > 0,
+                  child: _listPane(context, panes, listWidth),
+                ),
+              ),
+              if (opened != null)
+                Positioned(
+                  key: ObjectKey(opened),
+                  left: panes.sidebar + panes.list,
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  child: _entryPane(context, opened, isAlone: panes.list == 0),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _entryPane(
+    BuildContext context,
+    _OpenEntry opened, {
+    required bool isAlone,
+  }) => DecoratedBox(
+    position: DecorationPosition.foreground,
+    decoration: BoxDecoration(
+      border: isAlone
+          ? null
+          : BorderDirectional(
+              start: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
               ),
             ),
-          ],
+    ),
+    child: PageKeys(
+      keys: {backKeys: _closeOpened},
+      onEscape: _closeOpened,
+      focus: opened.focus,
+      // The keys that scroll a page are for the list, unless this has the focus.
+      child: PrimaryScrollController.none(
+        child: FocusTraversalGroup(
+          child: switch (opened.kind) {
+            null => EntryScreen.open(
+              key: opened.page,
+              vault: _vault,
+              journal: _journal,
+              id: opened.id,
+              pane: EntryPane(isAlone: isAlone, onClose: _closeOpened),
+            ),
+            final kind => EntryScreen.create(
+              key: opened.page,
+              vault: _vault,
+              journal: _journal,
+              kind: kind,
+              id: opened.id,
+              pane: EntryPane(isAlone: isAlone, onClose: _closeOpened),
+            ),
+          },
         ),
       ),
+    ),
+  );
+
+  /// The search, the buttons to write, and the list below them.
+  Widget _listPane(BuildContext context, _Panes panes, double width) {
+    const newEntry = Icon(Icons.edit_outlined);
+    final colors = Theme.of(context).colorScheme;
+    // Next to an entry, there is just enough room.
+    final isTight = width < 480;
+    return Column(
+      children: [
+        InList(
+          child: Padding(
+            padding: isTight
+                ? const EdgeInsets.all(Gap.small)
+                : const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
+              spacing: isTight ? Gap.tiny : Gap.small,
+              children: [
+                if (!panes.hasRoomForSidebar)
+                  _filterButton(() => _scaffold.currentState!.openDrawer())
+                else if (!_wantsSidebar)
+                  _filterButton(
+                    () => setState(() => _wantsSidebar = true),
+                    name: 'Show sidebar',
+                    icon: Icons.view_sidebar_outlined,
+                  ),
+                Expanded(child: _searchField),
+                IconButton(
+                  tooltip: withKeys(context, 'New quick note', _noteKeys),
+                  style: _noteButton(context),
+                  icon: const Icon(Icons.sticky_note_2_outlined),
+                  onPressed: () => _create(EntryKind.quickNote),
+                ),
+                Tooltip(
+                  message: withKeys(context, 'New entry', _entryKeys),
+                  child: isTight
+                      ? IconButton(
+                          style: IconButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.onPrimary,
+                          ),
+                          icon: newEntry,
+                          onPressed: () => _create(EntryKind.entry),
+                        )
+                      : FilledButton.icon(
+                          icon: newEntry,
+                          label: const Text('New entry'),
+                          onPressed: () => _create(EntryKind.entry),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_hasSummary) InList(child: _summary),
+        Expanded(child: _timeline()),
+      ],
     );
   }
 
-  Widget _sidebar(BuildContext context) => Material(
+  Widget _sidebar(BuildContext context, {required bool isInDrawer}) => Material(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
     child: Column(
       children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            Gap.medium,
+            Gap.small,
+            Gap.small,
+            0,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(
+                    'Privatium',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+              ),
+              if (isInDrawer)
+                // Where the other one is, so that nothing jumps.
+                const SizedBox(height: kMinInteractiveDimension)
+              else
+                IconButton(
+                  tooltip: 'Hide sidebar',
+                  icon: const Icon(Icons.view_sidebar_outlined),
+                  onPressed: () => setState(() => _wantsSidebar = false),
+                ),
+            ],
+          ),
+        ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            primary: false,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: _filters,
           ),
         ),
@@ -573,13 +762,24 @@ class _HomeScreenState extends State<HomeScreen> {
     onClear: _clearFilters,
   );
 
-  Widget _filterButton(VoidCallback onPressed) {
+  /// On the paper of a note, as they are in the list.
+  ButtonStyle _noteButton(BuildContext context) => IconButton.styleFrom(
+    backgroundColor: JournalStyle.of(context).note,
+    foregroundColor: JournalStyle.of(context).noteEdge,
+  );
+
+  /// What is behind it is on, even if nobody sees that.
+  Widget _filterButton(
+    VoidCallback onPressed, {
+    String name = 'Filter',
+    IconData icon = Icons.filter_list,
+  }) {
     final count = _browser.filter.count;
     return IconButton(
-      tooltip: 'Filter',
+      tooltip: name,
       icon: Semantics(
         // Or a screen reader would only say the number.
-        label: count > 0 ? 'Filter, $count on' : null,
+        label: count > 0 ? '$name, $count on' : null,
         excludeSemantics: true,
         // The icon doesn't get larger with the text, so the number shouldn't
         // either.
@@ -587,7 +787,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Badge.count(
             count: count,
             isLabelVisible: count > 0,
-            child: const Icon(Icons.filter_list),
+            child: Icon(icon),
           ),
         ),
       ),
@@ -665,6 +865,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   place: _oneDay,
                   onOpen: _openEntry,
                   onFindDay: null,
+                  openId: _opened?.id,
                   empty: _nothingOn(day),
                 ),
             ],
@@ -681,9 +882,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ? 'No entry and no quick note is about that day.'
         : 'Nothing of that day gets through the search and the filters.',
   );
-
-  void _openEntry(EntryListItem entry) =>
-      _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id));
 
   Widget get _empty => _browser.shown.isEmpty
       ? ListenableBuilder(
@@ -714,6 +912,7 @@ class _HomeScreenState extends State<HomeScreen> {
     place: _all,
     onOpen: _openEntry,
     onFindDay: _findDay,
+    openId: _opened?.id,
     empty: _empty,
     above: [
       // Not in the way of what someone is looking for.
@@ -833,4 +1032,64 @@ class _LineDownAction
     leave();
     return null;
   }
+}
+
+/// An entry with the keys to what it is on the screen, which stays the same while
+/// the window changes.
+class _OpenEntry {
+  _OpenEntry(this.id, {this.kind});
+
+  final String id;
+
+  /// Only for a new one.
+  final EntryKind? kind;
+  final page = GlobalKey<EntryScreenState>();
+
+  /// Tab goes on to the list from here.
+  final focus = FocusScopeNode(
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+}
+
+/// How wide everything is in a window: the filters, the list, and an entry in what
+/// is left. The filters are the first to make way, and then the list. What isn't
+/// there has no width.
+class _Panes {
+  const _Panes._({
+    required this.hasRoomForSidebar,
+    required this.sidebar,
+    required this.list,
+    required this.rest,
+  });
+
+  factory _Panes.of(
+    BuildContext context,
+    double width, {
+    required bool hasEntry,
+    required bool wantsSidebar,
+  }) {
+    // Large text needs more room for the same.
+    final scale = max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
+    final isNarrow = width < 720 * scale;
+    final hasRoomForSidebar = hasEntry ? width >= 1100 * scale : !isNarrow;
+    final sidebar = hasRoomForSidebar && wantsSidebar ? 280.0 : 0.0;
+    final rest = width - sidebar;
+    return _Panes._(
+      hasRoomForSidebar: hasRoomForSidebar,
+      sidebar: sidebar,
+      list: !hasEntry
+          ? rest
+          : isNarrow
+          ? 0
+          : (rest * 0.42).clamp(320 * scale, 440 * scale),
+      rest: rest,
+    );
+  }
+
+  final bool hasRoomForSidebar;
+  final double sidebar;
+  final double list;
+
+  /// What there is next to the filters.
+  final double rest;
 }

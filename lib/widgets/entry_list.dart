@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
@@ -20,6 +23,11 @@ class ListPlace {
 
   /// For [RowFocus.enter].
   final focus = FocusNode();
+  _EntryListState? _list;
+
+  /// Goes back to the row of an entry, such as after closing that. If it isn't in
+  /// the list any more, this goes to the one that is in its place.
+  void focusRow(String id) => _list?._focusRow(id);
 
   void dispose() {
     scroll.dispose();
@@ -38,6 +46,7 @@ class EntryList extends StatefulWidget {
     required this.onOpen,
     required this.onFindDay,
     required this.empty,
+    this.openId,
     this.above = const [],
   });
 
@@ -52,6 +61,9 @@ class EntryList extends StatefulWidget {
   /// What to say when there is nothing in it.
   final Widget empty;
 
+  /// The entry that is open next to this, if there is one.
+  final String? openId;
+
   /// Slivers that scroll away with the entries.
   final List<Widget> above;
 
@@ -60,27 +72,93 @@ class EntryList extends StatefulWidget {
 }
 
 class _EntryListState extends State<EntryList> {
-  late EntryFilter _shown;
+  late EntryFilter _shown = widget.results.shown;
+
+  /// What is in the list, from top to bottom.
+  late List<String> _ids = _readIds();
+
+  /// Where the entry that was open last was in there, if it is gone.
+  ({String id, int place})? _gone;
+
+  /// A row that wasn't there yet when it should have got the focus, and what has
+  /// had that since.
+  ({String id, FocusNode? instead})? _awaited;
 
   @override
   void initState() {
     super.initState();
-    _shown = widget.results.shown;
     widget.results.addListener(_onBrowse);
+    widget.place._list = this;
   }
 
   @override
   void dispose() {
     widget.results.removeListener(_onBrowse);
+    if (widget.place._list == this) widget.place._list = null;
     super.dispose();
   }
 
-  /// Starts at the top again for another filter.
+  List<String> _readIds() => [
+    for (final entry in widget.results.entries) entry.id,
+  ];
+
   void _onBrowse() {
-    if (widget.results.shown == _shown) return;
-    _shown = widget.results.shown;
-    final ListPlace(:scroll) = widget.place;
-    if (scroll.hasClients) scroll.jumpTo(0);
+    final before = _ids;
+    _ids = _readIds();
+    if (widget.results.shown != _shown) {
+      // Starts at the top again for another filter.
+      _shown = widget.results.shown;
+      final ListPlace(:scroll) = widget.place;
+      if (scroll.hasClients) scroll.jumpTo(0);
+    }
+    int? lost(String? id) {
+      if (id == null || _ids.contains(id)) return null;
+      final place = before.indexOf(id);
+      return place < 0 ? null : place;
+    }
+
+    if (lost(widget.openId) case final place?) {
+      _gone = (id: widget.openId!, place: place);
+    }
+    final node = widget.place.focus;
+    final focused = lost(RowFocus.current<EntryTile>(node)?.entry.id);
+    final awaited = _awaited;
+    if (focused == null && awaited == null) return;
+    // Once the rows are there.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (focused != null) _focusNear(focused);
+      if (awaited == null || awaited != _awaited) return;
+      // Someone may have gone on to something else.
+      if (primaryFocus != awaited.instead || _focusId(awaited.id)) {
+        _awaited = null;
+      }
+    });
+  }
+
+  bool _focusId(String id) => RowFocus.enterAt<EntryTile>(
+    widget.place.focus,
+    (row) => row.entry.id == id,
+  );
+
+  /// Focuses what is at [place] now, or was the nearest to it.
+  void _focusNear(int? place) {
+    if (_ids.isEmpty) return;
+    if (place == null || !_focusId(_ids[min(place, _ids.length - 1)])) {
+      RowFocus.enter(widget.place.focus);
+    }
+  }
+
+  void _focusRow(String id) {
+    _awaited = null;
+    if (_focusId(id)) return;
+    final gone = _gone?.id == id ? _gone : null;
+    _focusNear(gone?.place);
+    // It may still be on its way, if it has just been written.
+    if (gone == null && !_ids.contains(id)) {
+      // What gets the focus instead only has it after this.
+      scheduleMicrotask(() => _awaited = (id: id, instead: primaryFocus));
+    }
   }
 
   /// Reads on two screens before the end, so that nobody gets there first.
@@ -93,6 +171,8 @@ class _EntryListState extends State<EntryList> {
   @override
   Widget build(BuildContext context) => RowFocus<EntryTile>(
     node: widget.place.focus,
+    placeOf: (row) => _ids.indexOf(row.entry.id),
+    covered: widget.onFindDay == null ? 0 : _MonthHeader.heightIn(context),
     child: NotificationListener(
       onNotification: _onScroll,
       child: ListenableBuilder(
@@ -153,6 +233,7 @@ class _EntryListState extends State<EntryList> {
           final tile = EntryTile(
             entry,
             startsDay: startsDay,
+            isOpen: entry.id == widget.openId,
             onTap: () => widget.onOpen(entry),
           );
           return InList(
@@ -207,6 +288,12 @@ class _MonthHeader extends StatelessWidget {
   const _MonthHeader(this.month, {required this.kind, required this.onFindDay});
 
   final EntryMonth month;
+
+  /// How high one is, unless it is so large that it takes more than one line.
+  static double heightIn(BuildContext context) => max(
+    kMinInteractiveDimension,
+    MediaQuery.textScalerOf(context).scale(20) * 1.4,
+  );
 
   /// The only kind of entries in it, if there is one.
   final EntryKind? kind;

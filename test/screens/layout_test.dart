@@ -56,42 +56,6 @@ double _contrast(Color color, Color behind) {
 }
 
 extension on WidgetTester {
-  /// Changes the size of the window, in logical pixels.
-  Future<void> resize(double width, double height) async {
-    view.physicalSize = Size(width, height) * view.devicePixelRatio;
-    await pumpAndSettle();
-  }
-
-  /// Presses [key] together with Cmd on a Mac, and with Ctrl elsewhere.
-  Future<void> command(LogicalKeyboardKey key, {bool shift = false}) async {
-    final held = [
-      defaultTargetPlatform == TargetPlatform.macOS
-          ? LogicalKeyboardKey.metaLeft
-          : LogicalKeyboardKey.controlLeft,
-      if (shift) LogicalKeyboardKey.shiftLeft,
-    ];
-    for (final each in held) {
-      await sendKeyDownEvent(each);
-    }
-    await sendKeyEvent(key);
-    for (final each in held.reversed) {
-      await sendKeyUpEvent(each);
-    }
-    await pumpAndSettle();
-  }
-
-  Future<void> pressKey(LogicalKeyboardKey key) async {
-    await sendKeyEvent(key);
-    await pumpAndSettle();
-  }
-
-  /// The title of the entry in the list that has the focus.
-  String? get focused => primaryFocus?.context
-      ?.findAncestorWidgetOfExactType<EntryTile>()
-      ?.entry
-      .title
-      .replaceAll(RegExp('[\x02\x03]'), '');
-
   Future<void> seeTitles(int count) async {
     await until(
       () => find.byType(EntryTile).evaluate().length == count,
