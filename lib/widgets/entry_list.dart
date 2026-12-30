@@ -9,6 +9,7 @@ import '../data/entry_browser.dart';
 import '../data/entry_filter.dart';
 import '../data/journal_database.dart';
 import 'action_state.dart';
+import 'empty_message.dart';
 import 'dates.dart';
 import 'entry_tile.dart';
 import 'journal_theme.dart';
@@ -255,17 +256,22 @@ class _EntryListState extends State<EntryList> {
 
   /// What there is to say at the end of the list.
   Widget? get _end => switch (widget.results) {
-    EntryResults(failure: (final error, final stack)) => Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: Gap.small,
-      children: [
-        InList(child: ProblemText(explain(error, stack) ?? '')),
-        TextButton(
-          onPressed: widget.results.tryAgain,
-          child: const Text('Try again'),
-        ),
-      ],
-    ),
+    EntryResults(failure: (final error, final stack), :final months) =>
+      EmptyMessage(
+        icon: const Icon(Icons.error_outline),
+        title: months == null || months.isEmpty
+            ? "Your entries can't be read right now"
+            : "What comes next can't be read right now",
+        // Nothing of the search or of an entry is in there.
+        text: explain(error, stack),
+        isProblem: true,
+        actions: [
+          FilledButton.tonal(
+            onPressed: widget.results.tryAgain,
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
     EntryResults(months: []) => widget.empty,
     _ => null,
   };

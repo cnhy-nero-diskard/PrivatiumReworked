@@ -10,6 +10,8 @@ class EmptyMessage extends StatelessWidget {
     required this.icon,
     required this.title,
     this.text,
+    this.isProblem = false,
+    this.progress,
     this.actions = const [],
   });
 
@@ -18,13 +20,20 @@ class EmptyMessage extends StatelessWidget {
   final String title;
   final String? text;
 
+  /// Whether something went wrong, which isn't the same as there being nothing.
+  final bool isProblem;
+
+  /// How far something is that may bring more.
+  final Widget? progress;
+
   /// What can be done, the most likely first.
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final faint = theme.colorScheme.onSurfaceVariant;
+    final colors = theme.colorScheme;
+    final faint = isProblem ? colors.error : colors.onSurfaceVariant;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: PageWidth.form),
       child: Column(
@@ -38,17 +47,27 @@ class EmptyMessage extends StatelessWidget {
           Semantics(
             container: true,
             liveRegion: true,
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
+            child: Column(
+              spacing: Gap.small,
+              children: [
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium,
+                ),
+                if (text case final text?)
+                  Text(
+                    text,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium!.copyWith(color: faint),
+                  ),
+              ],
             ),
           ),
-          if (text case final text?)
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium!.copyWith(color: faint),
+          if (progress case final progress?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gap.small),
+              child: SizedBox(width: 240, child: progress),
             ),
           if (actions.isNotEmpty)
             Padding(

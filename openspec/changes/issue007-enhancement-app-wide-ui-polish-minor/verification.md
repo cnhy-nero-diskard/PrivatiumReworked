@@ -105,3 +105,58 @@ The app keeps its pages out of screenshots. So on Android the unlock page after 
 - A real phone, and with that what the touch feedback feels like.
 - "Reduce motion" turned on in the settings of a Mac. The app asks macOS and gets an answer, and the tests stand in for the setting being on.
 - TalkBack and VoiceOver. The tests check what the app tells them.
+
+## Phase 2: journal browsing
+
+Recorded on 2026-12-30, for tasks 2.1 to 2.8. The names of the files are as short as before, with these in addition:
+
+| Short | File |
+| --- | --- |
+| browse | `test/screens/browse_test.dart` |
+| calendar | `test/screens/calendar_test.dart` |
+| empty | `test/screens/empty_test.dart` |
+| layout | `test/screens/layout_test.dart` |
+| panes | `test/screens/panes_test.dart` |
+| browse queries | `test/data/browse_test.dart` |
+| calendar data | `test/data/journal_calendar_test.dart` |
+| row focus | `test/widgets/row_focus_test.dart` |
+
+### The specs that this phase meets
+
+| Scenario | Shown by |
+| --- | --- |
+| Loading more in the middle of a day | browse: "has one date for all of a day" and "goes on with a day that was only read halfway" |
+| Browsing an untitled entry | browse: "has an entry without a title by its text" |
+| A day contains two notes and a full entry | browse: the group "a quick note in the list", in both themes, and "show only entries, or only quick notes" |
+| Finding an older day | calendar: "a date that was never scrolled to is found, and the list is as it was after that", with 450 entries; calendar data: "looks at one day, and leaves the list as it is"; browse queries: "are found by the very same rules as the list" and "are as many as asked for, however far down the list" |
+| A day with no matches | calendar: "a day with nothing on it says so, and leads back" and "the search and the filters still count, and stay" |
+| Searching both kinds | browse: "narrows to the quick notes that it found" and "goes together with the filters" |
+| Clearing filters | browse: "stays when the filters are cleared, unlike with everything" |
+| Searching on a small phone | layout: "there is something to see when it lies on its side", "every filter can be reached when it lies on its side" and "everything to press is where a thumb gets to" |
+| Resizing during an edit | panes: "nothing changes while the window does", "the filters can be open meanwhile" and "large text needs more room" |
+| Moving through search results by keyboard | panes: "go from the search to an entry and back to its row", in all three layouts, "never get to what is hidden", "go to the nearest row when one is gone" and "go from row to row, and each can be seen" |
+| First sync | empty: "one that is on its way is not called empty" and "nor is one that did not get here" |
+| No search results | empty: "a search without a result leads back to everything" |
+| Reading the list fails | empty: "what cannot be read is no empty journal, and quotes nothing"; browse: "tries again when asked, if it could not be read" |
+
+What changes quickly is covered by calendar data: "ends up with the last of what is asked in a hurry", and by panes: "only the last of what is asked in a hurry is opened". An entry that can't be saved is covered by panes: "what cannot be saved stays, unless someone gives up on it".
+
+### The database
+
+Looking for the days with something on them adds a query and nothing else. A dump of the schema is the same as `drift_schemas/journal/drift_schema_v4.json`, so its version stays 4 and nothing has to be migrated. With 5,000 entries, that query is held to the same time as the search, in browse queries.
+
+### The checks from the README
+
+| Check | Result |
+| --- | --- |
+| `dart format --output=none --set-exit-if-changed .` | passed |
+| `flutter analyze` | no issues |
+| `flutter test` | 1,462 passed, and 1 skipped as before |
+| `flutter build apk --debug`, for arm64 | built, with the `.debug` id |
+| `flutter build macos --debug` | built, in a copy with an id of its own |
+| `openspec validate --strict` | valid |
+
+### Not tried
+
+- A real phone, an emulator or a Mac window. The pages were drawn by the tests with a made-up journal, at the size of a phone (400 by 860) and of Mac windows from 500 to 1280 wide, each in light and dark, and looked at. Task 5.1 goes through them on both platforms.
+- TalkBack and VoiceOver. The tests check what the app tells them.

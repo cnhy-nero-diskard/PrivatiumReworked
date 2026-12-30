@@ -32,6 +32,7 @@ import '../widgets/named_list.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
+import '../widgets/progress.dart';
 import '../widgets/row_focus.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/update_status.dart';
@@ -883,16 +884,9 @@ class _HomeScreenState extends State<HomeScreen> {
         : 'Nothing of that day gets through the search and the filters.',
   );
 
+  /// What to say when the list has nothing in it.
   Widget get _empty => _browser.shown.isEmpty
-      ? ListenableBuilder(
-          listenable: _sync,
-          builder: (context, _) => Text(
-            _sync.isRunning && _sync.lastDone == null
-                ? 'Getting your journal from Google Drive…'
-                : 'Your journal is open, and still empty.',
-            textAlign: TextAlign.center,
-          ),
-        )
+      ? ListenableBuilder(listenable: _sync, builder: (_, _) => _emptyJournal)
       : EmptyMessage(
           icon: const Icon(Icons.search_off),
           title: 'Nothing found.',
@@ -906,6 +900,49 @@ class _HomeScreenState extends State<HomeScreen> {
             TextButton(onPressed: _clear, child: const Text('Show everything')),
           ],
         );
+
+  /// The journal may be empty, or not have come from another device yet.
+  Widget get _emptyJournal {
+    if (_sync.lastDone == null && _sync.isRunning) {
+      return EmptyMessage(
+        icon: const Icon(Icons.cloud_download_outlined),
+        title: 'Getting your journal from Google Drive…',
+        progress: WorkingBar(
+          label: 'Syncing',
+          value: switch (_sync.progress) {
+            (isSending: false, :final part) => part,
+            _ => null,
+          },
+        ),
+      );
+    }
+    if (_sync.lastDone == null && _sync.isOn) {
+      return EmptyMessage(
+        icon: const Icon(Icons.cloud_off_outlined),
+        title: "Your journal isn't here yet",
+        text:
+            'What you have written on another device comes with the first sync, '
+            "and that hasn't worked so far.",
+        actions: [
+          FilledButton.tonal(
+            onPressed: _sync.sync,
+            child: const Text('Sync now'),
+          ),
+        ],
+      );
+    }
+    return EmptyMessage(
+      icon: const Icon(Icons.auto_stories_outlined),
+      title: 'Your journal is open, and still empty.',
+      text: 'Write about today, or keep a thought in a quick note.',
+      actions: [
+        FilledButton(
+          onPressed: () => _create(EntryKind.entry),
+          child: const Text('Write the first entry'),
+        ),
+      ],
+    );
+  }
 
   Widget _list({Widget? title}) => EntryList(
     results: _browser,

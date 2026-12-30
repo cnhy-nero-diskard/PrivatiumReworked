@@ -37,6 +37,21 @@ This only changes how entries are shown, and never what is in them. The fonts ar
 
 The three choices stay on the device, in the file `appearance.json` next to the folder with the journal. They aren't synced, so your phone and your Mac can look different. The file isn't encrypted, because the page that asks for your password already needs it, and it has nothing in it but these three choices. If it is missing, or something in it can't be read, the app uses what it had at first.
 
+## Find something in your journal
+
+The list has the newest day first. Quick notes are the amber cards between the entries of their day.
+
+| To see | Do this | To go back |
+| --- | --- | --- |
+| Something by its words | Search. Every word has to be in it, and the start of a word is enough | Clear the search, or press Escape on a Mac |
+| Only some of it | Open the filters. Folder, mood, dates, tags, and entries or quick notes all count together, also with a search | "Clear filters" takes all of them away and keeps the words of the search. Each one can also go on its own, next to the number of entries |
+| One day | Press the calendar next to the name of a month. A dot is below each day that has something on it. The arrows go to another week, and a press on the dates in the middle to any day | "Back to all entries" or "Back to results" goes to where you were in the list. The × closes the calendar |
+| Everything again | Press "Show everything" when nothing was found | It takes away the search, the filters and the day |
+
+The calendar goes by the search and the filters too, so its dots are only for days with something that they let through.
+
+On a Mac, a wide window has the filters, the list and the open entry next to each other. In a smaller one the filters make way for the entry, and are behind the button next to the search. In a narrow one there is either the list or the entry. An entry stays open while you change the size of the window, and what you type in it is saved before another one takes its place.
+
 ## If something goes wrong
 
 - **"Your journal is missing":** the app has your key, but the file with your entries is gone or empty. It never makes a new one by itself. Put the file back where it says, such as from a backup, and try again. If you have none, start with an empty journal, and turn on sync in the settings to get back what was in Google Drive.
