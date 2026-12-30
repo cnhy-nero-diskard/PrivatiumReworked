@@ -29,7 +29,7 @@
 - [x] 3.5 Add the Android note sheet and Mac popover with a focused private text field, optional Details and Done. Test wrapping, keyboard insets, Command-Shift-N, Command-Enter and narrow-window placement.
 - [x] 3.6 Route dismissal through the save check. Test back, swipe, outside click, Escape, failed writes, empty notes and returning to an interrupted entry with its text and selection intact.
 - [x] 3.7 Convert notes in place and open legacy notes with bodies in the full editor. Assert one ID, preserved creation time, user date, optional time, rich body, title, mood, folder and tags across reload and filter changes.
-- [ ] 3.8 Exercise simultaneous entry and note drafts across lock, quit and update installation. Extend lock-cover, draft and update tests to verify immediate concealment, recovery, explicit discard and blocked installation on failure.
+- [x] 3.8 Exercise simultaneous entry and note drafts across lock, quit and update installation. Extend lock-cover, draft and update tests to verify immediate concealment, recovery, explicit discard and blocked installation on failure.
 - [ ] 3.9 Add a Mac shortcut reference and update usage documentation for capture, conversion and focus mode. Check labels against actual bindings and test menu and input-method precedence.
 
 ## 4. Supporting screens

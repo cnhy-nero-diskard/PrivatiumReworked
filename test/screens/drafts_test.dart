@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
@@ -7,6 +9,8 @@ import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/screens/entry_screen.dart';
+import 'package:privatium/screens/unlock_screen.dart';
 import 'package:privatium/vault/auto_lock.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
@@ -235,5 +239,148 @@ void main() {
     await tester.see(find.text('Some of your last changes are lost'));
     expect((await test.row(tester)).bodyText, 'We swam.');
     expect(draftsOf(test), isEmpty);
+  });
+
+  group('with a quick note in front of an entry, and neither saved,', () {
+    const variant = TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    });
+
+    Future<TestVault> writingBoth(WidgetTester tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        await tester.resize(1280, 760);
+      }
+      await tester.openEntry('By the sea');
+      await tester.write(' It was cold.');
+      await tester.choose(newNote);
+      await tester.writeTitle('Buy stamps');
+      await fillDisk(tester, test, alsoForNew: true);
+      await tester.until(
+        () => find.text('Not saved').evaluate().length == 2,
+        reason: 'for both to fail',
+      );
+      return test;
+    }
+
+    void expectNothingToSee() {
+      expect(find.byType(EntryScreen), findsNothing);
+      for (final secret in ['cold', 'swam', 'By the sea', 'stamps']) {
+        expect(
+          find.textContaining(secret, findRichText: true),
+          findsNothing,
+          reason: secret,
+        );
+      }
+    }
+
+    Future<void> expectBoth(WidgetTester tester, TestVault test) async =>
+        expect(
+          [
+            for (final row in await test.rows(tester))
+              (row.kind, row.title, row.bodyText),
+          ],
+          unorderedEquals([
+            (EntryKind.entry, 'By the sea', 'We swam. It was cold.'),
+            (EntryKind.quickNote, 'Buy stamps', ''),
+          ]),
+        );
+
+    testWidgets('both are hidden at once and come back', (tester) async {
+      final test = await writingBoth(tester);
+      final locking = test.vault.lock();
+      expect(test.vault.status, VaultStatus.locked);
+      await tester.pump();
+      expectNothingToSee();
+      expect(find.byType(UnlockScreen), findsOneWidget);
+      await tester.finish(() => locking);
+      expect(draftsOf(test), hasLength(2));
+      for (final file in draftsOf(test)) {
+        final written = String.fromCharCodes(file.readAsBytesSync());
+        expect(written, isNot(contains('stamps')));
+        expect(written, isNot(contains('cold')));
+      }
+
+      await unlock(tester, test);
+      await tester.see(find.text(notSaved));
+      expect(draftsOf(test), hasLength(2));
+      await emptyDisk(tester, test);
+      await tester.tap(find.text(notSaved));
+      await tester.see(find.text(saved));
+      expect(draftsOf(test), isEmpty);
+      await expectBoth(tester, test);
+    }, variant: variant);
+
+    testWidgets('one comes back even if the other still cannot', (
+      tester,
+    ) async {
+      final test = await writingBoth(tester);
+      await tester.finish(test.vault.lock);
+      await tester.behindTheApp(
+        test,
+        (database) => database.customStatement('DROP TRIGGER full_for_new'),
+      );
+      await unlock(tester, test);
+      await tester.see(find.text(notSaved));
+      expect(draftsOf(test), hasLength(1));
+      final rows = await test.rows(tester);
+      expect(rows, hasLength(2));
+      expect(rows.firstWhere((row) => row.id == 'sea').bodyText, 'We swam.');
+      await emptyDisk(tester, test);
+      await tester.tap(find.text(notSaved));
+      await tester.see(find.text(saved));
+      await expectBoth(tester, test);
+    }, variant: variant);
+
+    testWidgets('the keys to lock hide both, and ask', (tester) async {
+      final test = await writingBoth(tester);
+      await tester.command(LogicalKeyboardKey.keyL);
+      expectNothingToSee();
+      await tester.see(find.text('Lock without saving?'));
+      await tester.pumpAndSettle();
+      expectNothingToSee();
+      await tester.choose(find.text('Stay'));
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.byType(EntryScreen), findsNWidgets(2));
+      expect(tester.isInTitle, isTrue);
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.text('Lock without saving?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lock'));
+      await tester.see(find.byType(UnlockScreen));
+      await tester.until(
+        () => draftsOf(test).isEmpty,
+        reason: 'as someone gave up on them',
+      );
+      await unlock(tester, test);
+      await tester.seeList();
+      expect(find.text(notSaved), findsNothing);
+      expect((await test.row(tester)).bodyText, 'We swam.');
+    }, variant: variant);
+
+    testWidgets('quitting asks once, and saves both if it can', (tester) async {
+      final test = await writingBoth(tester);
+      await tester.askToQuit();
+      await tester.see(find.text('Quit without saving?'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expectNothingToSee();
+      await tester.pumpAndSettle();
+      await tester.choose(find.text('Stay'));
+      expect(test.ended, isFalse);
+      await emptyDisk(tester, test);
+      final left = await tester.quit(test);
+      final rows = (await tester.runAsync(() async {
+        await left.unlockWithPassword(testPassword);
+        final rows = await left.database.select(left.database.entries).get();
+        await left.lock();
+        return rows;
+      }))!;
+      expect(
+        [for (final row in rows) '${row.title}: ${row.bodyText}'],
+        unorderedEquals(['By the sea: We swam. It was cold.', 'Buy stamps: ']),
+      );
+    }, variant: variant);
   });
 }

@@ -624,6 +624,34 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
 
+    testWidgets('nothing is, until an entry and a note in front of it are '
+        'saved', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      await tester.choose(newNote);
+      await tester.writeTitle('Buy stamps');
+      await fillDisk(tester, test, alsoForNew: true);
+      await tester.finish(test.updater.install);
+      await tester.pumpAndSettle();
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+      expect(test.vault.status, VaultStatus.unlocked);
+      expect(find.byType(EntryScreen), findsNWidgets(2));
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Not saved'), findsNWidgets(2));
+
+      await emptyDisk(tester, test);
+      unawaited(test.updater.install());
+      final left = await tester.left(test);
+      expect(test.installer.calls.last, startsWith('commit'));
+      final titles = await tester.runAsync(() async {
+        await left.unlockWithPassword(testPassword);
+        final rows = await left.database.select(left.database.entries).get();
+        await left.lock();
+        return [for (final row in rows) row.title];
+      });
+      expect(titles, unorderedEquals(['Another title', 'Buy stamps']));
+    });
+
     testWidgets('it stays locked for who has pressed the keys', (tester) async {
       final test = await openReady(tester);
       await write(tester);
