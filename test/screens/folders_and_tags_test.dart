@@ -4,7 +4,9 @@ import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/widgets/folder_colors.dart';
+import 'package:privatium/widgets/journal_theme.dart';
 
+import '../support/colors.dart';
 import '../support/journal_app.dart';
 import '../support/test_vault.dart';
 
@@ -185,15 +187,28 @@ void main() {
   });
 
   test('every color can be told apart, on light and on dark', () {
-    expect(folderColors.values.toSet(), hasLength(folderColors.length));
-    for (final MapEntry(key: name, value: color) in folderColors.entries) {
-      for (final background in [Colors.white, const Color(0xff101412)]) {
-        final lights = [
-          Color(0xff000000 | color).computeLuminance(),
-          background.computeLuminance(),
-        ]..sort();
-        final contrast = (lights.last + 0.05) / (lights.first + 0.05);
-        expect(contrast, greaterThan(2.5), reason: '$name on $background');
+    for (final brightness in Brightness.values) {
+      final colors = journalTheme(brightness).colorScheme;
+      final shown = {
+        for (final MapEntry(key: name, value: color) in folderColors.entries)
+          name: folderColorOn(colors, color),
+        // What another app had for a folder.
+        'Black': folderColorOn(colors, 0x000000),
+        'White': folderColorOn(colors, 0xffffff),
+      };
+      expect(shown.values.toSet(), hasLength(shown.length));
+      for (final MapEntry(key: name, value: color) in shown.entries) {
+        for (final paper in [
+          colors.surface,
+          colors.surfaceContainerLow,
+          colors.surfaceContainerHigh,
+        ]) {
+          expect(
+            contrast(color, paper),
+            greaterThanOrEqualTo(3),
+            reason: '$name on $paper',
+          );
+        }
       }
     }
   });

@@ -6,6 +6,7 @@ import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/journal_theme.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/update_status.dart';
@@ -44,7 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
     appBar: AppBar(title: const Text('Settings')),
     body: Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: PageWidth.list),
         child: ListenableBuilder(
           listenable: vault,
           builder: (context, _) => ListView(

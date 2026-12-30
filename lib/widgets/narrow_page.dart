@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'journal_theme.dart';
+
 /// The layout of every page that asks for something: one narrow column in the
 /// middle of the window, which scrolls when it doesn't fit.
 class NarrowPage extends StatelessWidget {
@@ -28,7 +30,7 @@ class NarrowPage extends StatelessWidget {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
+              constraints: const BoxConstraints(maxWidth: PageWidth.form),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 16,

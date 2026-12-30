@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/journal.dart';
+import '../widgets/journal_theme.dart';
 import '../widgets/page_keys.dart';
 import 'import_diaro_screen.dart';
 import 'import_old_screen.dart';
@@ -16,7 +17,7 @@ class ImportScreen extends StatelessWidget {
     appBar: AppBar(title: const Text('Import')),
     body: Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: PageWidth.list),
         child: ListView(
           children: [
             const Padding(

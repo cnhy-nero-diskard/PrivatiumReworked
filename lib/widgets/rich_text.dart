@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/entry.dart';
 import '../data/journal_database.dart';
+import 'journal_theme.dart';
 import 'page_keys.dart';
 
 /// The text of an entry while it is being edited.
@@ -181,15 +182,9 @@ class _DismissMenu extends ContextAction<DismissIntent> {
 /// styles have huge headings, and colors that can't be read on a dark page.
 DefaultStyles _styles(BuildContext context) {
   final colors = Theme.of(context).colorScheme;
-  final text = Theme.of(context).textTheme.bodyLarge!
-      .copyWith(color: colors.onSurface, letterSpacing: 0.2);
+  final style = JournalStyle.of(context);
+  final text = style.prose;
   final faint = text.copyWith(color: colors.onSurfaceVariant);
-  final code = text.copyWith(
-    fontSize: 14,
-    // On Android and on macOS.
-    fontFamily: 'monospace',
-    fontFamilyFallback: const ['Menlo'],
-  );
 
   DefaultTextBlockStyle block(
     TextStyle style, {
@@ -203,11 +198,10 @@ DefaultStyles _styles(BuildContext context) {
     VerticalSpacing.zero,
     box,
   );
-  DefaultTextBlockStyle heading(double size) => block(
-    text.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w600),
-    above: 12,
-    below: 4,
-  );
+  DefaultTextBlockStyle heading(double size) =>
+      block(style.heading(size), above: 12, below: 4);
+  // For text that says itself how large it is.
+  TextStyle sized(double size) => TextStyle(fontSize: style.sizeOf(size));
 
   return DefaultStyles(
     paragraph: block(text),
@@ -239,12 +233,12 @@ DefaultStyles _styles(BuildContext context) {
       ),
     ),
     inlineCode: InlineCodeStyle(
-      style: code,
+      style: style.code,
       backgroundColor: colors.surfaceContainerHighest,
       radius: const Radius.circular(4),
     ),
     code: block(
-      code,
+      style.code,
       above: 4,
       below: 4,
       box: BoxDecoration(
@@ -257,6 +251,10 @@ DefaultStyles _styles(BuildContext context) {
       decoration: TextDecoration.underline,
     ),
     placeHolder: block(faint),
+    small: sized(12),
+    sizeSmall: sized(10),
+    sizeLarge: sized(18),
+    sizeHuge: sized(22),
   );
 }
 

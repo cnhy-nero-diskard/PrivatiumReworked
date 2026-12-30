@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:privatium/widgets/journal_theme.dart';
 import 'package:privatium/widgets/marked_text.dart';
 
 void main() {
@@ -10,9 +11,11 @@ void main() {
     String text, {
     double width = 600,
     double scale = 1,
+    Brightness brightness = Brightness.light,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: journalTheme(brightness),
         home: MediaQuery.withClampedTextScaling(
           minScaleFactor: scale,
           child: Align(
@@ -56,6 +59,19 @@ void main() {
     });
     expect(marked, ['light', 'light']);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('marks it in the ${brightness.name} theme', (tester) async {
+      final shown = await show(tester, '\x02light\x03', brightness: brightness);
+      final style = JournalStyle.of(tester.element(find.byType(MarkedText)));
+      shown.text.visitChildren((span) {
+        if (span.toPlainText() != 'light') return true;
+        expect(span.style?.backgroundColor, style.searchHit);
+        expect(span.style?.color, style.onSearchHit);
+        return false;
+      });
+    });
+  }
 
   testWidgets('starts at the beginning if what was found is in sight', (
     tester,

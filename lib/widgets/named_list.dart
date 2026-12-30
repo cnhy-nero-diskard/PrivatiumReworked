@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'action_state.dart';
+import 'journal_theme.dart';
 
 /// The layout of the pages with folders and tags.
 class NamedListPage extends StatelessWidget {
@@ -29,7 +30,7 @@ class NamedListPage extends StatelessWidget {
     ),
     body: Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: PageWidth.list),
         child: Column(
           children: [
             if (problem case final problem?)

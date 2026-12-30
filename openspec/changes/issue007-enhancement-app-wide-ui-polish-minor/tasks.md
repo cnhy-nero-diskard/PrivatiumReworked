@@ -3,7 +3,7 @@
 ## 1. Design foundation
 
 - [x] 1.1 Record the current Android and macOS behavior with fictional entries, notes and long labels. Run the README checks and record any baseline failures before editing.
-- [ ] 1.2 Define shared light and dark colors, typography, spacing, targets and focus states in the app theme and Quill bridge. Add widget tests for both themes, selected controls, code and editor menus.
+- [x] 1.2 Define shared light and dark colors, typography, spacing, targets and focus states in the app theme and Quill bridge. Add widget tests for both themes, selected controls, code and editor menus.
 - [ ] 1.3 Introduce device-local appearance storage and load it before unlock. Test fresh startup, restart, invalid fields, failed writes and the absence of journal content or synced changes.
 - [ ] 1.4 Build Appearance with System, Light, Dark, reading size, font choice and fictional preview. Verify live changes, OS scaling and unchanged rich text in widget tests.
 - [ ] 1.5 Share accessible form, sheet, dialog, section, notice and progress styles. Test semantic labels, contrast, hover, keyboard focus, reduced motion and disabled haptics.

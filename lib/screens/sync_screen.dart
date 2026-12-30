@@ -7,6 +7,7 @@ import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/journal_theme.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
@@ -108,7 +109,7 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
     appBar: AppBar(title: const Text('Sync')),
     body: Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: PageWidth.list),
         child: ListView(
           children: [
             ListTile(

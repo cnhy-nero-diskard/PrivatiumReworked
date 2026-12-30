@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse, AppExitType;
 
-import 'package:flutter/services.dart' show ServicesBinding;
+import 'package:flutter/services.dart'
+    show ServicesBinding, SystemUiOverlayStyle;
 import 'package:flutter_quill/flutter_quill.dart'
     show FlutterQuillLocalizations;
 import 'package:material_ui/material_ui.dart';
@@ -16,11 +17,10 @@ import 'sync/sync.dart';
 import 'updates/app_installer.dart';
 import 'updates/updater.dart';
 import 'vault/vault.dart';
+import 'widgets/journal_theme.dart';
 import 'widgets/lock_cover.dart';
 import 'widgets/page_keys.dart';
 import 'widgets/quit_guard.dart';
-
-const _seedColor = Color(0xFF3B6A62);
 
 /// The root of the app: its name, its themes, and the screen that goes with the
 /// state of the vault.
@@ -202,19 +202,22 @@ class _PrivatiumAppState extends State<PrivatiumApp>
         key: ValueKey(vault.status),
         title: 'Privatium',
         debugShowCheckedModeBanner: false,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
+        theme: journalTheme(Brightness.light),
+        darkTheme: journalTheme(Brightness.dark),
         localizationsDelegates: const [FlutterQuillLocalizations.delegate],
-        // flutter_quill still uses the Material widgets inside Flutter, which
-        // get their colors and words from this. It is around every page, as
-        // the menus of the editor open above the page that it is on.
-        // ignore: deprecated_member_use
-        builder: (_, page) => MaterialUiCompatibilityBridge(
-          child: LockCover(
-            leaving: _leaving,
-            onStay: _stay,
-            onLeave: _finish,
-            child: page!,
+        builder: (context, page) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: systemBars(Theme.of(context)),
+          // flutter_quill still uses the Material widgets inside Flutter, which
+          // get their colors and words from this. It is around every page, as
+          // the menus of the editor open above the page that it is on.
+          // ignore: deprecated_member_use
+          child: MaterialUiCompatibilityBridge(
+            child: LockCover(
+              leaving: _leaving,
+              onStay: _stay,
+              onLeave: _finish,
+              child: page!,
+            ),
           ),
         ),
         home: switch (vault.status) {
@@ -241,24 +244,4 @@ class _PrivatiumAppState extends State<PrivatiumApp>
     );
     return CallbackShortcuts(bindings: {lockKeys: _lock}, child: app);
   }
-}
-
-ThemeData _theme(Brightness brightness) {
-  final colors = ColorScheme.fromSeed(
-    seedColor: _seedColor,
-    brightness: brightness,
-  );
-  return ThemeData(
-    colorScheme: colors,
-    // Without this, a button that is on only has a slightly different color.
-    iconButtonTheme: IconButtonThemeData(
-      style: ButtonStyle(
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? colors.secondaryContainer
-              : null,
-        ),
-      ),
-    ),
-  );
 }

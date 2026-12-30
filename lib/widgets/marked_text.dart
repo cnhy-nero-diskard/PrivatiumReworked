@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'journal_theme.dart';
+
 /// Text from the list of entries. What a search has found in it is marked, as
 /// journal.drift says: it is between the characters 2 and 3.
 class MarkedText extends StatelessWidget {
@@ -34,10 +36,10 @@ class MarkedText extends StatelessWidget {
   );
 
   List<TextSpan> _parts(BuildContext context, String text) {
-    final colors = Theme.of(context).colorScheme;
+    final style = JournalStyle.of(context);
     final marked = TextStyle(
-      backgroundColor: colors.tertiaryContainer,
-      color: colors.onTertiaryContainer,
+      backgroundColor: style.searchHit,
+      color: style.onSearchHit,
       fontWeight: FontWeight.w600,
     );
     final parts = <TextSpan>[];
