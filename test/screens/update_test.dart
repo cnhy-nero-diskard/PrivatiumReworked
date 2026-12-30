@@ -579,9 +579,9 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(test.installer.calls, ['prepare 5']);
       release();
-      await tester.finish(() => holding);
+      await tester.finish(() => holding, step: Duration.zero);
 
-      final left = await tester.left(test);
+      final left = await tester.left(test, step: Duration.zero);
       expect(test.installer.calls, ['prepare 5', 'commit 1']);
       expect(test.account.folder.ops.length, greaterThan(sent));
       await tester.runAsync(() async {

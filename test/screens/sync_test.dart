@@ -603,8 +603,12 @@ void main() {
       await tester.connect(test);
       await tester.write(test, 'Something');
       await tester.tap(find.byTooltip('Lock'));
+      await tester.until(
+        () => test.account.folder.ops.length == 1,
+        reason: 'for it to be sent',
+        step: Duration.zero,
+      );
       await tester.see(find.text('Your journal is locked'));
-      await tester.until(() => test.account.folder.ops.length == 1);
     });
 
     testWidgets('when someone quits', (tester) async {
@@ -612,7 +616,7 @@ void main() {
       await tester.pumpApp(test);
       await tester.connect(test);
       await tester.write(test, 'Something');
-      await tester.quit(test);
+      await tester.quit(test, step: Duration.zero);
       expect(test.account.folder.ops, hasLength(1));
     });
 

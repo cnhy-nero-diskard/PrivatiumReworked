@@ -581,6 +581,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       await tester.see(find.text('Garden'));
+      // It may be trying to save again. This waits for that.
+      await tester.finish(test.vault.lock, step: Duration.zero);
     }, variant: _computers);
 
     testWidgets('and let someone quit instead', (tester) async {

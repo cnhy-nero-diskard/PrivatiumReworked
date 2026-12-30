@@ -230,7 +230,7 @@ void main() {
 
   // Quill looks only once at what it runs on, so this can't have two of them.
   testWidgets('and so do those for the format of a text', (tester) async {
-    await openJournal(tester, {'sea': _sea});
+    final test = await openJournal(tester, {'sea': _sea});
     await tester.openEntry('By the sea');
     await tester.choose(find.byType(QuillEditor));
     final formatting = {
@@ -274,8 +274,8 @@ void main() {
       expect(formats(), [format], reason: 'redo $name');
       await press('Undo');
     }
-    // It has been saving all along.
-    await tester.goBack();
+    // It has been saving all along. This waits for that.
+    await tester.finish(test.vault.lock, step: Duration.zero);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('the menu of a Mac has other keys, or means the same', (

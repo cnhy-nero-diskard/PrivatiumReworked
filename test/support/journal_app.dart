@@ -79,6 +79,9 @@ Future<TestVault> openJournal(
 
 /// From now on every change to an entry in [test] fails, as on a full disk. So
 /// does a new one, if that is [alsoForNew].
+///
+/// The test's clock stands still meanwhile. Or what was just typed would be saved
+/// before that, if the computer is slow.
 Future<void> fillDisk(
   WidgetTester tester,
   TestVault test, {
@@ -93,7 +96,7 @@ Future<void> fillDisk(
       "BEGIN SELECT RAISE(ABORT, 'full'); END",
     );
   }
-});
+}, step: Duration.zero);
 
 /// Ends what [fillDisk] did.
 Future<void> emptyDisk(WidgetTester tester, TestVault test) =>
