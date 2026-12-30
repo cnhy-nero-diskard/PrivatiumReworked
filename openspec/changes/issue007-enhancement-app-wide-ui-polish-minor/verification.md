@@ -151,12 +151,21 @@ Looking for the days with something on them adds a query and nothing else. A dum
 | --- | --- |
 | `dart format --output=none --set-exit-if-changed .` | passed |
 | `flutter analyze` | no issues |
-| `flutter test` | 1,462 passed, and 1 skipped as before |
+| `flutter test` | 1,463 passed, and 1 skipped as before |
 | `flutter build apk --debug`, for arm64 | built, with the `.debug` id |
 | `flutter build macos --debug` | built, in a copy with an id of its own |
 | `openspec validate --strict` | valid |
 
+### In the running app
+
+Debug builds with a made-up journal of about 300 entries, in an emulator with Android 17 and on macOS, in a copy with an id of its own:
+
+- **Android:** the calendar and a day from 601 days ago, Back out of the day, the calendar and the search, "Clear filters" with a search, a new quick note, light and dark, sideways, double text size, and locking.
+- **macOS:** the three layouts with one entry open and typed in all along, the keys from the search to an entry and back to its row, "Clear filters" with a search, the calendar and the same place in the list after it, light and dark, and locking while something is typed.
+
+This found a bug from phase 1. While light turns into dark, the ink and the paper are nearly the same for a moment. Looking for a shade in which a folder can be seen on that never came to an end, and the app hung. Now it ends with the ink itself. Shown by `test/screens/folders_and_tags_test.dart`: "a folder is still there after light turned into dark".
+
 ### Not tried
 
-- A real phone, an emulator or a Mac window. The pages were drawn by the tests with a made-up journal, at the size of a phone (400 by 860) and of Mac windows from 500 to 1280 wide, each in light and dark, and looked at. Task 5.1 goes through them on both platforms.
+- A real phone. Task 5.1 goes through the pages on both platforms again.
 - TalkBack and VoiceOver. The tests check what the app tells them.
