@@ -169,3 +169,84 @@ This found a bug from phase 1. While light turns into dark, the ink and the pape
 
 - A real phone. Task 5.1 goes through the pages on both platforms again.
 - TalkBack and VoiceOver. The tests check what the app tells them.
+
+
+## Phase 3: writing experience
+
+Recorded on 2026-12-30, for tasks 3.1 to 3.9. The names of the files are as short as before, with these in addition:
+
+| Short | File |
+| --- | --- |
+| entry | `test/screens/entry_test.dart` |
+| writing | `test/screens/writing_test.dart` |
+| notes | `test/screens/notes_test.dart` |
+| drafts | `test/screens/drafts_test.dart` |
+| update | `test/screens/update_test.dart` |
+| shortcuts | `test/screens/shortcuts_test.dart` |
+| reading time | `test/data/reading_time_test.dart` |
+| word count | `test/widgets/word_count_test.dart` |
+
+### The specs that this phase meets
+
+| Scenario | Shown by |
+| --- | --- |
+| Starting a new entry | writing: "a new entry starts in its text, without anything to fill in" |
+| Reading an existing entry | writing: "opens to read it, with its details in short" and "keeps the text, the cursor and every change while the details open and close", which removes the time |
+| Returning to the timeline layout | writing: "leaves only the writing, and then all is as it was", "ends with the keys for something else" and "is the first to go back from on a phone" |
+| Formatting a paragraph | word count: "leaves out how it looks" |
+| An empty body | reading time: "nothing takes no time"; word count: "follows what is typed" |
+| Typing during a save | writing: "only once the last change is too"; entry: "when a change is taken back while it is saved" |
+| Switching entries after a failed write | panes: "what cannot be saved stays, unless someone gives up on it"; notes: "one that cannot be saved keeps an entry from opening" and "nor does an entry that cannot be saved go after the note"; writing: "and can try again" |
+| A quick note is open above an entry | drafts: "both are hidden at once and come back" and "one comes back even if the other still cannot" |
+| Manual lock during focus mode | layout: "and hide everything at once, while it is saved" and "and ask first if it cannot be saved"; writing: "ends with the keys for something else"; drafts: "the keys to lock hide both, and ask" |
+| A thought wraps onto several lines | notes: "is a thought and nothing else, above the keyboard" |
+| An existing note has a formatted body | notes: "has a whole page if it says more, and stays as it is" |
+| A thought interrupts a longer entry | notes: "it goes on at the same place when the note is there" |
+| Dismissing an empty sheet | notes: "leaves nothing if it says nothing", for every way to close it |
+| A save fails during dismissal | notes: "stays when it cannot be saved, whatever someone does" and "goes only if someone gives up on it" |
+| Converting a note from filtered results | notes: "and stays the same one", with and without a body, and "while it is still being written" |
+
+An entry and a note in front of it are also covered when someone quits, in drafts: "quitting asks once, and saves both if it can", and when an update is installed, in update: "nothing is, until an entry and a note in front of it are saved".
+
+The two seconds of the autosave are in writing: "and saves two seconds after the first change". What another device changes meanwhile stays in entry, in the group "when another device changes it, an open entry".
+
+### One writer for each entry
+
+An entry and a quick note are saved by the same code, in `lib/screens/entry_session.dart`. When a note becomes an entry, the very same writer moves to its new place on the screen, so there is never a second one. The database is as it was, still at version 4.
+
+### The keys
+
+Shortcuts presses every key that its page names, on the app itself. It also reads the menu of the Mac app: the only keys that are in both are those for the search, undo and redo, which mean the same there. In notes, "a letter that is not finished keeps its keys" covers an input method that needs Escape or Enter for itself, and "Escape ends a letter first, and then the note" covers an accent on a Mac.
+
+### The checks from the README
+
+| Check | Result |
+| --- | --- |
+| `dart format --output=none --set-exit-if-changed .` | passed |
+| `flutter analyze` | no issues |
+| `flutter test` | 1,545 passed, and 1 skipped as before |
+| `flutter build apk --debug`, for arm64 | built, with the `.debug` id |
+| `flutter build macos --debug` | built, in a copy with an id of its own |
+| `openspec validate --strict` | valid |
+
+### In the running app
+
+Debug builds with a made-up journal, in an emulator with Android 17 and on macOS, in a copy with an id of its own:
+
+- **Android:** a new quick note with the keyboard open, a long one, an empty one, and closing it with Back and by swiping. Reading an entry, writing in it with the toolbar above the keyboard, a note in between and back to the same place, focus mode and Back out of it, the details, and turning a note into an entry. Then the dark theme, double text size, sideways, a moment with the screen off, and locking. The app doesn't allow pictures of its screen there, so this was checked by what it tells a screen reader, and nobody looked at it.
+- **macOS:** a new entry, a note in front of an entry and each way to close it, an unfinished accent in a note and in an entry, turning a note into an entry, focus mode, the keys for formatting, the details, the page with the keys, windows of 1280, 500 and 400 wide, locking with a note open, and the dark theme.
+
+This found four things that the tests had missed. All are fixed:
+
+| What was wrong | Shown by |
+| --- | --- |
+| On a Mac, Escape during an unfinished accent closed the note | notes: "Escape ends a letter first, and then the note" |
+| On a Mac, a click on something in the details took the cursor out of the text | writing: "keeps the text, the cursor and every change while the details open and close" |
+| A screen reader on Android took the name of the mood for a part of the field for a tag | writing: "opens to read it, with its details in short" |
+| A Mac showed the sign for the Return key as a colored picture | only by looking at the page with the keys |
+
+### Not tried
+
+- A real phone. Task 5.1 goes through the pages on both platforms again.
+- TalkBack and VoiceOver. The tests check what the app tells them.
+- An input method for a language such as Japanese in the running app. The tests stand in for one.
