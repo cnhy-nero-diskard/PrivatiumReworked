@@ -119,6 +119,18 @@ class JournalStyle extends ThemeExtension<JournalStyle> {
   /// The title of an entry.
   TextStyle get title => _sized(24, height: 1.33);
 
+  /// The title of an entry in the list, in the font that was chosen. The size is
+  /// only for what is open.
+  TextStyle get listTitle =>
+      listText.copyWith(fontSize: 18, fontWeight: FontWeight.w600);
+
+  /// The same for the text of one without a title.
+  TextStyle get listText => plain.copyWith(
+    height: 1.35,
+    fontFamily: prose.fontFamily,
+    fontFamilyFallback: prose.fontFamilyFallback,
+  );
+
   /// A heading in the text, by its size next to a [prose] of 16.
   TextStyle heading(double size) =>
       _sized(size, height: 1.3).copyWith(fontWeight: FontWeight.w600);

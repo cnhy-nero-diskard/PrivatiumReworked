@@ -30,7 +30,7 @@ In the settings under Appearance, you choose how the journal looks on the device
 | Choice | At first | What it does |
 | --- | --- | --- |
 | Theme | System | System goes with the device, also while the app is open. Light and Dark stay, whatever the device does |
-| Font of entries | Serif | Changes an open entry and its title. Code always stays monospaced, and quick notes, lists and buttons sans serif |
+| Font of entries | Serif | Changes an open entry, and its title also in the list. Code always stays monospaced, and quick notes, the lines below a title and buttons sans serif |
 | Text size of entries | Standard | Has five steps, from 88% to 150% of the standard size. The text size of the device still counts on top of that |
 
 This only changes how entries are shown, and never what is in them. The fonts are those of the system, so nothing is downloaded. The title bar of the window on a Mac and the first moment while the app starts on Android always go with the device.

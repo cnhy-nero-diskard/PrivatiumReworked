@@ -5,10 +5,12 @@ import 'package:privatium/app.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/data/entry_filter.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/widgets/biometrics.dart';
 import 'package:privatium/widgets/dates.dart';
 import 'package:privatium/widgets/entry_tile.dart';
+import 'package:privatium/widgets/journal_theme.dart';
 import 'package:privatium/widgets/marked_text.dart';
 import 'package:privatium/widgets/private_text_field.dart';
 
@@ -145,13 +147,155 @@ void main() {
           for (final label in [
             'Mon, Jun 8, 2026\nBy the sea\nWe swam. And slept.\n'
                 '9:00 PM\nTravel\n#sea\n#swimming\nHappy',
-            'Sun, Jun 7, 2026\nBuy milk\nQuick note',
+            'Sun, Jun 7, 2026\nQuick note\nBuy milk',
             'Sat, Jun 6, 2026\nOnly words',
             'Fri, Jun 5, 2026\nNo text\nSad',
           ])
             isSemantics(label: label, isButton: true, hasTapAction: true),
         ],
       );
+    });
+
+    testWidgets('has one date for all of a day', (tester) async {
+      const day = Day(2026, 9, 20);
+      const evening = ClockTime(18, 5);
+      await openJournal(tester, {
+        for (final (title, day, time, kind) in [
+          // The newest comes first, and what has no time comes last.
+          ('no time', day, null, EntryKind.quickNote),
+          ('morning', day, const ClockTime(9, 12), EntryKind.quickNote),
+          ('evening', day, evening, EntryKind.entry),
+          ('the same evening', day, evening, EntryKind.entry),
+          ('', day.previous, null, EntryKind.entry),
+          // The same day of another month.
+          ('august', const Day(2026, 8, 20), null, EntryKind.entry),
+        ])
+          'entry $title': _entry(
+            title,
+            day,
+            text: title.isEmpty ? 'It rained all day.' : '',
+          ).copyWith(kind: kind, time: () => time),
+      });
+      final tiles = tester.widgetList<EntryTile>(find.byType(EntryTile));
+      expect(
+        [for (final tile in tiles) (tile.entry.title, tile.startsDay)],
+        [
+          ('the same evening', true),
+          ('evening', false),
+          ('morning', false),
+          ('no time', false),
+          ('', true),
+          ('august', true),
+        ],
+      );
+      expect(find.text('20'), findsNWidgets(2));
+      expect(find.text('Sun'), findsOneWidget);
+
+      // Whoever can't see the page hears it with each of them.
+      for (final tile in tiles) {
+        expect(
+          tester.getSemantics(find.byWidget(tile)).label,
+          startsWith(
+            dayText(tester.element(find.byWidget(tile)), tile.entry.entryDate),
+          ),
+        );
+      }
+
+      // Their texts all start at the same place.
+      expect({
+        for (final title in ['the same evening', 'evening', 'august'])
+          tester.getRect(find.text(title)).left,
+      }, hasLength(1));
+    });
+
+    testWidgets('goes on with a day that was only read halfway', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.finish(() async {
+        await fillJournal(test.database, count: 250);
+        // From the 90th to the 129th, and so on both sides of the first 100.
+        await test.database.customStatement(
+          'UPDATE entries SET entry_date = '
+          "(SELECT entry_date FROM entries WHERE id = 'entry90') "
+          'WHERE created_at BETWEEN 90 AND 129',
+        );
+      });
+      final all = await tester.finish(
+        () => test.journal.watchEntries(const EntryFilter(), limit: 1000).first,
+      );
+      await tester.pumpApp(test);
+      await tester.see(find.byType(EntryTile));
+
+      final seen = <String, EntryTile>{};
+      final sizes = <String, Set<String>>{};
+      await tester.until(() {
+        final view = tester.getRect(find.byType(CustomScrollView));
+        for (final tile in tester.widgetList<EntryTile>(
+          find.byType(EntryTile),
+        )) {
+          // Further down, a month already has a row that isn't in its place yet.
+          if (tester.getRect(find.byWidget(tile)).top < view.bottom) {
+            seen[tile.entry.id] = tile;
+          }
+        }
+        for (final heading
+            in find
+                .bySemanticsLabel(RegExp(r'^\w+ \d{4}, (\d+ entries|1 entry)$'))
+                .evaluate()) {
+          final label = tester
+              .getSemantics(find.byElementPredicate((it) => it == heading))
+              .label;
+          final [month, size] = label.split(', ');
+          sizes.putIfAbsent(month, () => {}).add(size);
+        }
+        final position = tester.position;
+        final isAtEnd = position.extentAfter == 0;
+        position.jumpTo(
+          (position.pixels + 300).clamp(0, position.maxScrollExtent),
+        );
+        return isAtEnd && seen.length >= 250;
+      }, reason: 'for the end of the list');
+
+      expect(seen.keys, [for (final entry in all) entry.id]);
+      final days = [
+        for (final tile in seen.values)
+          if (tile.startsDay) tile.entry.entryDate,
+      ];
+      expect(days, {for (final entry in all) entry.entryDate}.toList());
+      // Each month said how many it has, before all of them were read.
+      expect(sizes.values, everyElement(hasLength(1)));
+      expect(
+        sizes.values.fold(0, (sum, each) {
+          return sum + int.parse(each.single.split(' ').first);
+        }),
+        250,
+      );
+    });
+
+    testWidgets('has an entry without a title by its text', (tester) async {
+      await openJournal(tester, {
+        'no title': _entry(
+          '',
+          const Day(2026, 9, 18),
+          text: 'It rained all day. ${'Nobody minded. ' * 20}',
+        ),
+        'title': _entry('Rain', const Day(2026, 9, 17)),
+      });
+      final text = tester.widget<MarkedText>(
+        find.byWidgetPredicate(
+          (each) =>
+              each is MarkedText && each.text.startsWith('It rained all day.'),
+        ),
+      );
+      final title = tester.widget<MarkedText>(
+        find.widgetWithText(MarkedText, 'Rain'),
+      );
+      // In the font of the entries, but it isn't a title.
+      expect(text.style!.fontFamily, title.style!.fontFamily);
+      expect(text.style!.fontWeight, isNot(title.style!.fontWeight));
+      expect(find.byIcon(Icons.sticky_note_2_outlined), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Quick note')), findsNothing);
     });
 
     testWidgets('reads on while it is scrolled, to the very end', (
@@ -231,6 +375,111 @@ void main() {
         expect(heading.top, inInclusiveRange(top, top + 60), reason: month);
       }
       expect(months.length, greaterThan(1));
+    });
+  });
+
+  group('a quick note in the list', () {
+    const day = Day(2026, 9, 20);
+    final long =
+        'The baker closes early on Wednesdays, so go ${'before ' * 40}';
+
+    Future<void> openNotes(WidgetTester tester) => openJournal(tester, {
+      'entry': _entry(
+        'Low tide',
+        day,
+        text: 'We walked.',
+      ).copyWith(time: () => const ClockTime(18, 5)),
+      'stamps': _entry(
+        'Buy stamps',
+        day,
+      ).copyWith(kind: EntryKind.quickNote, time: () => const ClockTime(9, 12)),
+      'baker': _entry(long, day).copyWith(kind: EntryKind.quickNote),
+    });
+
+    /// The paper that the row called [id] is on, if it has some of its own.
+    Material paper(WidgetTester tester, String id) => tester
+        .widgetList<Material>(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (each) => each is EntryTile && each.entry.id == id,
+            ),
+            matching: find.byType(Material),
+          ),
+        )
+        .first;
+
+    for (final brightness in Brightness.values) {
+      testWidgets('is an amber card in the ${brightness.name} theme', (
+        tester,
+      ) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await openNotes(tester);
+        await tester.choose(find.text('Not now'));
+        final style = JournalStyle.of(tester.element(find.text('Low tide')));
+        expect(
+          Theme.of(tester.element(find.text('Low tide'))).brightness,
+          brightness,
+        );
+        for (final id in ['stamps', 'baker']) {
+          expect(paper(tester, id).color, style.note);
+        }
+        expect(paper(tester, 'entry').type, MaterialType.transparency);
+        expect(find.byType(EntryTile), findsNWidgets(3));
+
+        // One card each, below the one date that they share.
+        expect(find.text('20'), findsOneWidget);
+        final icons = tester.widgetList<Icon>(
+          find.descendant(
+            of: find.byType(EntryTile),
+            matching: find.byIcon(Icons.sticky_note_2_outlined),
+          ),
+        );
+        expect(
+          [for (final icon in icons) (icon.color, icon.semanticLabel)],
+          [(style.noteEdge, 'Quick note'), (style.noteEdge, 'Quick note')],
+        );
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      });
+    }
+
+    testWidgets('says what it is, and wraps when it is long', (tester) async {
+      await openNotes(tester);
+      expect(
+        find.bySemanticsLabel(
+          'Sun, Sep 20, 2026\nQuick note\nBuy stamps\n9:12 AM',
+        ),
+        findsOneWidget,
+      );
+      final thought = find.textContaining('The baker closes early');
+      final line = tester.getRect(find.text('Buy stamps')).height;
+      expect(tester.getRect(thought).height, 4 * line);
+
+      // All of it is there once it is open.
+      await tester.tap(thought);
+      await tester.see(find.byTooltip('Delete'));
+      expect(find.text(long), findsOneWidget);
+    });
+
+    testWidgets('is all there is with only quick notes', (tester) async {
+      await openNotes(tester);
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Quick notes'));
+      await tester.until(
+        () =>
+            find.byType(EntryTile, skipOffstage: false).evaluate().length == 2,
+      );
+      expect(
+        [
+          for (final tile in tester.widgetList<EntryTile>(
+            find.byType(EntryTile),
+          ))
+            (tile.entry.id, tile.startsDay),
+        ],
+        // The date moves on to the first that is left.
+        [('stamps', true), ('baker', false)],
+      );
     });
   });
 

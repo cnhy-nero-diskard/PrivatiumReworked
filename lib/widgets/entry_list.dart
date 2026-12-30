@@ -11,8 +11,9 @@ import 'named_list.dart';
 import 'page_keys.dart';
 import 'row_focus.dart';
 
-/// The entries that [browser] has, month by month. The name of the month stays
-/// in view while its entries scroll past, and near the end it reads on.
+/// The entries that [browser] has, month by month, and in each of them day by
+/// day. The name of the month stays in view while its entries scroll past, and
+/// near the end it reads on.
 class EntryList extends StatefulWidget {
   const EntryList({
     super.key,
@@ -115,11 +116,33 @@ class _EntryListState extends State<EntryList> {
       PinnedHeaderSliver(child: _MonthHeader(month)),
       SliverList.builder(
         itemCount: month.entries.length,
+        // The same row for the same entry, also if another gets in above it.
+        findChildIndexCallback: (key) {
+          final id = (key as ValueKey<String>).value;
+          final place = month.entries.indexWhere((entry) => entry.id == id);
+          return place < 0 ? null : place;
+        },
         itemBuilder: (context, place) {
           final entry = month.entries[place];
+          final startsDay =
+              place == 0 ||
+              month.entries[place - 1].entryDate != entry.entryDate;
+          final tile = EntryTile(
+            entry,
+            startsDay: startsDay,
+            onTap: () => widget.onOpen(entry),
+          );
           return InList(
             key: ValueKey(entry.id),
-            child: EntryTile(entry, onTap: () => widget.onOpen(entry)),
+            child: startsDay && place > 0
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Divider(indent: Gap.medium, endIndent: Gap.medium),
+                      tile,
+                    ],
+                  )
+                : tile,
           );
         },
       ),
@@ -182,18 +205,28 @@ class _MonthHeader extends StatelessWidget {
       child: ColoredBox(
         color: theme.colorScheme.surface,
         child: InList(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: DefaultTextStyle.merge(
-              style: theme.textTheme.titleSmall!.copyWith(
-                color: theme.colorScheme.primary,
-              ),
-              child: Row(
-                children: [
-                  Expanded(child: Text(name)),
-                  Text('${month.size}'),
-                ],
-              ),
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: kMinInteractiveDimension,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: Gap.medium),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    style: theme.textTheme.headlineSmall!.copyWith(
+                      fontSize: 20,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${month.size}',
+                  style: theme.textTheme.labelLarge!.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
