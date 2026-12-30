@@ -43,6 +43,18 @@ final class EntryFilter {
   /// The search on its own.
   EntryFilter get onlyWords => EntryFilter(words: words);
 
+  /// What of this is on [day]. That is nothing, if the day isn't between the ones
+  /// that are set.
+  EntryFilter onDay(Day day) {
+    final EntryFilter(:firstDay, :lastDay) = this;
+    return copyWith(
+      firstDay: () =>
+          firstDay != null && firstDay.compareTo(day) > 0 ? firstDay : day,
+      lastDay: () =>
+          lastDay != null && lastDay.compareTo(day) < 0 ? lastDay : day,
+    );
+  }
+
   /// The [words] as a question to the search index: every one of them has to be
   /// there, or a longer word that starts with it. Null if there is nothing to
   /// ask, as the index only knows letters and numbers.

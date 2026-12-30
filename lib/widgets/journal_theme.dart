@@ -223,6 +223,11 @@ ThemeData journalTheme(
     filledButtonTheme: FilledButtonThemeData(style: focusable),
     outlinedButtonTheme: OutlinedButtonThemeData(style: focusable),
     textButtonTheme: TextButtonThemeData(style: focusable),
+    // Without this, a number is as red as an error.
+    badgeTheme: BadgeThemeData(
+      backgroundColor: colors.primary,
+      textColor: colors.onPrimary,
+    ),
     chipTheme: ChipThemeData(side: _chipEdge(colors)),
     sliderTheme: SliderThemeData(
       inactiveTrackColor: colors.outline,

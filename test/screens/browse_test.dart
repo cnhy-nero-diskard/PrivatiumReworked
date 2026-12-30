@@ -577,7 +577,8 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'Travel'));
       await tester.pump();
       expect(choice('Travel').selected, isFalse);
-      await tester.tap(find.text('Clear').last);
+      // In the sheet, which is over the one next to the list.
+      await tester.tap(find.text('Clear filters').last);
       await tester.show('4 entries');
       await seeOnly(tester, [
         'Lighthouse',
@@ -586,16 +587,22 @@ void main() {
         'Buy light bulbs',
       ]);
       expect(find.byType(InputChip), findsNothing);
-      expect(find.text('Clear'), findsNothing);
+      expect(find.text('Clear filters'), findsNothing);
     });
 
     testWidgets('show only entries, or only quick notes', (tester) async {
       await openFew(tester);
       await tester.choose(find.byTooltip('Filter'));
       await tester.tap(find.widgetWithText(ChoiceChip, 'Quick notes'));
-      await tester.show('1 entry');
+      await tester.show('1 quick note');
       await seeOnly(tester, ['Buy light bulbs']);
       expect(part('Quick notes'), findsOneWidget);
+      // Whatever counts them calls them that.
+      expect(find.text('1 quick note'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^\w+ 2026, 1 quick note$')),
+        findsOneWidget,
+      );
 
       await tester.choose(find.byTooltip('Filter'));
       await tester.tap(find.widgetWithText(ChoiceChip, 'Entries'));
@@ -717,7 +724,7 @@ void main() {
       expect(tester.titles, ['Night train']);
 
       // Each of them can go on its own.
-      await tester.choose(find.text('Clear'));
+      await tester.choose(find.text('Clear filters'));
       await tester.see(find.text('3 entries'));
       await tester.choose(find.byTooltip('Filter'));
       await tester.tap(find.byTooltip('Sad'));
@@ -726,6 +733,79 @@ void main() {
       await tester.until(() => tester.marked.isEmpty);
       expect(tester.titles, ['Night train']);
       expect(find.text('1 entry'), findsOneWidget);
+    });
+
+    testWidgets('narrows to the quick notes that it found', (tester) async {
+      final kinds = {
+        'entry': EntryKind.entry,
+        'note': EntryKind.quickNote,
+        'elsewhere': EntryKind.quickNote,
+      };
+      await openJournal(tester, const {}, (journal) async {
+        final garden = await journal.createFolder(name: 'Garden', color: 1);
+        for (final MapEntry(key: id, value: kind) in kinds.entries) {
+          await journal.saveEntry(
+            id,
+            EntryContent(
+              kind: kind,
+              day: const Day(2026, 9, 20),
+              body: EntryBody.plain('The seeds of the $id'),
+              folderId: id == 'elsewhere' ? null : garden,
+            ),
+          );
+        }
+      }, 3);
+      await tester.choose(find.byTooltip('Search'));
+      await search(tester, 'seed');
+      await tester.see(find.text('3 entries'));
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Garden'));
+      await tester.show('2 entries');
+      List<String> ids() => [
+        for (final tile in tester.widgetList<EntryTile>(find.byType(EntryTile)))
+          tile.entry.id,
+      ];
+      expect(ids(), unorderedEquals(['entry', 'note']));
+      expect(tester.marked, ['seeds', 'seeds']);
+      expect(find.bySemanticsLabel(RegExp('Quick note')), findsOneWidget);
+
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Quick notes'));
+      await tester.show('1 quick note');
+      expect(ids(), ['note']);
+      expect(tester.marked, ['seeds']);
+    });
+
+    testWidgets('stays when the filters are cleared, unlike with everything', (
+      tester,
+    ) async {
+      await openFew(tester);
+      await tester.choose(find.byTooltip('Search'));
+      await search(tester, 'bulbs');
+      await tester.see(find.text('1 entry'));
+      expect(find.text('Clear filters'), findsNothing);
+
+      Future<void> filterToNothing() async {
+        await tester.choose(find.byTooltip('Filter'));
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Entries'));
+        await tester.show('0 entries');
+        expect(find.text('Nothing found.'), findsOneWidget);
+      }
+
+      String text() => tester.widget<PrivateTextField>(words).controller.text;
+
+      await filterToNothing();
+      await tester.choose(find.widgetWithText(FilledButton, 'Clear filters'));
+      await tester.until(() => tester.titles.length == 1);
+      expect(tester.titles, ['Buy light bulbs']);
+      expect(text(), 'bulbs');
+      expect(find.byType(InputChip), findsNothing);
+
+      await filterToNothing();
+      await tester.choose(find.text('Show everything'));
+      await tester.until(() => tester.titles.length == 4);
+      expect(text(), isEmpty);
+      expect(find.byType(InputChip), findsNothing);
     });
 
     testWidgets('is still there after opening what it found', (tester) async {

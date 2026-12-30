@@ -5,19 +5,27 @@ import 'package:material_ui/material_ui.dart';
 
 import '../appearance/appearance_settings.dart';
 import '../data/columns.dart';
+import '../data/day.dart';
 import '../data/entry_browser.dart';
 import '../data/entry_draft.dart';
 import '../data/entry_filter.dart';
 import '../data/journal.dart';
+import '../data/journal_calendar.dart';
+import '../data/journal_database.dart';
 import '../sync/sync.dart';
 import '../updates/updater.dart';
 import '../vault/drafts.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/calendar_bar.dart';
+import '../widgets/dates.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/empty_message.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/filter_panel.dart';
+import '../widgets/journal_theme.dart';
+import '../widgets/kept.dart';
 import '../widgets/named_list.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/page_keys.dart';
@@ -63,9 +71,16 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final _journal = Journal(widget.vault.database);
   late final _browser = EntryBrowser(_journal);
+  late final _calendar = JournalCalendar(_journal, _browser);
+
+  /// What is in view: all that gets through the filter, or one day of that.
+  EntryResults get _results => _calendar.results ?? _browser;
+  late final _changes = Listenable.merge([_browser, _calendar]);
+  final _all = ListPlace();
+  final _oneDay = ListPlace();
+  ListPlace get _place => _calendar.day == null ? _all : _oneDay;
   final _words = TextEditingController();
   final _wordsFocus = FocusNode();
-  final _listFocus = FocusNode();
   late final _pageFocus = FocusScopeNode(onKeyEvent: _onKey);
   final _scaffold = GlobalKey<ScaffoldState>();
 
@@ -111,10 +126,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _calendar.dispose();
     _browser.dispose();
     _words.dispose();
     _wordsFocus.dispose();
-    _listFocus.dispose();
+    _all.dispose();
+    _oneDay.dispose();
     _pageFocus.dispose();
     super.dispose();
   }
@@ -164,16 +181,36 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_searching) setState(() => _searching = false);
   }
 
+  /// Shows everything there is.
   void _clear() {
+    _calendar.leaveDay();
     _words.clear();
     _browser.filter = const EntryFilter();
   }
 
   void _clearFilters() => _browser.filter = _browser.filter.onlyWords;
 
+  void _findDay(Day day) => _calendar.show(weekOf(context, day));
+
+  /// What the list goes back to from a day.
+  String get _allResults =>
+      _browser.filter.isEmpty ? 'Back to all entries' : 'Back to results';
+
+  /// Leaves what is on top of the list: first the search that is being typed, and
+  /// then a day and its calendar.
+  void _goBack() {
+    if (_words.text.isNotEmpty || _searching || _wordsFocus.hasFocus) {
+      _stopSearching();
+    } else if (_calendar.day != null) {
+      _calendar.leaveDay();
+    } else {
+      _calendar.close();
+    }
+  }
+
   /// Goes from the search to what it found.
   void _goToList() =>
-      isTouch(context) ? _wordsFocus.unfocus() : RowFocus.enter(_listFocus);
+      isTouch(context) ? _wordsFocus.unfocus() : RowFocus.enter(_place.focus);
 
   late final _lineDown = _LineDownAction(_goToList);
 
@@ -184,7 +221,7 @@ class _HomeScreenState extends State<HomeScreen> {
         event.logicalKey != LogicalKeyboardKey.arrowDown) {
       return KeyEventResult.ignored;
     }
-    RowFocus.enter(_listFocus);
+    RowFocus.enter(_place.focus);
     return KeyEventResult.handled;
   }
 
@@ -195,7 +232,16 @@ class _HomeScreenState extends State<HomeScreen> {
   final _syncKeys = command(LogicalKeyboardKey.keyR);
 
   @override
-  Widget build(BuildContext context) => PageKeys(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _changes,
+    builder: (context, _) => PrimaryScrollController(
+      // For the keys that scroll a page, whatever has the focus.
+      controller: _place.scroll,
+      child: _page(context),
+    ),
+  );
+
+  Widget _page(BuildContext context) => PageKeys(
     keys: {
       _searchKeys: _search,
       _entryKeys: () => _create(EntryKind.entry),
@@ -203,21 +249,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _settingsKeys: _openSettings,
       _syncKeys: _sync.sync,
     },
-    onEscape: _stopSearching,
+    onEscape: _goBack,
     focus: _pageFocus,
-    child: ListenableBuilder(
-      listenable: _browser,
-      builder: (context, _) =>
-          isTouch(context) ? _forTouch(context) : _forPointer(context),
-    ),
+    child: isTouch(context) ? _forTouch(context) : _forPointer(context),
   );
 
   // For a device to tap on
 
   Widget _forTouch(BuildContext context) => PopScope(
-    canPop: !_searching,
+    canPop: !_searching && _calendar.week == null && _calendar.day == null,
     onPopInvokedWithResult: (popped, _) {
-      if (!popped) _stopSearching();
+      if (!popped) _goBack();
     },
     child: Scaffold(
       // Only there for the color of the status bar.
@@ -230,12 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: SafeArea(
                 top: false,
                 bottom: false,
-                child: RefreshIndicator(
-                  onRefresh: _sync.sync,
-                  notificationPredicate: (scroll) =>
-                      _sync.isOn && defaultScrollNotificationPredicate(scroll),
-                  child: _list(title: _title),
-                ),
+                child: _timeline(title: _title),
               ),
             ),
             // Not a bar of the Scaffold, which stays behind the keyboard.
@@ -247,8 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     // The keyboard leaves no room for it on a phone that lies
                     // on its side.
-                    if (!_browser.filter.isEmpty && space.maxHeight > 240)
-                      _summary,
+                    if (_hasSummary && space.maxHeight > 240) _summary,
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: Row(children: _searching ? _searchBar : _buttons),
@@ -315,16 +351,24 @@ class _HomeScreenState extends State<HomeScreen> {
       icon: const Icon(Icons.search),
       onPressed: _search,
     ),
+    const Spacer(),
+    // On the paper of a note, as they are in the list.
     IconButton(
       tooltip: 'New quick note',
+      style: IconButton.styleFrom(
+        backgroundColor: JournalStyle.of(context).note,
+        foregroundColor: JournalStyle.of(context).noteEdge,
+      ),
       icon: const Icon(Icons.sticky_note_2_outlined),
       onPressed: () => _create(EntryKind.quickNote),
     ),
-    const Spacer(),
+    const SizedBox(width: Gap.small),
     FloatingActionButton(
       heroTag: null,
       tooltip: 'New entry',
       elevation: 0,
+      backgroundColor: Theme.of(context).colorScheme.primary,
+      foregroundColor: Theme.of(context).colorScheme.onPrimary,
       onPressed: () => _create(EntryKind.entry),
       child: const Icon(Icons.edit_outlined),
     ),
@@ -351,14 +395,32 @@ class _HomeScreenState extends State<HomeScreen> {
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _filters,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Not above what scrolls. On a phone that lies on its side,
+                    // there is little enough room for that.
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Gap.small),
+                      child: Semantics(
+                        container: true,
+                        header: true,
+                        child: Text(
+                          'Filters',
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                      ),
+                    ),
+                    _filters,
+                  ],
+                ),
               ),
             ),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
               child: ListenableBuilder(
-                listenable: _browser,
+                listenable: _changes,
                 // Below each other when the text is large.
                 builder: (context, _) => Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -367,14 +429,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       onPressed: _browser.filter.count == 0
                           ? null
                           : _clearFilters,
-                      child: const Text('Clear'),
+                      child: const Text('Clear filters'),
                     ),
                     FilledButton(
                       onPressed: Navigator.of(context).pop,
-                      child: Text(switch (_browser.total) {
-                        0 => 'Show 0 entries',
-                        final total => 'Show ${countOfEntries(total)}',
-                      }),
+                      child: Text(
+                        'Show ${numberOfEntries(_results.total, _browser.filter.kind)}',
+                      ),
                     ),
                   ],
                 ),
@@ -439,8 +500,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
-                  if (!_browser.filter.isEmpty) InList(child: _summary),
-                  Expanded(child: _list()),
+                  if (_hasSummary) InList(child: _summary),
+                  Expanded(child: _timeline()),
                 ],
               ),
             ),
@@ -504,8 +565,13 @@ class _HomeScreenState extends State<HomeScreen> {
     onTags: _openTags,
   );
 
-  Widget get _summary =>
-      FilterSummary(browser: _browser, onClear: _clearFilters);
+  bool get _hasSummary => !_browser.filter.isEmpty || _calendar.day != null;
+
+  Widget get _summary => FilterSummary(
+    browser: _browser,
+    total: _results.total,
+    onClear: _clearFilters,
+  );
 
   Widget _filterButton(VoidCallback onPressed) {
     final count = _browser.filter.count;
@@ -549,21 +615,106 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  Widget _list({Widget? title}) => EntryList(
-    browser: _browser,
-    focus: _listFocus,
-    onOpen: (entry) =>
-        _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id)),
-    onClear: _clear,
-    empty: ListenableBuilder(
-      listenable: _sync,
-      builder: (context, _) => Text(
-        _sync.isRunning && _sync.lastDone == null
-            ? 'Getting your journal from Google Drive…'
-            : 'Your journal is open, and still empty.',
-        textAlign: TextAlign.center,
-      ),
+  /// The list, below the calendar if that is open. While someone looks at one
+  /// day, the list with all of them waits behind it, just as it was.
+  Widget _timeline({Widget? title}) => LayoutBuilder(
+    builder: (context, space) => Column(
+      children: [
+        if (_calendar.week != null || _calendar.day != null)
+          ConstrainedBox(
+            // Also in a very small window, half of it is for the list.
+            constraints: BoxConstraints(maxHeight: space.maxHeight / 2),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                children: [
+                  // Not while the keyboard takes nearly all of the screen.
+                  if (_calendar.week != null && space.maxHeight > 160)
+                    CalendarBar(calendar: _calendar, onClose: _calendar.close),
+                  if (_calendar.day case final day?)
+                    DayHeading(
+                      day: day,
+                      back: _allResults,
+                      onBack: _calendar.leaveDay,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          // The same one with and without a calendar above it.
+          key: const ValueKey('list'),
+          child: Stack(
+            children: [
+              Kept(
+                isShown: _calendar.day == null,
+                child: RefreshIndicator(
+                  onRefresh: _sync.sync,
+                  notificationPredicate: (scroll) =>
+                      isTouch(context) &&
+                      _sync.isOn &&
+                      defaultScrollNotificationPredicate(scroll),
+                  child: _list(title: title),
+                ),
+              ),
+              if (_calendar.day case final day?)
+                EntryList(
+                  // Every day starts at its top.
+                  key: ObjectKey(_calendar.results),
+                  results: _calendar.results!,
+                  place: _oneDay,
+                  onOpen: _openEntry,
+                  onFindDay: null,
+                  empty: _nothingOn(day),
+                ),
+            ],
+          ),
+        ),
+      ],
     ),
+  );
+
+  Widget _nothingOn(Day day) => EmptyMessage(
+    icon: const Icon(Icons.event_busy_outlined),
+    title: 'Nothing on ${shortDayText(context, day)}',
+    text: _browser.filter.isEmpty
+        ? 'No entry and no quick note is about that day.'
+        : 'Nothing of that day gets through the search and the filters.',
+  );
+
+  void _openEntry(EntryListItem entry) =>
+      _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id));
+
+  Widget get _empty => _browser.shown.isEmpty
+      ? ListenableBuilder(
+          listenable: _sync,
+          builder: (context, _) => Text(
+            _sync.isRunning && _sync.lastDone == null
+                ? 'Getting your journal from Google Drive…'
+                : 'Your journal is open, and still empty.',
+            textAlign: TextAlign.center,
+          ),
+        )
+      : EmptyMessage(
+          icon: const Icon(Icons.search_off),
+          title: 'Nothing found.',
+          actions: [
+            // Without any words, that would be the same.
+            if (_browser.filter.count > 0 && _browser.filter.words.isNotEmpty)
+              FilledButton.tonal(
+                onPressed: _clearFilters,
+                child: const Text('Clear filters'),
+              ),
+            TextButton(onPressed: _clear, child: const Text('Show everything')),
+          ],
+        );
+
+  Widget _list({Widget? title}) => EntryList(
+    results: _browser,
+    place: _all,
+    onOpen: _openEntry,
+    onFindDay: _findDay,
+    empty: _empty,
     above: [
       // Not in the way of what someone is looking for.
       SliverVisibility(

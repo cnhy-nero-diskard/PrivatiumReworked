@@ -109,4 +109,24 @@ void main() {
     }
     expect(const EntryFilter(words: 'tea & 🌊 rum').query, '"tea"* "rum"*');
   });
+
+  test('one day of it is only that day, if its dates have it', () {
+    const day = Day(2026, 9, 15);
+    const filter = EntryFilter(words: 'sea', folderId: 'a');
+    expect(
+      filter.onDay(day),
+      filter.copyWith(firstDay: () => day, lastDay: () => day),
+    );
+    final month = filter.copyWith(
+      firstDay: () => const Day(2026, 9, 1),
+      lastDay: () => const Day(2026, 9, 30),
+    );
+    expect(month.onDay(day), filter.onDay(day));
+
+    // Nothing is after the first of these, and before the last.
+    for (final outside in [const Day(2026, 8, 31), const Day(2026, 10, 1)]) {
+      final EntryFilter(:firstDay, :lastDay) = month.onDay(outside);
+      expect(firstDay!.compareTo(lastDay!), isPositive);
+    }
+  });
 }

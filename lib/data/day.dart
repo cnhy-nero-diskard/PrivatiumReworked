@@ -31,8 +31,11 @@ final class Day implements Comparable<Day> {
   /// Some moment on this day, for calendars and for writing it out.
   DateTime toDateTime() => DateTime(year, month, day);
 
-  Day get next => Day.of(DateTime(year, month, day + 1));
-  Day get previous => Day.of(DateTime(year, month, day - 1));
+  Day get next => plus(1);
+  Day get previous => plus(-1);
+
+  /// The day that is so many [days] later, or earlier if that is negative.
+  Day plus(int days) => Day.of(DateTime(year, month, day + days));
 
   @override
   int compareTo(Day other) => '$this'.compareTo('$other');
