@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show runApp;
 import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
+import 'appearance/appearance_settings.dart';
 import 'private_binding.dart';
 import 'sync/google_account.dart';
 import 'sync/sync.dart';
@@ -31,6 +32,9 @@ Future<void> main() async {
 /// Starts the app, with [account] as the way to the folder that devices share.
 Future<void> start(SyncAccount account) async {
   final appFolder = await getApplicationSupportDirectory();
+  final appearance = await AppearanceSettings.load(
+    File('${appFolder.path}/appearance.json'),
+  );
   final vault = await Vault.open(
     folder: Directory('${appFolder.path}/vault'),
     crypto: await VaultCrypto.load(),
@@ -47,5 +51,12 @@ Future<void> start(SyncAccount account) async {
     installer: Platform.isAndroid ? const AndroidInstaller() : null,
   );
   unawaited(updater.start());
-  runApp(PrivatiumApp(vault: vault, sync: sync, updater: updater));
+  runApp(
+    PrivatiumApp(
+      vault: vault,
+      sync: sync,
+      updater: updater,
+      appearance: appearance,
+    ),
+  );
 }

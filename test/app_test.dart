@@ -1,7 +1,16 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:privatium/appearance/appearance.dart';
+import 'package:privatium/appearance/appearance_settings.dart';
+import 'package:privatium/data/columns.dart';
+import 'package:privatium/data/day.dart';
+import 'package:privatium/data/entry.dart';
 import 'package:privatium/vault/vault.dart';
 
+import 'support/journal_app.dart';
+import 'support/rich_text.dart';
 import 'support/test_vault.dart';
 
 void main() {
@@ -26,6 +35,132 @@ void main() {
       expect(Theme.of(context).brightness, brightness);
     });
   }
+
+  group('the theme', () {
+    void setDevice(WidgetTester tester, Brightness brightness) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    }
+
+    Brightness on(WidgetTester tester, Finder page) =>
+        Theme.of(tester.element(page)).brightness;
+
+    testWidgets('goes with the device while someone writes', (tester) async {
+      setDevice(tester, Brightness.light);
+      await openJournal(tester);
+      await tester.create();
+      await tester.tap(find.byType(QuillEditor));
+      await tester.pump();
+      await tester.write('Salt and wind');
+      final editor = tester.element(find.byType(QuillEditor));
+      final focus = FocusManager.instance.primaryFocus;
+
+      setDevice(tester, Brightness.dark);
+      await tester.pumpAndSettle();
+      expect(on(tester, find.byType(QuillEditor)), Brightness.dark);
+      // The very same editor, and the cursor is still in it.
+      expect(tester.element(find.byType(QuillEditor)), editor);
+      expect(FocusManager.instance.primaryFocus, focus);
+      await tester.write(' and rain');
+      expect(
+        find.textContaining('Salt and wind and rain', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.goBack();
+    });
+
+    testWidgets('of what is open above a page goes with it', (tester) async {
+      setDevice(tester, Brightness.light);
+      await openJournal(tester);
+      await tester.choose(find.byTooltip('Filter'));
+      final sheet = find.text('Quick notes');
+      showDialog<void>(
+        context: tester.element(sheet),
+        builder: (_) => const AlertDialog(content: Text('A question')),
+      ).ignore();
+      await tester.pumpAndSettle();
+
+      setDevice(tester, Brightness.dark);
+      await tester.pumpAndSettle();
+      expect(on(tester, sheet), Brightness.dark);
+      expect(on(tester, find.text('A question')), Brightness.dark);
+    });
+
+    testWidgets('that someone has chosen stays', (tester) async {
+      setDevice(tester, Brightness.light);
+      final test = await openJournal(tester);
+      await tester.finish(
+        () => test.appearance.change(const Appearance(theme: ThemeMode.light)),
+      );
+      setDevice(tester, Brightness.dark);
+      await tester.pumpAndSettle();
+      expect(on(tester, newEntry), Brightness.light);
+      // Also what the system draws around the page.
+      expect(
+        SystemChrome.latestStyle?.statusBarIconBrightness,
+        Brightness.dark,
+      );
+    });
+
+    testWidgets('is there before the journal is unlocked', (tester) async {
+      setDevice(tester, Brightness.light);
+      final test = await openJournal(tester);
+      await tester.finish(
+        () => test.appearance.change(
+          const Appearance(theme: ThemeMode.dark, size: ReadingSize.large),
+        ),
+      );
+      await tester.finish(test.vault.lock);
+      await tester.pumpWidget(const SizedBox.shrink());
+      // As after a restart.
+      test.appearance = (await tester.runAsync(
+        () => AppearanceSettings.load(test.appearanceFile),
+      ))!;
+      await tester.pumpApp(test);
+      final page = find.text('Your journal is locked');
+      expect(on(tester, page), Brightness.dark);
+      expect(
+        SystemChrome.latestStyle?.statusBarIconBrightness,
+        Brightness.light,
+      );
+    });
+
+    testWidgets('is no business of the journal or of sync', (tester) async {
+      final test = await openJournal(tester, {
+        'a': EntryContent(
+          kind: EntryKind.entry,
+          day: Day(2026, 9, 20),
+          title: 'By the sea',
+          body: plainText('We swam.'),
+        ),
+      });
+      Future<String> journal() async {
+        final meta = await tester.finish(
+          () => test.database.customSelect('SELECT * FROM meta').get(),
+        );
+        return '${await test.everything(tester)} '
+            '${[for (final row in meta) row.data]}';
+      }
+
+      final before = await journal();
+      final files = test.folder.listSync().map((file) => file.path).toSet();
+      await tester.finish(
+        () => test.appearance.change(
+          const Appearance(
+            theme: ThemeMode.dark,
+            font: ReadingFont.sansSerif,
+            size: ReadingSize.largest,
+          ),
+        ),
+      );
+      expect(await journal(), before);
+      expect(test.folder.listSync().map((file) => file.path).toSet(), files);
+      expect(
+        test.appearanceFile.readAsStringSync(),
+        '{"theme":"dark","font":"sansSerif","size":"largest"}',
+      );
+    });
+  });
 
   testWidgets('drops every page and dialog when it locks', (tester) async {
     final test = await TestVault.withJournal(tester);

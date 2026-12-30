@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/app.dart';
+import 'package:privatium/appearance/appearance_settings.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/sync/sync.dart';
@@ -33,11 +34,14 @@ const testPassword = 'a long enough password';
 
 /// A real vault in a temporary folder, for one widget test.
 final class TestVault {
-  TestVault._(this.vault, this.folder, this.biometrics);
+  TestVault._(this.vault, this.folder, this.biometrics, this.appearance);
 
   final Vault vault;
   final Directory folder;
   final FakeBiometricSeal biometrics;
+
+  /// As it would be after another start of the app, if a test loads it again.
+  AppearanceSettings appearance;
 
   /// The Google account of whoever uses the app. Nothing is in it yet.
   final account = FakeAccount(MemoryFolder()..now = DateTime.now().toUtc());
@@ -93,6 +97,9 @@ final class TestVault {
 
   File file(String name) => File('${folder.path}/$name');
 
+  /// Where [appearance] is kept.
+  File get appearanceFile => File('${folder.path}.appearance.json');
+
   /// What the app has open, to look at and to change behind its back.
   JournalDatabase get database => vault.database;
   Journal get journal => Journal(database);
@@ -134,7 +141,17 @@ final class TestVault {
         biometrics: biometrics,
         settings: quickArgon2,
       );
-      return TestVault._(vault, folder, biometrics);
+      // Next to the vault, and not in it.
+      final appearance = File('${folder.path}.appearance.json');
+      addTearDown(() {
+        if (appearance.existsSync()) appearance.deleteSync();
+      });
+      return TestVault._(
+        vault,
+        folder,
+        biometrics,
+        await AppearanceSettings.load(appearance),
+      );
     }))!;
     // The journal may still be open here, which its deletion doesn't mind.
     addTearDown(() => test.folder.deleteSync(recursive: true));
@@ -171,6 +188,7 @@ extension AppTester on WidgetTester {
         vault: test.vault,
         sync: test.sync,
         updater: test.updater,
+        appearance: test.appearance,
         end: test._end,
       ),
     );

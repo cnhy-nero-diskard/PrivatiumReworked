@@ -7,6 +7,8 @@ import 'package:flutter_quill/flutter_quill.dart'
     show FlutterQuillLocalizations;
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance/appearance.dart';
+import 'appearance/appearance_settings.dart';
 import 'screens/damaged_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/joining_screen.dart';
@@ -30,12 +32,14 @@ class PrivatiumApp extends StatefulWidget {
     required this.vault,
     required this.sync,
     required this.updater,
+    required this.appearance,
     this.end = _end,
   });
 
   final Vault vault;
   final Sync sync;
   final Updater updater;
+  final AppearanceSettings appearance;
 
   /// Ends the app without asking anyone. A test does something else here.
   final Future<void> Function() end;
@@ -192,9 +196,19 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {lockKeys: _lock},
+    child: ListenableBuilder(
+      listenable: widget.appearance,
+      builder: (context, _) => _app(widget.appearance.value),
+    ),
+  );
+
+  Widget _app(Appearance appearance) {
     final vault = widget.vault;
-    final app = ListenableBuilder(
+    final light = journalTheme(Brightness.light, appearance);
+    final dark = journalTheme(Brightness.dark, appearance);
+    return ListenableBuilder(
       listenable: vault,
       builder: (context, _) => MaterialApp(
         // A new key throws away every open page and dialog, so nothing that
@@ -202,8 +216,9 @@ class _PrivatiumAppState extends State<PrivatiumApp>
         key: ValueKey(vault.status),
         title: 'Privatium',
         debugShowCheckedModeBanner: false,
-        theme: journalTheme(Brightness.light),
-        darkTheme: journalTheme(Brightness.dark),
+        theme: light,
+        darkTheme: dark,
+        themeMode: appearance.theme,
         localizationsDelegates: const [FlutterQuillLocalizations.delegate],
         builder: (context, page) => AnnotatedRegion<SystemUiOverlayStyle>(
           value: systemBars(Theme.of(context)),
@@ -242,6 +257,5 @@ class _PrivatiumAppState extends State<PrivatiumApp>
         },
       ),
     );
-    return CallbackShortcuts(bindings: {lockKeys: _lock}, child: app);
   }
 }
