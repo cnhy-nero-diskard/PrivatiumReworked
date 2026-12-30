@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/entry.dart';
 import '../data/journal_database.dart';
+import 'dialogs.dart';
+import 'journal_theme.dart';
 import 'page_keys.dart';
 
 /// The text of an entry while it is being edited.
@@ -104,11 +106,16 @@ class RichTextEditor extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.scrollController,
+    this.isNote = false,
   });
 
   final RichTextController controller;
   final FocusNode focusNode;
   final ScrollController scrollController;
+
+  /// Whether this is a quick note. Those don't go with the font and the size that
+  /// were chosen for entries.
+  final bool isNote;
 
   @override
   Widget build(BuildContext context) => EscapeToPage(
@@ -120,7 +127,10 @@ class RichTextEditor extends StatelessWidget {
         scrollable: false,
         minHeight: 160,
         placeholder: 'Write something',
-        customStyles: _styles(context),
+        customStyles: _styles(
+          context,
+          isNote ? JournalStyle.of(context).forNotes : JournalStyle.of(context),
+        ),
         customShortcuts: {
           ..._withoutDialogs,
           // Quill keeps Escape to itself, but it is for the page. On a Mac it
@@ -179,17 +189,10 @@ class _DismissMenu extends ContextAction<DismissIntent> {
 
 /// Text that is made for reading, with headings a step up from it. Quill's own
 /// styles have huge headings, and colors that can't be read on a dark page.
-DefaultStyles _styles(BuildContext context) {
+DefaultStyles _styles(BuildContext context, JournalStyle style) {
   final colors = Theme.of(context).colorScheme;
-  final text = Theme.of(context).textTheme.bodyLarge!
-      .copyWith(color: colors.onSurface, letterSpacing: 0.2);
+  final text = style.prose;
   final faint = text.copyWith(color: colors.onSurfaceVariant);
-  final code = text.copyWith(
-    fontSize: 14,
-    // On Android and on macOS.
-    fontFamily: 'monospace',
-    fontFamilyFallback: const ['Menlo'],
-  );
 
   DefaultTextBlockStyle block(
     TextStyle style, {
@@ -203,11 +206,10 @@ DefaultStyles _styles(BuildContext context) {
     VerticalSpacing.zero,
     box,
   );
-  DefaultTextBlockStyle heading(double size) => block(
-    text.copyWith(fontSize: size, height: 1.3, fontWeight: FontWeight.w600),
-    above: 12,
-    below: 4,
-  );
+  DefaultTextBlockStyle heading(double size) =>
+      block(style.heading(size), above: 12, below: 4);
+  // For text that says itself how large it is.
+  TextStyle sized(double size) => TextStyle(fontSize: style.sizeOf(size));
 
   return DefaultStyles(
     paragraph: block(text),
@@ -239,12 +241,12 @@ DefaultStyles _styles(BuildContext context) {
       ),
     ),
     inlineCode: InlineCodeStyle(
-      style: code,
+      style: style.code,
       backgroundColor: colors.surfaceContainerHighest,
       radius: const Radius.circular(4),
     ),
     code: block(
-      code,
+      style.code,
       above: 4,
       below: 4,
       box: BoxDecoration(
@@ -257,6 +259,10 @@ DefaultStyles _styles(BuildContext context) {
       decoration: TextDecoration.underline,
     ),
     placeHolder: block(faint),
+    small: sized(12),
+    sizeSmall: sized(10),
+    sizeLarge: sized(18),
+    sizeHuge: sized(22),
   );
 }
 
@@ -272,8 +278,8 @@ Future<LinkMenuAction> _askAboutLink(
   String link, {
   required bool canRemove,
 }) async =>
-    await showModalBottomSheet<LinkMenuAction>(
-      context: context,
+    await showSheet<LinkMenuAction>(
+      context,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

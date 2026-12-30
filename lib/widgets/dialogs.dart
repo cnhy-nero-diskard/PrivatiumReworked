@@ -9,6 +9,66 @@ import 'private_text_field.dart';
 /// again would close the one below it.
 bool isOnTop(BuildContext context) => ModalRoute.of(context)!.isCurrent;
 
+/// Opens a sheet over the bottom of the page. It can be as high as the screen, for
+/// large text, and can be dragged away.
+Future<T?> showSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  builder: builder,
+);
+
+/// A question with two answers. After [no], everything is as it was.
+class Question extends StatelessWidget {
+  const Question({
+    super.key,
+    required this.title,
+    this.text,
+    required this.yes,
+    this.no = 'Cancel',
+    this.isDestructive = false,
+    required this.onYes,
+    required this.onNo,
+  });
+
+  final String title;
+  final String? text;
+  final String yes;
+  final String no;
+
+  /// Whether [yes] loses something for good. It has another color then.
+  final bool isDestructive;
+  final VoidCallback onYes;
+  final VoidCallback onNo;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(title),
+    content: switch (text) {
+      null => null,
+      final text => Text(text),
+    },
+    // Or large text would leave no room for the answers.
+    scrollable: true,
+    actions: [
+      TextButton(onPressed: onNo, child: Text(no)),
+      TextButton(
+        style: isDestructive
+            ? TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              )
+            : null,
+        onPressed: onYes,
+        child: Text(yes),
+      ),
+    ],
+  );
+}
+
 /// Asks whether to go ahead. Returns false if it is closed any other way.
 Future<bool> confirm(
   BuildContext context, {
@@ -16,22 +76,18 @@ Future<bool> confirm(
   String? text,
   required String yes,
   String no = 'Cancel',
+  bool isDestructive = false,
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: text == null ? null : Text(text),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(no),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(yes),
-          ),
-        ],
+      builder: (context) => Question(
+        title: title,
+        text: text,
+        yes: yes,
+        no: no,
+        isDestructive: isDestructive,
+        onYes: () => Navigator.of(context).pop(true),
+        onNo: () => Navigator.of(context).pop(false),
       ),
     ) ??
     false;

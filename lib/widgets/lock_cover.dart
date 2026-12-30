@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dialogs.dart';
 import 'page_keys.dart';
 
 /// What the journal has to be saved and hidden for.
@@ -97,13 +98,14 @@ class _LockCoverState extends State<LockCover> {
     final (title, now, button) = goal == Goal.lock
         ? ('Lock without saving?', 'lock', 'Lock')
         : ('Quit without saving?', 'quit', 'Quit');
-    return AlertDialog(
-      title: Text(title),
-      content: Text('$problem\n\nIf you $now now, your last changes are lost.'),
-      actions: [
-        TextButton(onPressed: widget.onStay, child: const Text('Stay')),
-        TextButton(onPressed: () => widget.onLeave(goal), child: Text(button)),
-      ],
+    return Question(
+      title: title,
+      text: '$problem\n\nIf you $now now, your last changes are lost.',
+      yes: button,
+      no: 'Stay',
+      isDestructive: true,
+      onYes: () => widget.onLeave(goal),
+      onNo: widget.onStay,
     );
   }
 

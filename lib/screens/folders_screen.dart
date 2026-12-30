@@ -56,6 +56,7 @@ class _FoldersScreenState extends State<FoldersScreen> with ActionState {
           : 'Its ${countOfEntries(item.entryCount)} will stay in your journal, '
                 'without a folder.',
       yes: 'Delete',
+      isDestructive: true,
     );
     if (sure) await run(() => widget.journal.deleteFolder(item.folder.id));
   }

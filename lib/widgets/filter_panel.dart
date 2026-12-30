@@ -10,6 +10,8 @@ import 'folder_colors.dart';
 import 'moods.dart';
 import 'named_list.dart';
 import 'page_keys.dart';
+import 'section.dart';
+import 'touch_feedback.dart';
 
 String _kindName(EntryKind kind) => switch (kind) {
   EntryKind.entry => 'Entries',
@@ -133,8 +135,10 @@ class _FilterPanelState extends State<FilterPanel> {
               tooltip: mood.label,
               icon: Icon(mood.icon),
               isSelected: _filter.moods.contains(mood),
-              onPressed: () =>
-                  _set(_filter.copyWith(moods: _toggled(_filter.moods, mood))),
+              onPressed: () {
+                selectionFeedback(context);
+                _set(_filter.copyWith(moods: _toggled(_filter.moods, mood)));
+              },
             ),
         ],
       ),
@@ -181,15 +185,7 @@ class _FilterPanelState extends State<FilterPanel> {
         padding: const EdgeInsets.only(top: 8),
         child: Row(
           children: [
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  name,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-            ),
+            Expanded(child: SectionTitle(name)),
             if (change != null)
               IconButton(
                 tooltip: 'Change ${name.toLowerCase()}',

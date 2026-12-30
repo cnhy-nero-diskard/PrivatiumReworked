@@ -7,6 +7,7 @@ import '../sync/sync.dart';
 import '../sync/sync_engine.dart';
 import 'action_state.dart';
 import 'dates.dart';
+import 'progress.dart';
 
 /// What sync is doing, or how the last one went, in a few words.
 String syncStatus(BuildContext context, Sync sync) {
@@ -116,15 +117,9 @@ class SyncIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => sync.isRunning
-      ? const SizedBox.square(
-          dimension: 24,
-          child: Padding(
-            padding: EdgeInsets.all(2),
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              semanticsLabel: 'Syncing',
-            ),
-          ),
+      ? const Padding(
+          padding: EdgeInsets.all(2),
+          child: WorkingIcon(label: 'Syncing'),
         )
       : Icon(sync.failure == null ? Icons.sync : Icons.sync_problem);
 }

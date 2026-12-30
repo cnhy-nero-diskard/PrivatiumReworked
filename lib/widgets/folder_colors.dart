@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The colors to choose from for a folder, all readable on light and dark.
+import 'touch_feedback.dart';
+
+/// The colors to choose from for a folder. The journal keeps these, and
+/// [folderColorOn] makes sure that they can be seen.
 const folderColors = {
   'Green': 0x43a047,
   'Teal': 0x00897b,
@@ -15,6 +18,23 @@ const folderColors = {
   'Grey': 0x757575,
 };
 
+/// [color] on a page with these [colors]. It gets some of their ink if it would
+/// be too close to the paper, also that of a dialog.
+Color folderColorOn(ColorScheme colors, int color) {
+  final chosen = Color(0xff000000 | color);
+  var shown = chosen;
+  for (var ink = 0.1; _contrast(shown, colors.surfaceContainerHigh) < 3;) {
+    shown = Color.lerp(chosen, colors.onSurface, ink)!;
+    ink += 0.1;
+  }
+  return shown;
+}
+
+double _contrast(Color one, Color other) {
+  final lights = [one.computeLuminance(), other.computeLuminance()]..sort();
+  return (lights.last + 0.05) / (lights.first + 0.05);
+}
+
 /// A folder in its own color.
 class FolderIcon extends StatelessWidget {
   const FolderIcon(this.color, {super.key, this.size});
@@ -23,8 +43,11 @@ class FolderIcon extends StatelessWidget {
   final double? size;
 
   @override
-  Widget build(BuildContext context) =>
-      Icon(Icons.folder, color: Color(0xff000000 | color), size: size);
+  Widget build(BuildContext context) => Icon(
+    Icons.folder,
+    color: folderColorOn(Theme.of(context).colorScheme, color),
+    size: size,
+  );
 }
 
 /// A choice from [folderColors], and the [color] there is now if it isn't one
@@ -40,22 +63,28 @@ class FolderColorPicker extends StatelessWidget {
   final ValueChanged<int> onChanged;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    children: [
-      for (final MapEntry(key: name, value: each) in {
-        if (!folderColors.containsValue(color)) 'Now': color,
-        ...folderColors,
-      }.entries)
-        IconButton(
-          tooltip: name,
-          isSelected: each == color,
-          icon: Icon(Icons.circle, color: Color(0xff000000 | each)),
-          selectedIcon: Icon(
-            Icons.check_circle,
-            color: Color(0xff000000 | each),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      children: [
+        for (final MapEntry(key: name, value: each) in {
+          if (!folderColors.containsValue(color)) 'Now': color,
+          ...folderColors,
+        }.entries)
+          IconButton(
+            tooltip: name,
+            isSelected: each == color,
+            icon: Icon(Icons.circle, color: folderColorOn(colors, each)),
+            selectedIcon: Icon(
+              Icons.check_circle,
+              color: folderColorOn(colors, each),
+            ),
+            onPressed: () {
+              selectionFeedback(context);
+              onChanged(each);
+            },
           ),
-          onPressed: () => onChanged(each),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }

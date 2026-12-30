@@ -6,6 +6,7 @@ import '../data/journal_database.dart';
 import 'action_state.dart';
 import 'dates.dart';
 import 'entry_tile.dart';
+import 'journal_theme.dart';
 import 'named_list.dart';
 import 'page_keys.dart';
 import 'row_focus.dart';
@@ -156,14 +157,12 @@ class _EntryListState extends State<EntryList> {
 class InList extends StatelessWidget {
   const InList({super.key, required this.child});
 
-  static const _width = 720.0;
-
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Center(
     heightFactor: 1,
-    child: SizedBox(width: _width, child: child),
+    child: SizedBox(width: PageWidth.reading, child: child),
   );
 }
 

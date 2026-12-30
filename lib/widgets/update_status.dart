@@ -10,6 +10,9 @@ import '../updates/update_download.dart';
 import '../updates/update_note.dart';
 import '../updates/updater.dart';
 import 'action_state.dart';
+import 'notice_card.dart';
+import 'progress.dart';
+import 'section.dart';
 
 /// Only a phone gets and installs an update by itself. The app on a Mac is
 /// replaced by hand.
@@ -144,7 +147,8 @@ class UpdateProgress extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        LinearProgressIndicator(
+        WorkingBar(
+          label: 'Getting the update',
           value: arrived == 0 || hasArrived ? null : arrived / update.size,
         ),
         Text(
@@ -178,31 +182,18 @@ class NewsCard extends StatelessWidget {
     builder: (context, _) {
       final news = updater.news;
       if (news.isEmpty) return const SizedBox.shrink();
-      return Card.outlined(
-        margin: const EdgeInsets.only(bottom: 16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              Text(
-                'Privatium is now version ${updater.installed!.version}',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              for (final (:version, :news) in news) ...[
-                // Only if someone has skipped one.
-                if (updater.news.length > 1)
-                  Text(
-                    'New in $version',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                Text(news),
-              ],
-              TextButton(onPressed: updater.closeNews, child: const Text('OK')),
-            ],
-          ),
-        ),
+      return NoticeCard(
+        title: 'Privatium is now version ${updater.installed!.version}',
+        actions: [
+          TextButton(onPressed: updater.closeNews, child: const Text('OK')),
+        ],
+        children: [
+          for (final (:version, :news) in news) ...[
+            // Only if someone has skipped one.
+            if (updater.news.length > 1) SectionTitle('New in $version'),
+            Text(news),
+          ],
+        ],
       );
     },
   );
@@ -225,50 +216,31 @@ class UpdateCard extends StatelessWidget {
       if (update == null || !updater.isOffered) return const SizedBox.shrink();
       final hasBegun =
           updater.isDownloading || updater.isWanted || updater.isReady;
-      return Card.outlined(
-        margin: const EdgeInsets.only(bottom: 16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              Text(
-                updateStatus(updater),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              // The page has all of it.
-              if (!hasBegun && update.news.isNotEmpty)
-                Text(update.news, maxLines: 6, overflow: TextOverflow.ellipsis),
-              if (!hasBegun && canGetUpdates) Text(sizeText(update.size)),
-              if (updater.isDownloading)
-                UpdateProgress(update: update, arrived: updater.arrived),
-              OverflowBar(
-                spacing: 8,
-                children: [
-                  FilledButton.tonal(
-                    onPressed: () {
-                      if (canGetUpdates && !hasBegun) {
-                        unawaited(updater.download());
-                      }
-                      onOpen();
-                    },
-                    child: Text(switch (hasBegun) {
-                      _ when !canGetUpdates => 'How to update',
-                      true => 'Show',
-                      false => 'Update',
-                    }),
-                  ),
-                  if (!updater.isDownloading)
-                    TextButton(
-                      onPressed: updater.later,
-                      child: const Text('Later'),
-                    ),
-                ],
-              ),
-            ],
+      return NoticeCard(
+        title: updateStatus(updater),
+        actions: [
+          FilledButton.tonal(
+            onPressed: () {
+              if (canGetUpdates && !hasBegun) unawaited(updater.download());
+              onOpen();
+            },
+            child: Text(switch (hasBegun) {
+              _ when !canGetUpdates => 'How to update',
+              true => 'Show',
+              false => 'Update',
+            }),
           ),
-        ),
+          if (!updater.isDownloading)
+            TextButton(onPressed: updater.later, child: const Text('Later')),
+        ],
+        children: [
+          // The page has all of it.
+          if (!hasBegun && update.news.isNotEmpty)
+            Text(update.news, maxLines: 6, overflow: TextOverflow.ellipsis),
+          if (!hasBegun && canGetUpdates) Text(sizeText(update.size)),
+          if (updater.isDownloading)
+            UpdateProgress(update: update, arrived: updater.arrived),
+        ],
       );
     },
   );

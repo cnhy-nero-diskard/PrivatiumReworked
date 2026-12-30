@@ -7,6 +7,7 @@ import '../imports/supabase.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/private_text_field.dart';
+import '../widgets/progress.dart';
 import '../widgets/screen.dart';
 import 'import_preview_screen.dart';
 
@@ -99,7 +100,10 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
       ),
       if (problem case final problem?) ProblemText(problem),
       if (_progress case (:final done, :final all)?) ...[
-        LinearProgressIndicator(value: all == 0 ? null : done / all),
+        WorkingBar(
+          label: 'Reading your old journal',
+          value: all == 0 ? null : done / all,
+        ),
         Text(
           'Opened $done of $all texts. This can take a few minutes. Keep '
           'Privatium open until then.',

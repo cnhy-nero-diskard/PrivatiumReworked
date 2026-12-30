@@ -6,8 +6,10 @@ import '../updates/updater.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/progress.dart';
 import '../widgets/quit_guard.dart';
 import '../widgets/screen.dart';
+import '../widgets/section.dart';
 import '../widgets/update_status.dart';
 
 /// What there is to know about a newer version of the app, and how to get it.
@@ -107,31 +109,29 @@ class _UpdateScreenState extends State<UpdateScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final heading = Theme.of(context).textTheme.titleMedium;
-    return ListenableBuilder(
-      listenable: _updater,
-      builder: (context, _) => NarrowPage(
-        appBar: AppBar(title: const Text('Update')),
-        title: updateStatus(_updater),
-        text: _text,
-        children: [
-          if (canGetUpdates && _updater.update != null) ..._steps,
-          if (_updater.update case final update?
-              when update.news.isNotEmpty) ...[
-            Text("What's new", style: heading),
-            Text(update.news),
-          ],
-          Text('How to update by hand', style: heading),
-          Text(updateByHand),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _updater,
+    builder: (context, _) => NarrowPage(
+      appBar: AppBar(title: const Text('Update')),
+      title: updateStatus(_updater),
+      text: _text,
+      children: [
+        if (canGetUpdates && _updater.update != null) ..._steps,
+        if (_updater.update case final update? when update.news.isNotEmpty) ...[
+          const SectionTitle("What's new"),
+          Text(update.news),
         ],
-      ),
-    );
-  }
+        const SectionTitle('How to update by hand'),
+        Text(updateByHand),
+      ],
+    ),
+  );
 
   /// What there is to press.
   List<Widget> get _steps {
-    if (_updater.installing != null) return const [LinearProgressIndicator()];
+    if (_updater.installing != null) {
+      return const [WorkingBar(label: 'Installing')];
+    }
     if (_updater.isDownloading) {
       return [
         UpdateProgress(update: _updater.update!, arrived: _updater.arrived),

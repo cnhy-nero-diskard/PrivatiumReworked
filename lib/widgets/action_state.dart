@@ -13,6 +13,7 @@ import '../vault/biometric_seal.dart';
 import '../vault/journal_copy.dart';
 import '../vault/keyring.dart';
 import '../vault/recovery_code.dart';
+import 'progress.dart';
 
 /// For a page with buttons that can fail or take a while.
 mixin ActionState<T extends StatefulWidget> on State<T> {
@@ -164,15 +165,7 @@ class ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton(
     onPressed: busy ? null : onPressed,
-    child: busy
-        ? const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              semanticsLabel: 'Working',
-            ),
-          )
-        : Text(label),
+    child: busy ? const WorkingIcon(label: 'Working') : Text(label),
   );
 }
 

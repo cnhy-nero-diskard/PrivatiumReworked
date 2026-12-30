@@ -15,6 +15,7 @@ import '../widgets/action_state.dart';
 import '../widgets/dates.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/folder_colors.dart';
+import '../widgets/journal_theme.dart';
 import '../widgets/moods.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
@@ -423,6 +424,7 @@ class _EntryEditorState extends State<_EntryEditor>
       title: 'Leave without saving?',
       text: '$problem\n\nIf you leave now, your last changes are lost.',
       yes: 'Leave',
+      isDestructive: true,
       no: 'Stay',
     );
     _asking = false;
@@ -440,6 +442,7 @@ class _EntryEditorState extends State<_EntryEditor>
       title: _isNote ? 'Delete this note?' : 'Delete this entry?',
       text: "It can't be brought back.",
       yes: 'Delete',
+      isDestructive: true,
     );
     _askingToDelete = false;
     if (!mounted) return;
@@ -572,7 +575,7 @@ class _EntryEditorState extends State<_EntryEditor>
           constraints: BoxConstraints(minHeight: space.maxHeight),
           padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: PageWidth.reading),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -586,7 +589,9 @@ class _EntryEditorState extends State<_EntryEditor>
                   label: _isNote ? "What's on your mind?" : 'Title',
                   words: true,
                   plain: true,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: _isNote
+                      ? Theme.of(context).textTheme.titleLarge
+                      : JournalStyle.of(context).title,
                   // Opening an entry to read it shouldn't open the keyboard.
                   autofocus: widget.isNew,
                   onDone: showBody ? _bodyFocus.requestFocus : _leave,
@@ -605,6 +610,7 @@ class _EntryEditorState extends State<_EntryEditor>
                     controller: widget.body,
                     focusNode: _bodyFocus,
                     scrollController: _scroll,
+                    isNote: _isNote,
                   ),
               ],
             ),

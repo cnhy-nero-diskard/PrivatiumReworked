@@ -5,6 +5,7 @@ import '../data/journal.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dates.dart';
 import '../widgets/folder_colors.dart';
+import '../widgets/journal_theme.dart';
 import '../widgets/named_list.dart';
 import '../widgets/page_keys.dart';
 
@@ -87,7 +88,7 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
         appBar: AppBar(title: const Text('Import')),
         body: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: PageWidth.list),
             child: Column(
               children: [
                 Expanded(

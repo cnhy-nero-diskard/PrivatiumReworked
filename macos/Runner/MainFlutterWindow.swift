@@ -37,6 +37,23 @@ class MainFlutterWindow: NSWindow {
         }
       }
 
+    // The Dart side is lib/widgets/motion.dart.
+    let motion = FlutterMethodChannel(name: "privatium/motion", binaryMessenger: messenger)
+    motion.setMethodCallHandler { call, result in
+      call.method == "reducesMotion"
+        ? result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        : result(FlutterMethodNotImplemented)
+    }
+    // For as long as the app runs, like the window.
+    _ = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil, queue: .main
+    ) { _ in
+      motion.invokeMethod(
+        "reducesMotion",
+        arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
     super.awakeFromNib()
   }
 
