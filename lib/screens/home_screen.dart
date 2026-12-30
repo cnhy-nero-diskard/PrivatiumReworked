@@ -1,27 +1,38 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../appearance/appearance_settings.dart';
 import '../data/columns.dart';
+import '../data/day.dart';
 import '../data/entry_browser.dart';
 import '../data/entry_draft.dart';
 import '../data/entry_filter.dart';
+import '../data/ids.dart';
 import '../data/journal.dart';
+import '../data/journal_calendar.dart';
+import '../data/journal_database.dart';
 import '../sync/sync.dart';
 import '../updates/updater.dart';
 import '../vault/drafts.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/calendar_bar.dart';
+import '../widgets/dates.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/empty_message.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/filter_panel.dart';
+import '../widgets/journal_theme.dart';
+import '../widgets/kept.dart';
 import '../widgets/named_list.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
+import '../widgets/progress.dart';
 import '../widgets/row_focus.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/update_status.dart';
@@ -63,9 +74,16 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final _journal = Journal(widget.vault.database);
   late final _browser = EntryBrowser(_journal);
+  late final _calendar = JournalCalendar(_journal, _browser);
+
+  /// What is in view: all that gets through the filter, or one day of that.
+  EntryResults get _results => _calendar.results ?? _browser;
+  late final _changes = Listenable.merge([_browser, _calendar]);
+  final _all = ListPlace();
+  final _oneDay = ListPlace();
+  ListPlace get _place => _calendar.day == null ? _all : _oneDay;
   final _words = TextEditingController();
   final _wordsFocus = FocusNode();
-  final _listFocus = FocusNode();
   late final _pageFocus = FocusScopeNode(onKeyEvent: _onKey);
   final _scaffold = GlobalKey<ScaffoldState>();
 
@@ -111,10 +129,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _calendar.dispose();
     _browser.dispose();
     _words.dispose();
     _wordsFocus.dispose();
-    _listFocus.dispose();
+    _all.dispose();
+    _oneDay.dispose();
+    _opened?.focus.dispose();
     _pageFocus.dispose();
     super.dispose();
   }
@@ -124,8 +145,51 @@ class _HomeScreenState extends State<HomeScreen> {
     openPage(context, page);
   }
 
-  void _create(EntryKind kind) =>
-      _open(EntryScreen.create(vault: _vault, journal: _journal, kind: kind));
+  /// The entry that is next to the list, or instead of it in a narrow window. On
+  /// a phone, an entry has a page of its own.
+  _OpenEntry? _opened;
+
+  /// Counts what was asked for, so that only the last of it happens.
+  int _turn = 0;
+
+  void _create(EntryKind kind) => isTouch(context)
+      ? _open(EntryScreen.create(vault: _vault, journal: _journal, kind: kind))
+      : _replaceOpened(_OpenEntry(newRecordId(), kind: kind));
+
+  void _openEntry(EntryListItem entry) {
+    if (isTouch(context)) {
+      _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id));
+    } else if (_opened case final opened? when opened.id == entry.id) {
+      _turn++;
+      opened.focus.requestFocus();
+    } else {
+      _replaceOpened(_OpenEntry(entry.id));
+    }
+  }
+
+  /// Opens [next], or nothing, in the place of what is open. That is saved first,
+  /// and stays if someone says so. It says whether [next] is there now. If that is
+  /// nothing, the focus goes back [toList].
+  Future<bool> _replaceOpened(_OpenEntry? next, {bool toList = true}) async {
+    final turn = ++_turn;
+    final opened = _opened;
+    final mayGo = await opened?.page.currentState?.leave() ?? true;
+    if (!mounted || !mayGo || turn != _turn) {
+      next?.focus.dispose();
+      return false;
+    }
+    setState(() => _opened = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Its page has used it until now, and that of the next only does now.
+      opened?.focus.dispose();
+      if (!mounted || _opened != next) return;
+      if (next != null) return next.focus.requestFocus();
+      if (opened != null && toList) _place.focusRow(opened.id);
+    });
+    return true;
+  }
+
+  Future<bool> _closeOpened() => _replaceOpened(null);
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
@@ -147,9 +211,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (isTouch(context)) _wordsFocus.unfocus();
   }
 
-  void _search() {
+  Future<void> _search() async {
     if (isTouch(context)) setState(() => _searching = true);
     _scaffold.currentState?.closeDrawer();
+    if (_opened != null && _panes!.list == 0) {
+      if (!await _replaceOpened(null, toList: false)) return;
+      // Nothing in the list can have the focus until it is there again.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     _wordsFocus.requestFocus();
     // To type something else right away.
     _words.selection = TextSelection(
@@ -164,16 +234,38 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_searching) setState(() => _searching = false);
   }
 
+  /// Shows everything there is.
   void _clear() {
+    _calendar.leaveDay();
     _words.clear();
     _browser.filter = const EntryFilter();
   }
 
   void _clearFilters() => _browser.filter = _browser.filter.onlyWords;
 
+  void _findDay(Day day) => _calendar.show(weekOf(context, day));
+
+  /// What the list goes back to from a day.
+  String get _allResults =>
+      _browser.filter.isEmpty ? 'Back to all entries' : 'Back to results';
+
+  /// Leaves what is on top of the list: first the search that is being typed, then
+  /// a day and its calendar, and at last the entry next to it.
+  void _goBack() {
+    if (_words.text.isNotEmpty || _searching || _wordsFocus.hasFocus) {
+      _stopSearching();
+    } else if (_calendar.day != null) {
+      _calendar.leaveDay();
+    } else if (_calendar.week != null) {
+      _calendar.close();
+    } else if (_opened != null) {
+      _closeOpened();
+    }
+  }
+
   /// Goes from the search to what it found.
   void _goToList() =>
-      isTouch(context) ? _wordsFocus.unfocus() : RowFocus.enter(_listFocus);
+      isTouch(context) ? _wordsFocus.unfocus() : RowFocus.enter(_place.focus);
 
   late final _lineDown = _LineDownAction(_goToList);
 
@@ -184,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
         event.logicalKey != LogicalKeyboardKey.arrowDown) {
       return KeyEventResult.ignored;
     }
-    RowFocus.enter(_listFocus);
+    RowFocus.enter(_place.focus);
     return KeyEventResult.handled;
   }
 
@@ -195,29 +287,38 @@ class _HomeScreenState extends State<HomeScreen> {
   final _syncKeys = command(LogicalKeyboardKey.keyR);
 
   @override
-  Widget build(BuildContext context) => PageKeys(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _changes,
+    builder: (context, _) => PrimaryScrollController(
+      // For the keys that scroll a page, whatever has the focus.
+      controller: _place.scroll,
+      child: _page(context),
+    ),
+  );
+
+  Widget _page(BuildContext context) => PageKeys(
     keys: {
       _searchKeys: _search,
       _entryKeys: () => _create(EntryKind.entry),
       _noteKeys: () => _create(EntryKind.quickNote),
       _settingsKeys: _openSettings,
       _syncKeys: _sync.sync,
+      if (_opened != null)
+        backKeys: _closeOpened
+      else if (_calendar.day != null)
+        backKeys: _calendar.leaveDay,
     },
-    onEscape: _stopSearching,
+    onEscape: _goBack,
     focus: _pageFocus,
-    child: ListenableBuilder(
-      listenable: _browser,
-      builder: (context, _) =>
-          isTouch(context) ? _forTouch(context) : _forPointer(context),
-    ),
+    child: isTouch(context) ? _forTouch(context) : _forPointer(context),
   );
 
   // For a device to tap on
 
   Widget _forTouch(BuildContext context) => PopScope(
-    canPop: !_searching,
+    canPop: !_searching && _calendar.week == null && _calendar.day == null,
     onPopInvokedWithResult: (popped, _) {
-      if (!popped) _stopSearching();
+      if (!popped) _goBack();
     },
     child: Scaffold(
       // Only there for the color of the status bar.
@@ -230,12 +331,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: SafeArea(
                 top: false,
                 bottom: false,
-                child: RefreshIndicator(
-                  onRefresh: _sync.sync,
-                  notificationPredicate: (scroll) =>
-                      _sync.isOn && defaultScrollNotificationPredicate(scroll),
-                  child: _list(title: _title),
-                ),
+                child: _timeline(title: _title),
               ),
             ),
             // Not a bar of the Scaffold, which stays behind the keyboard.
@@ -247,8 +343,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     // The keyboard leaves no room for it on a phone that lies
                     // on its side.
-                    if (!_browser.filter.isEmpty && space.maxHeight > 240)
-                      _summary,
+                    if (_hasSummary && space.maxHeight > 240) _summary,
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: Row(children: _searching ? _searchBar : _buttons),
@@ -315,16 +410,20 @@ class _HomeScreenState extends State<HomeScreen> {
       icon: const Icon(Icons.search),
       onPressed: _search,
     ),
+    const Spacer(),
     IconButton(
       tooltip: 'New quick note',
+      style: _noteButton(context),
       icon: const Icon(Icons.sticky_note_2_outlined),
       onPressed: () => _create(EntryKind.quickNote),
     ),
-    const Spacer(),
+    const SizedBox(width: Gap.small),
     FloatingActionButton(
       heroTag: null,
       tooltip: 'New entry',
       elevation: 0,
+      backgroundColor: Theme.of(context).colorScheme.primary,
+      foregroundColor: Theme.of(context).colorScheme.onPrimary,
       onPressed: () => _create(EntryKind.entry),
       child: const Icon(Icons.edit_outlined),
     ),
@@ -351,14 +450,32 @@ class _HomeScreenState extends State<HomeScreen> {
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _filters,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Not above what scrolls. On a phone that lies on its side,
+                    // there is little enough room for that.
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Gap.small),
+                      child: Semantics(
+                        container: true,
+                        header: true,
+                        child: Text(
+                          'Filters',
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                      ),
+                    ),
+                    _filters,
+                  ],
+                ),
               ),
             ),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
               child: ListenableBuilder(
-                listenable: _browser,
+                listenable: _changes,
                 // Below each other when the text is large.
                 builder: (context, _) => Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -367,14 +484,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       onPressed: _browser.filter.count == 0
                           ? null
                           : _clearFilters,
-                      child: const Text('Clear'),
+                      child: const Text('Clear filters'),
                     ),
                     FilledButton(
                       onPressed: Navigator.of(context).pop,
-                      child: Text(switch (_browser.total) {
-                        0 => 'Show 0 entries',
-                        final total => 'Show ${countOfEntries(total)}',
-                      }),
+                      child: Text(
+                        'Show ${numberOfEntries(_results.total, _browser.filter.kind)}',
+                      ),
                     ),
                   ],
                 ),
@@ -388,75 +504,210 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // For a pointer and a keyboard
 
-  Widget _forPointer(BuildContext context) {
-    final width = MediaQuery.widthOf(context);
-    final hasRoom = width >= 720;
-    const newEntry = Icon(Icons.edit_outlined);
-    return Scaffold(
-      key: _scaffold,
-      drawer: hasRoom ? null : Drawer(child: _sidebar(context)),
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (hasRoom) SizedBox(width: 280, child: _sidebar(context)),
-            Expanded(
-              child: Column(
-                children: [
-                  InList(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          if (!hasRoom)
-                            _filterButton(
-                              () => _scaffold.currentState!.openDrawer(),
-                            ),
-                          Expanded(child: _searchField),
-                          IconButton(
-                            tooltip: withKeys(
-                              context,
-                              'New quick note',
-                              _noteKeys,
-                            ),
-                            icon: const Icon(Icons.sticky_note_2_outlined),
-                            onPressed: () => _create(EntryKind.quickNote),
-                          ),
-                          Tooltip(
-                            message: withKeys(context, 'New entry', _entryKeys),
-                            child: width >= 480
-                                ? FilledButton.icon(
-                                    icon: newEntry,
-                                    label: const Text('New entry'),
-                                    onPressed: () => _create(EntryKind.entry),
-                                  )
-                                : IconButton.filled(
-                                    icon: newEntry,
-                                    onPressed: () => _create(EntryKind.entry),
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (!_browser.filter.isEmpty) InList(child: _summary),
-                  Expanded(child: _list()),
-                ],
+  /// Where everything is right now.
+  _Panes? _panes;
+
+  /// Whether to have the filters next to the list, if there is room for them.
+  bool _wantsSidebar = true;
+
+  Widget _forPointer(BuildContext context) => LayoutBuilder(
+    builder: (context, window) {
+      final opened = _opened;
+      final panes = _panes = _Panes.of(
+        context,
+        window.maxWidth,
+        hasEntry: opened != null,
+        wantsSidebar: _wantsSidebar,
+      );
+      // What is hidden keeps the width that it would have, so that it is still
+      // the same when it comes back.
+      final listWidth = panes.list == 0 ? panes.rest : panes.list;
+      return Scaffold(
+        key: _scaffold,
+        drawer: panes.hasRoomForSidebar
+            ? null
+            : Drawer(child: _sidebar(context, isInDrawer: true)),
+        body: SafeArea(
+          // All of them stay the same while the window changes.
+          child: Stack(
+            children: [
+              if (panes.sidebar > 0)
+                Positioned(
+                  key: const ValueKey('sidebar'),
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: panes.sidebar,
+                  child: _sidebar(context, isInDrawer: false),
+                ),
+              Positioned(
+                key: const ValueKey('list'),
+                left: panes.sidebar,
+                top: 0,
+                bottom: 0,
+                width: listWidth,
+                child: Kept(
+                  isShown: panes.list > 0,
+                  child: _listPane(context, panes, listWidth),
+                ),
+              ),
+              if (opened != null)
+                Positioned(
+                  key: ObjectKey(opened),
+                  left: panes.sidebar + panes.list,
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  child: _entryPane(context, opened, isAlone: panes.list == 0),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _entryPane(
+    BuildContext context,
+    _OpenEntry opened, {
+    required bool isAlone,
+  }) => DecoratedBox(
+    position: DecorationPosition.foreground,
+    decoration: BoxDecoration(
+      border: isAlone
+          ? null
+          : BorderDirectional(
+              start: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
               ),
             ),
-          ],
+    ),
+    child: PageKeys(
+      keys: {backKeys: _closeOpened},
+      onEscape: _closeOpened,
+      focus: opened.focus,
+      // The keys that scroll a page are for the list, unless this has the focus.
+      child: PrimaryScrollController.none(
+        child: FocusTraversalGroup(
+          child: switch (opened.kind) {
+            null => EntryScreen.open(
+              key: opened.page,
+              vault: _vault,
+              journal: _journal,
+              id: opened.id,
+              pane: EntryPane(isAlone: isAlone, onClose: _closeOpened),
+            ),
+            final kind => EntryScreen.create(
+              key: opened.page,
+              vault: _vault,
+              journal: _journal,
+              kind: kind,
+              id: opened.id,
+              pane: EntryPane(isAlone: isAlone, onClose: _closeOpened),
+            ),
+          },
         ),
       ),
+    ),
+  );
+
+  /// The search, the buttons to write, and the list below them.
+  Widget _listPane(BuildContext context, _Panes panes, double width) {
+    const newEntry = Icon(Icons.edit_outlined);
+    final colors = Theme.of(context).colorScheme;
+    // Next to an entry, there is just enough room.
+    final isTight = width < 480;
+    return Column(
+      children: [
+        InList(
+          child: Padding(
+            padding: isTight
+                ? const EdgeInsets.all(Gap.small)
+                : const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
+              spacing: isTight ? Gap.tiny : Gap.small,
+              children: [
+                if (!panes.hasRoomForSidebar)
+                  _filterButton(() => _scaffold.currentState!.openDrawer())
+                else if (!_wantsSidebar)
+                  _filterButton(
+                    () => setState(() => _wantsSidebar = true),
+                    name: 'Show sidebar',
+                    icon: Icons.view_sidebar_outlined,
+                  ),
+                Expanded(child: _searchField),
+                IconButton(
+                  tooltip: withKeys(context, 'New quick note', _noteKeys),
+                  style: _noteButton(context),
+                  icon: const Icon(Icons.sticky_note_2_outlined),
+                  onPressed: () => _create(EntryKind.quickNote),
+                ),
+                Tooltip(
+                  message: withKeys(context, 'New entry', _entryKeys),
+                  child: isTight
+                      ? IconButton(
+                          style: IconButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.onPrimary,
+                          ),
+                          icon: newEntry,
+                          onPressed: () => _create(EntryKind.entry),
+                        )
+                      : FilledButton.icon(
+                          icon: newEntry,
+                          label: const Text('New entry'),
+                          onPressed: () => _create(EntryKind.entry),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_hasSummary) InList(child: _summary),
+        Expanded(child: _timeline()),
+      ],
     );
   }
 
-  Widget _sidebar(BuildContext context) => Material(
+  Widget _sidebar(BuildContext context, {required bool isInDrawer}) => Material(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
     child: Column(
       children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            Gap.medium,
+            Gap.small,
+            Gap.small,
+            0,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(
+                    'Privatium',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+              ),
+              if (isInDrawer)
+                // Where the other one is, so that nothing jumps.
+                const SizedBox(height: kMinInteractiveDimension)
+              else
+                IconButton(
+                  tooltip: 'Hide sidebar',
+                  icon: const Icon(Icons.view_sidebar_outlined),
+                  onPressed: () => setState(() => _wantsSidebar = false),
+                ),
+            ],
+          ),
+        ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            primary: false,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: _filters,
           ),
         ),
@@ -504,16 +755,32 @@ class _HomeScreenState extends State<HomeScreen> {
     onTags: _openTags,
   );
 
-  Widget get _summary =>
-      FilterSummary(browser: _browser, onClear: _clearFilters);
+  bool get _hasSummary => !_browser.filter.isEmpty || _calendar.day != null;
 
-  Widget _filterButton(VoidCallback onPressed) {
+  Widget get _summary => FilterSummary(
+    browser: _browser,
+    total: _results.total,
+    onClear: _clearFilters,
+  );
+
+  /// On the paper of a note, as they are in the list.
+  ButtonStyle _noteButton(BuildContext context) => IconButton.styleFrom(
+    backgroundColor: JournalStyle.of(context).note,
+    foregroundColor: JournalStyle.of(context).noteEdge,
+  );
+
+  /// What is behind it is on, even if nobody sees that.
+  Widget _filterButton(
+    VoidCallback onPressed, {
+    String name = 'Filter',
+    IconData icon = Icons.filter_list,
+  }) {
     final count = _browser.filter.count;
     return IconButton(
-      tooltip: 'Filter',
+      tooltip: name,
       icon: Semantics(
         // Or a screen reader would only say the number.
-        label: count > 0 ? 'Filter, $count on' : null,
+        label: count > 0 ? '$name, $count on' : null,
         excludeSemantics: true,
         // The icon doesn't get larger with the text, so the number shouldn't
         // either.
@@ -521,7 +788,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Badge.count(
             count: count,
             isLabelVisible: count > 0,
-            child: const Icon(Icons.filter_list),
+            child: Icon(icon),
           ),
         ),
       ),
@@ -549,21 +816,141 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  Widget _list({Widget? title}) => EntryList(
-    browser: _browser,
-    focus: _listFocus,
-    onOpen: (entry) =>
-        _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id)),
-    onClear: _clear,
-    empty: ListenableBuilder(
-      listenable: _sync,
-      builder: (context, _) => Text(
-        _sync.isRunning && _sync.lastDone == null
-            ? 'Getting your journal from Google Drive…'
-            : 'Your journal is open, and still empty.',
-        textAlign: TextAlign.center,
-      ),
+  /// The list, below the calendar if that is open. While someone looks at one
+  /// day, the list with all of them waits behind it, just as it was.
+  Widget _timeline({Widget? title}) => LayoutBuilder(
+    builder: (context, space) => Column(
+      children: [
+        if (_calendar.week != null || _calendar.day != null)
+          ConstrainedBox(
+            // Also in a very small window, half of it is for the list.
+            constraints: BoxConstraints(maxHeight: space.maxHeight / 2),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                children: [
+                  // Not while the keyboard takes nearly all of the screen.
+                  if (_calendar.week != null && space.maxHeight > 160)
+                    CalendarBar(calendar: _calendar, onClose: _calendar.close),
+                  if (_calendar.day case final day?)
+                    DayHeading(
+                      day: day,
+                      back: _allResults,
+                      onBack: _calendar.leaveDay,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          // The same one with and without a calendar above it.
+          key: const ValueKey('list'),
+          child: Stack(
+            children: [
+              Kept(
+                isShown: _calendar.day == null,
+                child: RefreshIndicator(
+                  onRefresh: _sync.sync,
+                  notificationPredicate: (scroll) =>
+                      isTouch(context) &&
+                      _sync.isOn &&
+                      defaultScrollNotificationPredicate(scroll),
+                  child: _list(title: title),
+                ),
+              ),
+              if (_calendar.day case final day?)
+                EntryList(
+                  // Every day starts at its top.
+                  key: ObjectKey(_calendar.results),
+                  results: _calendar.results!,
+                  place: _oneDay,
+                  onOpen: _openEntry,
+                  onFindDay: null,
+                  openId: _opened?.id,
+                  empty: _nothingOn(day),
+                ),
+            ],
+          ),
+        ),
+      ],
     ),
+  );
+
+  Widget _nothingOn(Day day) => EmptyMessage(
+    icon: const Icon(Icons.event_busy_outlined),
+    title: 'Nothing on ${shortDayText(context, day)}',
+    text: _browser.filter.isEmpty
+        ? 'No entry and no quick note is about that day.'
+        : 'Nothing of that day gets through the search and the filters.',
+  );
+
+  /// What to say when the list has nothing in it.
+  Widget get _empty => _browser.shown.isEmpty
+      ? ListenableBuilder(listenable: _sync, builder: (_, _) => _emptyJournal)
+      : EmptyMessage(
+          icon: const Icon(Icons.search_off),
+          title: 'Nothing found.',
+          actions: [
+            // Without any words, that would be the same.
+            if (_browser.filter.count > 0 && _browser.filter.words.isNotEmpty)
+              FilledButton.tonal(
+                onPressed: _clearFilters,
+                child: const Text('Clear filters'),
+              ),
+            TextButton(onPressed: _clear, child: const Text('Show everything')),
+          ],
+        );
+
+  /// The journal may be empty, or not have come from another device yet.
+  Widget get _emptyJournal {
+    if (_sync.lastDone == null && _sync.isRunning) {
+      return EmptyMessage(
+        icon: const Icon(Icons.cloud_download_outlined),
+        title: 'Getting your journal from Google Drive…',
+        progress: WorkingBar(
+          label: 'Syncing',
+          value: switch (_sync.progress) {
+            (isSending: false, :final part) => part,
+            _ => null,
+          },
+        ),
+      );
+    }
+    if (_sync.lastDone == null && _sync.isOn) {
+      return EmptyMessage(
+        icon: const Icon(Icons.cloud_off_outlined),
+        title: "Your journal isn't here yet",
+        text:
+            'What you have written on another device comes with the first sync, '
+            "and that hasn't worked so far.",
+        actions: [
+          FilledButton.tonal(
+            onPressed: _sync.sync,
+            child: const Text('Sync now'),
+          ),
+        ],
+      );
+    }
+    return EmptyMessage(
+      icon: const Icon(Icons.auto_stories_outlined),
+      title: 'Your journal is open, and still empty.',
+      text: 'Write about today, or keep a thought in a quick note.',
+      actions: [
+        FilledButton(
+          onPressed: () => _create(EntryKind.entry),
+          child: const Text('Write the first entry'),
+        ),
+      ],
+    );
+  }
+
+  Widget _list({Widget? title}) => EntryList(
+    results: _browser,
+    place: _all,
+    onOpen: _openEntry,
+    onFindDay: _findDay,
+    openId: _opened?.id,
+    empty: _empty,
     above: [
       // Not in the way of what someone is looking for.
       SliverVisibility(
@@ -682,4 +1069,64 @@ class _LineDownAction
     leave();
     return null;
   }
+}
+
+/// An entry with the keys to what it is on the screen, which stays the same while
+/// the window changes.
+class _OpenEntry {
+  _OpenEntry(this.id, {this.kind});
+
+  final String id;
+
+  /// Only for a new one.
+  final EntryKind? kind;
+  final page = GlobalKey<EntryScreenState>();
+
+  /// Tab goes on to the list from here.
+  final focus = FocusScopeNode(
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+}
+
+/// How wide everything is in a window: the filters, the list, and an entry in what
+/// is left. The filters are the first to make way, and then the list. What isn't
+/// there has no width.
+class _Panes {
+  const _Panes._({
+    required this.hasRoomForSidebar,
+    required this.sidebar,
+    required this.list,
+    required this.rest,
+  });
+
+  factory _Panes.of(
+    BuildContext context,
+    double width, {
+    required bool hasEntry,
+    required bool wantsSidebar,
+  }) {
+    // Large text needs more room for the same.
+    final scale = max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
+    final isNarrow = width < 720 * scale;
+    final hasRoomForSidebar = hasEntry ? width >= 1100 * scale : !isNarrow;
+    final sidebar = hasRoomForSidebar && wantsSidebar ? 280.0 : 0.0;
+    final rest = width - sidebar;
+    return _Panes._(
+      hasRoomForSidebar: hasRoomForSidebar,
+      sidebar: sidebar,
+      list: !hasEntry
+          ? rest
+          : isNarrow
+          ? 0
+          : (rest * 0.42).clamp(320 * scale, 440 * scale),
+      rest: rest,
+    );
+  }
+
+  final bool hasRoomForSidebar;
+  final double sidebar;
+  final double list;
+
+  /// What there is next to the filters.
+  final double rest;
 }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/columns.dart';
 import 'action_state.dart';
 import 'journal_theme.dart';
 
@@ -97,9 +98,16 @@ class NamedTile extends StatelessWidget {
   );
 }
 
-/// How many entries there are, in words.
-String countOfEntries(int count) => switch (count) {
-  0 => 'No entries',
-  1 => '1 entry',
-  _ => '$count entries',
+/// How many entries there are, in words. Quick notes are entries too, unless
+/// there is only one [kind] of them.
+String countOfEntries(int count, [EntryKind? kind]) =>
+    '${count == 0 ? 'No' : count} ${_entriesWord(count, kind)}';
+
+/// The same with a number in any case, for the middle of a sentence.
+String numberOfEntries(int count, [EntryKind? kind]) =>
+    '$count ${_entriesWord(count, kind)}';
+
+String _entriesWord(int count, EntryKind? kind) => switch (kind) {
+  EntryKind.quickNote => count == 1 ? 'quick note' : 'quick notes',
+  EntryKind.entry || null => count == 1 ? 'entry' : 'entries',
 };

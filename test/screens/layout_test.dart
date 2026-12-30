@@ -48,43 +48,14 @@ Future<TestVault> _openFew(WidgetTester tester) =>
       }
     }, 4);
 
+/// How well one color can be seen on another. A picture needs 3.
+double _contrast(Color color, Color behind) {
+  final [dark, light] = [color.computeLuminance(), behind.computeLuminance()]
+    ..sort();
+  return (light + 0.05) / (dark + 0.05);
+}
+
 extension on WidgetTester {
-  /// Changes the size of the window, in logical pixels.
-  Future<void> resize(double width, double height) async {
-    view.physicalSize = Size(width, height) * view.devicePixelRatio;
-    await pumpAndSettle();
-  }
-
-  /// Presses [key] together with Cmd on a Mac, and with Ctrl elsewhere.
-  Future<void> command(LogicalKeyboardKey key, {bool shift = false}) async {
-    final held = [
-      defaultTargetPlatform == TargetPlatform.macOS
-          ? LogicalKeyboardKey.metaLeft
-          : LogicalKeyboardKey.controlLeft,
-      if (shift) LogicalKeyboardKey.shiftLeft,
-    ];
-    for (final each in held) {
-      await sendKeyDownEvent(each);
-    }
-    await sendKeyEvent(key);
-    for (final each in held.reversed) {
-      await sendKeyUpEvent(each);
-    }
-    await pumpAndSettle();
-  }
-
-  Future<void> pressKey(LogicalKeyboardKey key) async {
-    await sendKeyEvent(key);
-    await pumpAndSettle();
-  }
-
-  /// The title of the entry in the list that has the focus.
-  String? get focused => primaryFocus?.context
-      ?.findAncestorWidgetOfExactType<EntryTile>()
-      ?.entry
-      .title
-      .replaceAll(RegExp('[\x02\x03]'), '');
-
   Future<void> seeTitles(int count) async {
     await until(
       () => find.byType(EntryTile).evaluate().length == count,
@@ -103,7 +74,10 @@ void main() {
       await _openFew(tester);
       await tester.choose(find.text('Not now'));
       final buttons = find.byWidgetPredicate(
-        (each) => each is IconButton || each is FloatingActionButton,
+        (each) =>
+            each is FloatingActionButton ||
+            // A month has its calendar next to its name.
+            each is IconButton && !each.tooltip!.startsWith('Find a day in '),
       );
       expect(buttons, findsNWidgets(6));
       for (final button in buttons.evaluate()) {
@@ -162,6 +136,77 @@ void main() {
       );
     });
 
+    testWidgets('every filter can be reached when it lies on its side', (
+      tester,
+    ) async {
+      await _openFew(tester);
+      await tester.resize(740, 360);
+      await tester.choose(find.byTooltip('Search'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      tester.testTextInput.enterText('light');
+      await tester.see(find.text('Lighthouse'));
+      // What is found can be scrolled to, however little is in view.
+      await tester.dragUntilVisible(
+        find.text('Light bulbs').hitTestable(),
+        find.byType(CustomScrollView),
+        const Offset(0, -40),
+      );
+
+      // The keyboard makes way for the filters, of which the last are the tags.
+      await tester.choose(find.byTooltip('Filter'));
+      expect(tester.testTextInput.isVisible, isFalse);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      final show = find.widgetWithText(FilledButton, 'Show 4 entries');
+      expect(show.hitTestable(), findsOneWidget);
+      final last = find.widgetWithText(FilterChip, 'tag 3');
+      await tester.dragUntilVisible(
+        last.hitTestable(),
+        find.ancestor(
+          of: find.byType(FilterPanel),
+          matching: find.byType(SingleChildScrollView),
+        ),
+        const Offset(0, -40),
+      );
+      await tester.choose(last);
+      final showOne = find.widgetWithText(FilledButton, 'Show 1 entry');
+      await tester.see(showOne);
+      expect(tester.getSize(showOne).height, greaterThanOrEqualTo(48));
+      await tester.choose(find.text('Show 1 entry').hitTestable());
+      expect(find.byType(EntryTile), findsOneWidget);
+      expect(find.text('light'), findsWidgets);
+    });
+
+    testWidgets('the ways to write stand out, and all can be told apart', (
+      tester,
+    ) async {
+      for (final brightness in Brightness.values) {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        if (find.byType(EntryTile).evaluate().isEmpty) await _openFew(tester);
+        await tester.pumpAndSettle();
+        final entry = tester.widget<FloatingActionButton>(
+          find.byType(FloatingActionButton),
+        );
+        final note = tester.widget<IconButton>(
+          find.widgetWithIcon(IconButton, Icons.sticky_note_2_outlined),
+        );
+        for (final (icon, behind) in [
+          (entry.foregroundColor!, entry.backgroundColor!),
+          (
+            note.style!.foregroundColor!.resolve({})!,
+            note.style!.backgroundColor!.resolve({})!,
+          ),
+        ]) {
+          expect(
+            _contrast(icon, behind),
+            greaterThan(3),
+            reason: '$brightness $icon',
+          );
+        }
+      }
+    });
+
     testWidgets('large text fits on a small screen', (tester) async {
       await _openFew(tester);
       // Anything that doesn't fit is an error.
@@ -177,6 +222,10 @@ void main() {
       tester.testTextInput.enterText('light');
       await tester.see(find.text('2 entries'));
       await tester.pumpAndSettle();
+      // There is no room for these words, so they are said.
+      expect(find.text('Clear filters'), findsNothing);
+      await tester.choose(find.byTooltip('Clear filters'));
+      await tester.see(find.text('4 entries'));
     });
   });
 

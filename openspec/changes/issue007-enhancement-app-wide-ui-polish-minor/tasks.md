@@ -11,14 +11,14 @@
 
 ## 2. Journal browsing
 
-- [ ] 2.1 Group the existing incrementally loaded list by date within pinned months. Extend browse tests with a day spanning two batches, equal times, missing times, untitled entries and accurate month totals.
-- [ ] 2.2 Give notes a distinct amber card, icon and accessible description alongside open entry rows. Test two notes on one day, both themes, long text and the Quick notes filter.
-- [ ] 2.3 Add a date-bounded matching-day query reusing the list predicates and regenerate affected Drift output. Compare results with filtered timeline fixtures beyond the first 100 items and verify no schema change.
-- [ ] 2.4 Add a week strip, direct date picker and return to the previous results. Test empty dates, month boundaries, rapid query changes, retained filters and restoration of scroll position.
-- [ ] 2.5 Refine Android bottom actions, search highlights, removable filters and the filter sheet. Test combined criteria, result counts, Clear filters versus Show everything, landscape keyboard insets and touch targets.
-- [ ] 2.6 Separate the selected item and editor lifetime from pane layout. Exercise wide, medium and narrow Mac layouts in layout tests with an existing editor, an open drawer, a filtered list and pending text.
-- [ ] 2.7 Restore focus by item ID after navigation and exclude hidden panes. Verify Command-F, arrows, Enter, Tab, Escape, Command-[ and focus fallback after a result disappears.
-- [ ] 2.8 Distinguish first use, initial sync, no results and read failure. Test the correct message and action for each and document calendar navigation and filter clearing.
+- [x] 2.1 Group the existing incrementally loaded list by date within pinned months. Extend browse tests with a day spanning two batches, equal times, missing times, untitled entries and accurate month totals.
+- [x] 2.2 Give notes a distinct amber card, icon and accessible description alongside open entry rows. Test two notes on one day, both themes, long text and the Quick notes filter.
+- [x] 2.3 Add a date-bounded matching-day query reusing the list predicates and regenerate affected Drift output. Compare results with filtered timeline fixtures beyond the first 100 items and verify no schema change.
+- [x] 2.4 Add a week strip, direct date picker and return to the previous results. Test empty dates, month boundaries, rapid query changes, retained filters and restoration of scroll position.
+- [x] 2.5 Refine Android bottom actions, search highlights, removable filters and the filter sheet. Test combined criteria, result counts, Clear filters versus Show everything, landscape keyboard insets and touch targets.
+- [x] 2.6 Separate the selected item and editor lifetime from pane layout. Exercise wide, medium and narrow Mac layouts in layout tests with an existing editor, an open drawer, a filtered list and pending text.
+- [x] 2.7 Restore focus by item ID after navigation and exclude hidden panes. Verify Command-F, arrows, Enter, Tab, Escape, Command-[ and focus fallback after a result disappears.
+- [x] 2.8 Distinguish first use, initial sync, no results and read failure. Test the correct message and action for each and document calendar navigation and filter clearing.
 
 ## 3. Writing experience
 

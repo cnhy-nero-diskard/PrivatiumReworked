@@ -63,6 +63,36 @@ class Journal {
         .watch(),
   );
 
+  /// How many entries and quick notes get through [filter] on each day from
+  /// [first] to [last]. A day without any isn't in there.
+  Stream<Map<Day, int>> watchDays(
+    EntryFilter filter, {
+    required Day first,
+    required Day last,
+  }) => explainedStream(
+    _database
+        .matchingDays(
+          first,
+          last,
+          filter.kind?.id,
+          filter.folderId,
+          filter.firstDay?.toString(),
+          filter.lastDay?.toString(),
+          filter.moods.length,
+          [...filter.moods],
+          filter.tagIds.length,
+          [...filter.tagIds],
+          filter.query,
+        )
+        .watch()
+        .map(
+          (days) => {
+            for (final DayWithCount(:entryDate, :entryCount) in days)
+              entryDate: entryCount,
+          },
+        ),
+  );
+
   /// What there is to edit in an entry, or null if it isn't there any more. A
   /// folder or tag that has been deleted since is left out, and one that another
   /// took the place of is that one.

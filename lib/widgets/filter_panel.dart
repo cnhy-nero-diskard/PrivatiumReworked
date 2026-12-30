@@ -240,10 +240,14 @@ class FilterSummary extends StatelessWidget {
   const FilterSummary({
     super.key,
     required this.browser,
+    required this.total,
     required this.onClear,
   });
 
   final EntryBrowser browser;
+
+  /// How many entries are in view.
+  final int total;
   final VoidCallback onClear;
 
   @override
@@ -253,31 +257,44 @@ class FilterSummary extends StatelessWidget {
       // As high with a search only as it is with something to press.
       constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        spacing: 12,
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 8,
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      countOfEntries(browser.total),
-                      style: Theme.of(context).textTheme.labelLarge,
+      child: LayoutBuilder(
+        builder: (context, space) => Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        countOfEntries(total, browser.filter.kind),
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  ..._parts(context),
-                ],
+                    const SizedBox(width: 4),
+                    ..._parts(context),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (browser.filter.count > 0)
-            TextButton(onPressed: onClear, child: const Text('Clear')),
-        ],
+            if (browser.filter.count > 0)
+              // The words would leave no room for what they are about.
+              if (space.maxWidth < MediaQuery.textScalerOf(context).scale(300))
+                IconButton(
+                  tooltip: 'Clear filters',
+                  icon: const Icon(Icons.filter_alt_off_outlined),
+                  onPressed: onClear,
+                )
+              else
+                TextButton(
+                  onPressed: onClear,
+                  child: const Text('Clear filters'),
+                ),
+          ],
+        ),
       ),
     ),
   );

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -178,4 +180,43 @@ extension JournalTester on WidgetTester {
 
   /// Whether there is a place to write more than a title.
   bool get hasEditor => find.byType(QuillEditor).evaluate().isNotEmpty;
+}
+
+/// For a computer, with a window and a keyboard.
+extension ComputerTester on WidgetTester {
+  /// Changes the size of the window, in logical pixels.
+  Future<void> resize(double width, double height) async {
+    view.physicalSize = Size(width, height) * view.devicePixelRatio;
+    await pumpAndSettle();
+  }
+
+  /// Presses [key] together with Cmd on a Mac, and with Ctrl elsewhere.
+  Future<void> command(LogicalKeyboardKey key, {bool shift = false}) async {
+    final held = [
+      defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft,
+      if (shift) LogicalKeyboardKey.shiftLeft,
+    ];
+    for (final each in held) {
+      await sendKeyDownEvent(each);
+    }
+    await sendKeyEvent(key);
+    for (final each in held.reversed) {
+      await sendKeyUpEvent(each);
+    }
+    await pumpAndSettle();
+  }
+
+  Future<void> pressKey(LogicalKeyboardKey key) async {
+    await sendKeyEvent(key);
+    await pumpAndSettle();
+  }
+
+  /// The title of the entry in the list that has the focus.
+  String? get focused => primaryFocus?.context
+      ?.findAncestorWidgetOfExactType<EntryTile>()
+      ?.entry
+      .title
+      .replaceAll(RegExp('[\x02\x03]'), '');
 }

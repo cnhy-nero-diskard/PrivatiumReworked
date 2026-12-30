@@ -23,9 +23,11 @@ const folderColors = {
 Color folderColorOn(ColorScheme colors, int color) {
   final chosen = Color(0xff000000 | color);
   var shown = chosen;
-  for (var ink = 0.1; _contrast(shown, colors.surfaceContainerHigh) < 3;) {
-    shown = Color.lerp(chosen, colors.onSurface, ink)!;
-    ink += 0.1;
+  // While light turns into dark, ink and paper are nearly the same for a moment.
+  // Then even all of the ink isn't enough.
+  for (var tenths = 1; tenths <= 10; tenths++) {
+    if (_contrast(shown, colors.surfaceContainerHigh) >= 3) break;
+    shown = Color.lerp(chosen, colors.onSurface, tenths / 10)!;
   }
   return shown;
 }

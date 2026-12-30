@@ -24,6 +24,20 @@ import '../widgets/rich_text.dart';
 import '../widgets/tag_field.dart';
 import 'folders_screen.dart';
 
+/// The place of an entry that is next to the list, or instead of it, and not on a
+/// page of its own.
+@immutable
+class EntryPane {
+  const EntryPane({required this.isAlone, required this.onClose});
+
+  /// Whether the list has made way for it.
+  final bool isAlone;
+
+  /// Called for the button at its top, and once it is deleted. Whoever has the
+  /// pane then takes it away, after [EntryScreenState.leave].
+  final VoidCallback onClose;
+}
+
 /// An entry or a quick note, to read and to write.
 class EntryScreen extends StatefulWidget {
   /// For one that is in the journal.
@@ -32,6 +46,7 @@ class EntryScreen extends StatefulWidget {
     required this.vault,
     required this.journal,
     required String this.id,
+    this.pane,
   }) : kind = null;
 
   /// For a new one. It is in the journal once it says something.
@@ -40,18 +55,25 @@ class EntryScreen extends StatefulWidget {
     required this.vault,
     required this.journal,
     required EntryKind this.kind,
-  }) : id = null;
+    this.id,
+    this.pane,
+  });
 
   final Vault vault;
   final Journal journal;
+
+  /// For a new one, this is only there if someone has to know it before.
   final String? id;
+
+  /// Only for a new one.
   final EntryKind? kind;
+  final EntryPane? pane;
 
   @override
-  State<EntryScreen> createState() => _EntryScreenState();
+  State<EntryScreen> createState() => EntryScreenState();
 }
 
-class _EntryScreenState extends State<EntryScreen> {
+class EntryScreenState extends State<EntryScreen> {
   // Made here and not by the widget, which may be built again at any time.
   late final String _id = widget.id ?? newRecordId();
   late final List<StreamSubscription<Object?>> _lists;
@@ -64,6 +86,13 @@ class _EntryScreenState extends State<EntryScreen> {
   List<FolderRow>? _folders;
   List<TagRow>? _tags;
   String? _problem;
+
+  /// Another one each time, as another page takes the place of the one before.
+  var _editor = GlobalKey<_EntryEditorState>();
+
+  /// Saves everything, and says whether this may go. If something can't be saved,
+  /// that is for the reader to say.
+  Future<bool> leave() async => await _editor.currentState?.leave() ?? true;
 
   @override
   void initState() {
@@ -79,10 +108,10 @@ class _EntryScreenState extends State<EntryScreen> {
         onError: _fail,
       ),
     ];
-    if (widget.id == null) {
+    if (widget.kind case final kind?) {
       final now = DateTime.now();
       _content = EntryContent(
-        kind: widget.kind!,
+        kind: kind,
         day: Day.of(now),
         time: ClockTime.of(now),
       );
@@ -123,6 +152,7 @@ class _EntryScreenState extends State<EntryScreen> {
     }
     setState(() {
       _times++;
+      _editor = GlobalKey();
       _body = body;
       _content = version?.content;
       _stamp = version?.stamp;
@@ -142,12 +172,13 @@ class _EntryScreenState extends State<EntryScreen> {
     _tags,
   )) {
     (final content?, final body?, final folders?, final tags?) => _EntryEditor(
-      key: ValueKey(_times),
+      key: _editor,
       vault: widget.vault,
       journal: widget.journal,
       id: _id,
       // If this was drawn again, another device has changed it.
-      isNew: widget.id == null && _times == 0,
+      isNew: widget.kind != null && _times == 0,
+      pane: widget.pane,
       content: content,
       stamp: _stamp,
       body: body,
@@ -163,7 +194,7 @@ class _EntryScreenState extends State<EntryScreen> {
     ),
     // Empty only for the few milliseconds that reading it all takes.
     _ => Scaffold(
-      appBar: AppBar(),
+      appBar: _bar(widget.pane),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: ProblemText(_problem ?? ''),
@@ -171,6 +202,19 @@ class _EntryScreenState extends State<EntryScreen> {
     ),
   };
 }
+
+/// What is at the top. In a pane, there is no page before it to go back to.
+AppBar _bar(EntryPane? pane, {Widget? title, List<Widget>? actions}) => AppBar(
+  leading: pane == null
+      ? null
+      : IconButton(
+          tooltip: pane.isAlone ? 'Back' : 'Close',
+          icon: Icon(pane.isAlone ? Icons.arrow_back : Icons.close),
+          onPressed: pane.onClose,
+        ),
+  title: title,
+  actions: actions,
+);
 
 /// Where the entry is written.
 ///
@@ -184,6 +228,7 @@ class _EntryEditor extends StatefulWidget {
     required this.journal,
     required this.id,
     required this.isNew,
+    required this.pane,
     required this.content,
     required this.stamp,
     required this.body,
@@ -198,6 +243,7 @@ class _EntryEditor extends StatefulWidget {
 
   /// Whether the journal doesn't have it yet.
   final bool isNew;
+  final EntryPane? pane;
 
   /// What it said when the page was opened, and the stamp of that version.
   final EntryContent content;
@@ -247,9 +293,6 @@ class _EntryEditorState extends State<_EntryEditor>
   int _writes = 0;
   bool _unsaved = false;
   bool _deleted = false;
-
-  /// Whether it is being asked if the last changes may be lost.
-  bool _asking = false;
 
   /// Whether it is being asked if the entry should be deleted. That is about what
   /// is on the page, so nothing else takes its place meanwhile.
@@ -412,14 +455,18 @@ class _EntryEditorState extends State<_EntryEditor>
     return mounted && _unsaved ? problem : null;
   }
 
-  /// Goes back once everything is saved. If that fails, asks whether to give up
-  /// on it.
-  Future<void> _leave() async {
+  /// Going on right now, however often it is asked for meanwhile.
+  Future<bool>? _leaving;
+
+  /// Whether this may go. It may once everything is saved, or if someone gives up
+  /// on what can't be.
+  Future<bool> leave() =>
+      _leaving ??= _finish().whenComplete(() => _leaving = null);
+
+  Future<bool> _finish() async {
     final problem = await saveNow();
-    if (problem == null || !mounted) return _close();
-    if (_asking) return;
-    _asking = true;
-    final sure = await confirm(
+    if (problem == null || !mounted) return true;
+    return confirm(
       context,
       title: 'Leave without saving?',
       text: '$problem\n\nIf you leave now, your last changes are lost.',
@@ -427,12 +474,17 @@ class _EntryEditorState extends State<_EntryEditor>
       isDestructive: true,
       no: 'Stay',
     );
-    _asking = false;
-    if (sure) _close();
+  }
+
+  Future<void> _goBack() async {
+    if (widget.pane case final pane?) return pane.onClose();
+    if (await leave()) _close();
   }
 
   void _close() {
-    if (mounted && isOnTop(context)) Navigator.of(context).pop();
+    if (!mounted) return;
+    if (widget.pane case final pane?) return pane.onClose();
+    if (isOnTop(context)) Navigator.of(context).pop();
   }
 
   Future<void> _delete() async {
@@ -516,6 +568,44 @@ class _EntryEditorState extends State<_EntryEditor>
     // A quick note only has the one line, unless it came with more.
     final showBody = !_isNote || widget.content.body != EntryBody.empty;
     final toolbar = RichTextToolbar(controller: widget.body);
+    final page = Scaffold(
+      appBar: _bar(
+        widget.pane,
+        title: Text(_isNote ? 'Quick note' : 'Entry'),
+        actions: [
+          Text(switch ((_unsaved, problem, _stored)) {
+            (true, null, _) => 'Saving…',
+            (true, _, _) => 'Not saved',
+            (false, _, _?) => 'Saved',
+            (false, _, null) => '',
+          }, style: Theme.of(context).textTheme.labelMedium),
+          if (_isNote)
+            IconButton(
+              tooltip: 'Turn into an entry',
+              icon: const Icon(Icons.article_outlined),
+              onPressed: () => _change(_rest.copyWith(kind: EntryKind.entry)),
+            ),
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            // A new entry that says nothing isn't there to delete.
+            onPressed: busy || _stored == null && !_unsaved ? null : _delete,
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Next to the keyboard, or where a computer has its toolbars.
+            if (showBody && !isTouch(context)) toolbar,
+            Expanded(child: _page(context, showBody: showBody)),
+            if (showBody && isTouch(context)) toolbar,
+          ],
+        ),
+      ),
+    );
+    // It isn't a page to go back from.
+    if (widget.pane != null) return page;
     return PopScope(
       canPop: !_unsaved,
       onPopInvokedWithResult: (popped, _) {
@@ -523,44 +613,10 @@ class _EntryEditorState extends State<_EntryEditor>
           // For what was typed after canPop was last looked at.
           _save();
         } else {
-          _leave();
+          _goBack();
         }
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_isNote ? 'Quick note' : 'Entry'),
-          actions: [
-            Text(switch ((_unsaved, problem, _stored)) {
-              (true, null, _) => 'Saving…',
-              (true, _, _) => 'Not saved',
-              (false, _, _?) => 'Saved',
-              (false, _, null) => '',
-            }, style: Theme.of(context).textTheme.labelMedium),
-            if (_isNote)
-              IconButton(
-                tooltip: 'Turn into an entry',
-                icon: const Icon(Icons.article_outlined),
-                onPressed: () => _change(_rest.copyWith(kind: EntryKind.entry)),
-              ),
-            IconButton(
-              tooltip: 'Delete',
-              icon: const Icon(Icons.delete_outline),
-              // A new entry that says nothing isn't there to delete.
-              onPressed: busy || _stored == null && !_unsaved ? null : _delete,
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              // Next to the keyboard, or where a computer has its toolbars.
-              if (showBody && !isTouch(context)) toolbar,
-              Expanded(child: _page(context, showBody: showBody)),
-              if (showBody && isTouch(context)) toolbar,
-            ],
-          ),
-        ),
-      ),
+      child: page,
     );
   }
 
@@ -594,7 +650,7 @@ class _EntryEditorState extends State<_EntryEditor>
                       : JournalStyle.of(context).title,
                   // Opening an entry to read it shouldn't open the keyboard.
                   autofocus: widget.isNew,
-                  onDone: showBody ? _bodyFocus.requestFocus : _leave,
+                  onDone: showBody ? _bodyFocus.requestFocus : _goBack,
                 ),
                 const SizedBox(height: 8),
                 _details(context),

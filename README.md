@@ -30,12 +30,27 @@ In the settings under Appearance, you choose how the journal looks on the device
 | Choice | At first | What it does |
 | --- | --- | --- |
 | Theme | System | System goes with the device, also while the app is open. Light and Dark stay, whatever the device does |
-| Font of entries | Serif | Changes an open entry and its title. Code always stays monospaced, and quick notes, lists and buttons sans serif |
+| Font of entries | Serif | Changes an open entry, and its title also in the list. Code always stays monospaced, and quick notes, the lines below a title and buttons sans serif |
 | Text size of entries | Standard | Has five steps, from 88% to 150% of the standard size. The text size of the device still counts on top of that |
 
 This only changes how entries are shown, and never what is in them. The fonts are those of the system, so nothing is downloaded. The title bar of the window on a Mac and the first moment while the app starts on Android always go with the device.
 
 The three choices stay on the device, in the file `appearance.json` next to the folder with the journal. They aren't synced, so your phone and your Mac can look different. The file isn't encrypted, because the page that asks for your password already needs it, and it has nothing in it but these three choices. If it is missing, or something in it can't be read, the app uses what it had at first.
+
+## Find something in your journal
+
+The list has the newest day first. Quick notes are the amber cards between the entries of their day.
+
+| To see | Do this | To go back |
+| --- | --- | --- |
+| Something by its words | Search. Every word has to be in it, and the start of a word is enough | Clear the search, or press Escape on a Mac |
+| Only some of it | Open the filters. Folder, mood, dates, tags, and entries or quick notes all count together, also with a search | "Clear filters" takes all of them away and keeps the words of the search. Each one can also go on its own, next to the number of entries |
+| One day | Press the calendar next to the name of a month. A dot is below each day that has something on it. The arrows go to another week, and a press on the dates in the middle to any day | "Back to all entries" or "Back to results" goes to where you were in the list. The × closes the calendar |
+| Everything again | Press "Show everything" when nothing was found | It takes away the search, the filters and the day |
+
+The calendar goes by the search and the filters too, so its dots are only for days with something that they let through.
+
+On a Mac, a wide window has the filters, the list and the open entry next to each other. In a smaller one the filters make way for the entry, and are behind the button next to the search. In a narrow one there is either the list or the entry. An entry stays open while you change the size of the window, and what you type in it is saved before another one takes its place.
 
 ## If something goes wrong
 

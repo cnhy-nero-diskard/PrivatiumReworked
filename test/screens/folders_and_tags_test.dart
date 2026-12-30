@@ -212,4 +212,27 @@ void main() {
       }
     }
   });
+
+  testWidgets('a folder is still there after light turned into dark', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final test = await TestVault.withJournal(tester);
+    await tester.finish(() async {
+      for (final MapEntry(key: name, value: color) in folderColors.entries) {
+        await test.journal.createFolder(name: name, color: color);
+      }
+    });
+    await tester.pumpApp(test);
+    await _open(tester, 'Folders');
+    await tester.see(find.byType(FolderIcon));
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      // Every moment on the way there has colors of its own.
+      await tester.pumpAndSettle(const Duration(milliseconds: 5));
+      final icon = find.byType(FolderIcon).first;
+      expect(Theme.of(tester.element(icon)).brightness, brightness);
+    }
+  });
 }

@@ -13,6 +13,23 @@ String dayText(BuildContext context, Day day) {
 String shortDayText(BuildContext context, Day day) =>
     MaterialLocalizations.of(context).formatShortDate(day.toDateTime());
 
+/// [day] in full, such as "Saturday, December 26, 2026".
+String fullDayText(BuildContext context, Day day) =>
+    MaterialLocalizations.of(context).formatFullDate(day.toDateTime());
+
+/// The days from [first] to [last], such as "Dec 20 – Dec 26, 2026".
+String daysText(BuildContext context, Day first, Day last) =>
+    '${MaterialLocalizations.of(context).formatShortMonthDay(first.toDateTime())}'
+    ' – ${shortDayText(context, last)}';
+
+/// The first day of the week that [day] is in, as weeks go where the reader
+/// lives.
+Day weekOf(BuildContext context, Day day) {
+  // Counted from Sunday, which is 0.
+  final first = MaterialLocalizations.of(context).firstDayOfWeekIndex;
+  return day.plus(-((day.toDateTime().weekday - first) % 7));
+}
+
 /// The month that [day] is in, such as "December 2026".
 String monthText(BuildContext context, Day day) =>
     MaterialLocalizations.of(context).formatMonthYear(day.toDateTime());
