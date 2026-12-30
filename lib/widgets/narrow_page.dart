@@ -36,7 +36,11 @@ class NarrowPage extends StatelessWidget {
                 spacing: 16,
                 children: [
                   if (title case final title?)
-                    Text(title, style: styles.headlineSmall),
+                    Semantics(
+                      container: true,
+                      header: true,
+                      child: Text(title, style: styles.headlineSmall),
+                    ),
                   if (text case final text?)
                     Text(text, style: styles.bodyLarge),
                   ...children,

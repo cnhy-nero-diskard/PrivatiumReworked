@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'touch_feedback.dart';
+
 /// A few things to choose one from, all of them in sight.
 class Choices<T extends Object> extends StatelessWidget {
   const Choices({
@@ -25,6 +27,9 @@ class Choices<T extends Object> extends StatelessWidget {
         ? Axis.vertical
         : Axis.horizontal,
     selected: {chosen},
-    onSelectionChanged: (choice) => onChosen(choice.single),
+    onSelectionChanged: (choice) {
+      selectionFeedback(context);
+      onChosen(choice.single);
+    },
   );
 }

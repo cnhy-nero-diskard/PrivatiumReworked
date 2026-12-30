@@ -15,9 +15,11 @@ import '../vault/drafts.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/dialogs.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/filter_panel.dart';
 import '../widgets/named_list.dart';
+import '../widgets/notice_card.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/row_focus.dart';
@@ -340,11 +342,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _showFilters() {
     _hideKeyboard();
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
+    return showSheet<void>(
+      context,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -589,8 +588,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// What has become of [drafts], which weren't saved when the journal locked.
   List<Widget> _draftNotices(RecoveredDrafts drafts) => [
     if (drafts.failure case final failure?)
-      _NoticeCard(
+      NoticeCard.button(
         title: "Your last changes still aren't saved",
+        isUrgent: true,
         text: [
           ?explain(failure),
           if (drafts.isOnlyInMemory)
@@ -603,15 +603,16 @@ class _HomeScreenState extends State<HomeScreen> {
         onTap: _recoverDrafts,
       )
     else if (drafts.saved > 0)
-      _NoticeCard(
+      NoticeCard.button(
         title: 'Your last changes are saved now',
         text: "They couldn't be when the journal locked. Tap to close this.",
         icon: Icons.close,
         onTap: () => setState(() => _drafts = null),
       ),
     if (drafts.lost > 0)
-      _NoticeCard(
+      NoticeCard.button(
         title: 'Some of your last changes are lost',
+        isUrgent: true,
         text:
             "They couldn't be saved when the journal locked, and what was kept "
             'of them is damaged. Tap to close this.',
@@ -632,7 +633,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // One at a time. The page about sync has them all.
           builder: (context, _) => switch (syncNotices(_sync).firstOrNull) {
             null => const SizedBox.shrink(),
-            final notice => _NoticeCard(
+            final notice => NoticeCard.button(
               title: notice.title,
               text: notice.text,
               onTap: isFromNewerVersion(notice.about) && _updater.isEnabled
@@ -644,7 +645,7 @@ class _HomeScreenState extends State<HomeScreen> {
         NewsCard(updater: _updater),
         UpdateCard(updater: _updater, onOpen: _openUpdate),
         if (_vault.unlockedWith == UnlockedWith.recoveryCode)
-          _NoticeCard(
+          NoticeCard.button(
             title: 'Forgot your password?',
             text:
                 'You used your recovery code. Choose a new password so you '
@@ -660,32 +661,6 @@ class _HomeScreenState extends State<HomeScreen> {
               openPage(context, TurnOnBiometricsScreen(vault: _vault)),
         ),
       ],
-    ),
-  );
-}
-
-/// Something to know or to do. It has a page of its own, or else an [icon].
-class _NoticeCard extends StatelessWidget {
-  const _NoticeCard({
-    required this.title,
-    required this.text,
-    this.icon = Icons.chevron_right,
-    required this.onTap,
-  });
-
-  final String title;
-  final String text;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Card.outlined(
-    margin: const EdgeInsets.only(bottom: 16),
-    child: ListTile(
-      title: Text(title),
-      subtitle: Text(text),
-      trailing: Icon(icon),
-      onTap: onTap,
     ),
   );
 }

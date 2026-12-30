@@ -12,6 +12,8 @@ import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/progress.dart';
+import '../widgets/section.dart';
 import '../widgets/update_status.dart';
 import '../widgets/versions.dart';
 
@@ -164,7 +166,7 @@ class _SendUpdateScreenState extends State<SendUpdateScreen> with ActionState {
 
   List<Widget> _shown(UpdateNote note) => [
     if (note.news.isNotEmpty) ...[
-      Text("What's new", style: Theme.of(context).textTheme.titleMedium),
+      const SectionTitle("What's new"),
       Text(note.news),
     ],
   ];
@@ -193,7 +195,8 @@ class _SendUpdateScreenState extends State<SendUpdateScreen> with ActionState {
     // From here on, it is only the note, and that is there or it isn't.
     final hasArrived = _sent >= size;
     return [
-      LinearProgressIndicator(
+      WorkingBar(
+        label: 'Sending the update',
         value: _sent == 0 || hasArrived ? null : _sent / size,
       ),
       Text(

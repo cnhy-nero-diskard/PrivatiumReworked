@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
+import 'touch_feedback.dart';
 
 /// What a mood is called and looks like.
 extension MoodLook on Mood {
@@ -36,7 +37,10 @@ class MoodPicker extends StatelessWidget {
           tooltip: each.label,
           icon: Icon(each.icon),
           isSelected: each == mood,
-          onPressed: () => onChanged(each == mood ? null : each),
+          onPressed: () {
+            selectionFeedback(context);
+            onChanged(each == mood ? null : each);
+          },
         ),
       const SizedBox(width: 8),
       Expanded(

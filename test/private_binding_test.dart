@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:privatium/private_binding.dart';
+import 'package:privatium/widgets/motion.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
 
 void main() {
@@ -38,6 +40,13 @@ void main() {
       File('lib/main.dart').readAsStringSync(),
       contains('Future<void> main() async {\n  PrivateBinding();\n'),
     );
+  });
+
+  test('a Mac can ask for less motion', () {
+    expect(SemanticsBinding.instance.disableAnimations, isFalse);
+    macReducesMotion.value = true;
+    addTearDown(() => macReducesMotion.value = false);
+    expect(SemanticsBinding.instance.disableAnimations, isTrue);
   });
 
   test('an error that nobody caught is logged without its message', () {

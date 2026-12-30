@@ -19,6 +19,7 @@ import 'vault/biometric_seal.dart';
 import 'vault/lock_alarm.dart';
 import 'vault/vault.dart';
 import 'vault/vault_crypto.dart';
+import 'widgets/motion.dart';
 
 Future<void> main() async {
   PrivateBinding();
@@ -51,6 +52,7 @@ Future<void> start(SyncAccount account) async {
     installer: Platform.isAndroid ? const AndroidInstaller() : null,
   );
   unawaited(updater.start());
+  unawaited(followMotionSetting());
   runApp(
     PrivatiumApp(
       vault: vault,

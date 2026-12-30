@@ -48,6 +48,8 @@ final _light = ColorScheme.fromSeed(
   onTertiaryContainer: const Color(0xFF3F2A00),
   error: const Color(0xFFA8261C),
   onError: const Color(0xFFFFFFFF),
+  errorContainer: const Color(0xFFF8DDD3),
+  onErrorContainer: const Color(0xFF6B1710),
 );
 
 /// The same journal at night: midnight teal with warm white ink.
@@ -76,6 +78,8 @@ final _dark = ColorScheme.fromSeed(
   onTertiaryContainer: const Color(0xFFFBE3B4),
   error: const Color(0xFFFFB4A9),
   onError: const Color(0xFF5F120B),
+  errorContainer: const Color(0xFF55231E),
+  onErrorContainer: const Color(0xFFFFDDD6),
 );
 
 /// What the journal needs next to the colors and text styles that Material has a
@@ -198,6 +202,15 @@ ThemeData journalTheme(
     outlinedButtonTheme: OutlinedButtonThemeData(style: focusable),
     textButtonTheme: TextButtonThemeData(style: focusable),
     chipTheme: ChipThemeData(side: _chipEdge(colors)),
+    sliderTheme: SliderThemeData(
+      inactiveTrackColor: colors.outline,
+      inactiveTickMarkColor: colors.surface,
+      // Around the thumb, which has no edge either.
+      overlayColor: WidgetStateColor.resolveWith(
+        (states) =>
+            colors.primary.withValues(alpha: _showsFocus(states) ? 0.32 : 0.12),
+      ),
+    ),
   );
   // The sizes are only in there once a page asks for its theme.
   final words = theme.typography.englishLike.merge(theme.textTheme);

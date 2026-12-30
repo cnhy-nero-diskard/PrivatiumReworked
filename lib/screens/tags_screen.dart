@@ -46,6 +46,7 @@ class _TagsScreenState extends State<TagsScreen> with ActionState {
           : 'It will be taken off ${countOfEntries(item.entryCount)}, which stay in '
                 'your journal.',
       yes: 'Delete',
+      isDestructive: true,
     );
     if (sure) await run(() => widget.journal.deleteTag(item.tag.id));
   }

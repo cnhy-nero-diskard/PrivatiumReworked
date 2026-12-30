@@ -8,6 +8,7 @@ import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/motion.dart';
 
 import 'support/journal_app.dart';
 import 'support/rich_text.dart';
@@ -160,6 +161,20 @@ void main() {
         '{"theme":"dark","font":"sansSerif","size":"largest"}',
       );
     });
+  });
+
+  testWidgets('has less motion on every page if a Mac asks', (tester) async {
+    final test = await openJournal(tester);
+    bool isStill(Finder page) =>
+        MediaQuery.disableAnimationsOf(tester.element(page));
+    expect(isStill(newEntry), isFalse);
+    addTearDown(() => macReducesMotion.value = false);
+    macReducesMotion.value = true;
+    await tester.pumpAndSettle();
+    expect(isStill(newEntry), isTrue);
+    await tester.finish(test.vault.lock);
+    await tester.pump();
+    expect(isStill(find.text('Your journal is locked')), isTrue);
   });
 
   testWidgets('drops every page and dialog when it locks', (tester) async {

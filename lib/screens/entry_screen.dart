@@ -424,6 +424,7 @@ class _EntryEditorState extends State<_EntryEditor>
       title: 'Leave without saving?',
       text: '$problem\n\nIf you leave now, your last changes are lost.',
       yes: 'Leave',
+      isDestructive: true,
       no: 'Stay',
     );
     _asking = false;
@@ -441,6 +442,7 @@ class _EntryEditorState extends State<_EntryEditor>
       title: _isNote ? 'Delete this note?' : 'Delete this entry?',
       text: "It can't be brought back.",
       yes: 'Delete',
+      isDestructive: true,
     );
     _askingToDelete = false;
     if (!mounted) return;

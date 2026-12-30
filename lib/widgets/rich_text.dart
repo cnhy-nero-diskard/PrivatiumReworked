@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/entry.dart';
 import '../data/journal_database.dart';
+import 'dialogs.dart';
 import 'journal_theme.dart';
 import 'page_keys.dart';
 
@@ -270,8 +271,8 @@ Future<LinkMenuAction> _askAboutLink(
   String link, {
   required bool canRemove,
 }) async =>
-    await showModalBottomSheet<LinkMenuAction>(
-      context: context,
+    await showSheet<LinkMenuAction>(
+      context,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

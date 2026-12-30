@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'touch_feedback.dart';
+
 /// The colors to choose from for a folder. The journal keeps these, and
 /// [folderColorOn] makes sure that they can be seen.
 const folderColors = {
@@ -77,7 +79,10 @@ class FolderColorPicker extends StatelessWidget {
               Icons.check_circle,
               color: folderColorOn(colors, each),
             ),
-            onPressed: () => onChanged(each),
+            onPressed: () {
+              selectionFeedback(context);
+              onChanged(each);
+            },
           ),
       ],
     );

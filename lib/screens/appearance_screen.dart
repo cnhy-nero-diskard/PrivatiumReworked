@@ -5,7 +5,9 @@ import '../appearance/appearance_settings.dart';
 import '../widgets/action_state.dart';
 import '../widgets/choices.dart';
 import '../widgets/journal_theme.dart';
+import '../widgets/list_page.dart';
 import '../widgets/section.dart';
+import '../widgets/touch_feedback.dart';
 
 /// How the journal looks on this device. Every choice shows at once, here and on
 /// all other pages.
@@ -23,69 +25,61 @@ class _AppearanceScreenState extends State<AppearanceScreen> with ActionState {
       attempt(() => widget.appearance.change(next));
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Appearance')),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: PageWidth.list),
-        child: ListenableBuilder(
-          listenable: widget.appearance,
-          builder: (context, _) {
-            final now = widget.appearance.value;
-            return ListView(
-              padding: const EdgeInsets.only(bottom: Gap.medium),
-              children: [
-                // Above the choices, so that it can't be out of sight.
-                if (problem case final problem?)
-                  Padding(
-                    padding: const EdgeInsets.all(Gap.medium),
-                    child: ProblemText(
-                      "That wasn't saved, so the last choice is back. $problem",
-                    ),
-                  ),
-                Section(
-                  title: 'Theme',
-                  children: [
-                    Choices(
-                      choices: const {
-                        ThemeMode.system: 'System',
-                        ThemeMode.light: 'Light',
-                        ThemeMode.dark: 'Dark',
-                      },
-                      chosen: now.theme,
-                      onChosen: (theme) => _choose(now.copyWith(theme: theme)),
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Font of entries',
-                  children: [
-                    Choices(
-                      choices: const {
-                        ReadingFont.serif: 'Serif',
-                        ReadingFont.sansSerif: 'Sans serif',
-                      },
-                      chosen: now.font,
-                      onChosen: (font) => _choose(now.copyWith(font: font)),
-                    ),
-                  ],
-                ),
-                Section(
-                  title: 'Text size of entries',
-                  children: [
-                    _SizeSlider(
-                      size: now.size,
-                      onChanged: (size) => _choose(now.copyWith(size: size)),
-                    ),
-                  ],
-                ),
-                const Section(title: 'Sample', children: [_Sample()]),
-              ],
-            );
-          },
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.appearance,
+    builder: (context, _) {
+      final now = widget.appearance.value;
+      return ListPage(
+        title: 'Appearance',
+        children: [
+          // Above the choices, so that it can't be out of sight.
+          if (problem case final problem?)
+            Padding(
+              padding: const EdgeInsets.all(Gap.medium),
+              child: ProblemText(
+                "That wasn't saved, so the last choice is back. $problem",
+              ),
+            ),
+          Section(
+            title: 'Theme',
+            children: [
+              Choices(
+                choices: const {
+                  ThemeMode.system: 'System',
+                  ThemeMode.light: 'Light',
+                  ThemeMode.dark: 'Dark',
+                },
+                chosen: now.theme,
+                onChosen: (theme) => _choose(now.copyWith(theme: theme)),
+              ),
+            ],
+          ),
+          Section(
+            title: 'Font of entries',
+            children: [
+              Choices(
+                choices: const {
+                  ReadingFont.serif: 'Serif',
+                  ReadingFont.sansSerif: 'Sans serif',
+                },
+                chosen: now.font,
+                onChosen: (font) => _choose(now.copyWith(font: font)),
+              ),
+            ],
+          ),
+          Section(
+            title: 'Text size of entries',
+            children: [
+              _SizeSlider(
+                size: now.size,
+                onChanged: (size) => _choose(now.copyWith(size: size)),
+              ),
+            ],
+          ),
+          const Section(title: 'Sample', children: [_Sample()]),
+        ],
+      );
+    },
   );
 }
 
@@ -120,7 +114,9 @@ class _SizeSlider extends StatelessWidget {
                 _name(ReadingSize.values[value.round()]),
             onChanged: (value) {
               final next = ReadingSize.values[value.round()];
-              if (next != size) onChanged(next);
+              if (next == size) return;
+              selectionFeedback(context);
+              onChanged(next);
             },
           ),
         ),

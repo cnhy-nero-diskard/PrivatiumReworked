@@ -7,9 +7,11 @@ import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dialogs.dart';
-import '../widgets/journal_theme.dart';
+import '../widgets/list_page.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/notice_card.dart';
 import '../widgets/page_keys.dart';
+import '../widgets/progress.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/versions.dart';
 import 'join_screen.dart';
@@ -105,72 +107,62 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
     );
   }
 
-  Widget _on(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Sync')),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: PageWidth.list),
-        child: ListView(
+  Widget _on(BuildContext context) => ListPage(
+    title: 'Sync',
+    children: [
+      ListTile(
+        title: Text(syncStatus(context, _sync)),
+        subtitle: const Text('Through your Google Drive, encrypted'),
+      ),
+      if (_sync.progress case final progress?)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: WorkingBar(label: 'Syncing', value: progress.part),
+        ),
+      for (final notice in syncNotices(_sync)) _notice(context, notice),
+      Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
           children: [
-            ListTile(
-              title: Text(syncStatus(context, _sync)),
-              subtitle: const Text('Through your Google Drive, encrypted'),
-            ),
-            if (_sync.progress case final progress?)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: LinearProgressIndicator(value: progress.part),
-              ),
-            for (final notice in syncNotices(_sync)) _notice(context, notice),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 16,
-                children: [
-                  if (problem case final problem?) ProblemText(problem),
-                  ActionButton(
-                    label: 'Sync now',
-                    busy: _sync.isRunning,
-                    onPressed: _sync.sync,
-                  ),
-                ],
-              ),
-            ),
-            for (final MapEntry(key: id, value: device)
-                in _sync.devices.entries)
-              ListTile(
-                leading: Icon(
-                  device.platform == 'android'
-                      ? Icons.phone_android
-                      : Icons.computer,
-                ),
-                title: Text(device.name),
-                subtitle: Text(
-                  [
-                    if (id == _sync.deviceId) 'This device',
-                    versionText(device.version, device.build),
-                  ].join(' · '),
-                ),
-              ),
-            const Divider(),
-            ListTile(
-              title: const Text('Send everything again'),
-              subtitle: const Text(
-                'If another device says that something is damaged',
-              ),
-              enabled: !_sync.isRunning,
-              onTap: _sync.sendEverything,
-            ),
-            ListTile(
-              title: const Text('Stop syncing this device'),
-              enabled: !busy,
-              onTap: _turnOff,
+            if (problem case final problem?) ProblemText(problem),
+            ActionButton(
+              label: 'Sync now',
+              busy: _sync.isRunning,
+              onPressed: _sync.sync,
             ),
           ],
         ),
       ),
-    ),
+      for (final MapEntry(key: id, value: device) in _sync.devices.entries)
+        ListTile(
+          leading: Icon(
+            device.platform == 'android' ? Icons.phone_android : Icons.computer,
+          ),
+          title: Text(device.name),
+          subtitle: Text(
+            [
+              if (id == _sync.deviceId) 'This device',
+              versionText(device.version, device.build),
+            ].join(' · '),
+          ),
+        ),
+      const Divider(),
+      ListTile(
+        title: const Text('Send everything again'),
+        subtitle: const Text(
+          'If another device says that something is damaged',
+        ),
+        enabled: !_sync.isRunning,
+        onTap: _sync.sendEverything,
+      ),
+      ListTile(
+        title: const Text('Stop syncing this device'),
+        enabled: !busy,
+        onTap: _turnOff,
+      ),
+    ],
   );
 
   Widget _notice(BuildContext context, SyncNotice notice) {
@@ -189,24 +181,17 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
         ),
       _ => (null, null),
     };
-    return Card.outlined(
+    return NoticeCard(
+      title: notice.title,
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Text(notice.title, style: Theme.of(context).textTheme.titleMedium),
-            Text(notice.text),
-            if (label != null)
-              FilledButton.tonal(
-                onPressed: busy ? null : action,
-                child: Text(label),
-              ),
-          ],
-        ),
-      ),
+      actions: [
+        if (label != null)
+          FilledButton.tonal(
+            onPressed: busy ? null : action,
+            child: Text(label),
+          ),
+      ],
+      children: [Text(notice.text)],
     );
   }
 }

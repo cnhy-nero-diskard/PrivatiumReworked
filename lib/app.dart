@@ -21,6 +21,7 @@ import 'updates/updater.dart';
 import 'vault/vault.dart';
 import 'widgets/journal_theme.dart';
 import 'widgets/lock_cover.dart';
+import 'widgets/motion.dart';
 import 'widgets/page_keys.dart';
 import 'widgets/quit_guard.dart';
 
@@ -227,11 +228,21 @@ class _PrivatiumAppState extends State<PrivatiumApp>
           // the menus of the editor open above the page that it is on.
           // ignore: deprecated_member_use
           child: MaterialUiCompatibilityBridge(
-            child: LockCover(
-              leaving: _leaving,
-              onStay: _stay,
-              onLeave: _finish,
-              child: page!,
+            child: ValueListenableBuilder(
+              valueListenable: macReducesMotion,
+              builder: (context, reducesMotion, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations:
+                      reducesMotion || MediaQuery.disableAnimationsOf(context),
+                ),
+                child: child!,
+              ),
+              child: LockCover(
+                leaving: _leaving,
+                onStay: _stay,
+                onLeave: _finish,
+                child: page!,
+              ),
             ),
           ),
         ),

@@ -6,7 +6,7 @@
 - [x] 1.2 Define shared light and dark colors, typography, spacing, targets and focus states in the app theme and Quill bridge. Add widget tests for both themes, selected controls, code and editor menus.
 - [x] 1.3 Introduce device-local appearance storage and load it before unlock. Test fresh startup, restart, invalid fields, failed writes and the absence of journal content or synced changes.
 - [x] 1.4 Build Appearance with System, Light, Dark, reading size, font choice and fictional preview. Verify live changes, OS scaling and unchanged rich text in widget tests.
-- [ ] 1.5 Share accessible form, sheet, dialog, section, notice and progress styles. Test semantic labels, contrast, hover, keyboard focus, reduced motion and disabled haptics.
+- [x] 1.5 Share accessible form, sheet, dialog, section, notice and progress styles. Test semantic labels, contrast, hover, keyboard focus, reduced motion and disabled haptics.
 - [ ] 1.6 Document the appearance defaults and local scope in the README. Verify the documented choices against both platforms.
 
 ## 2. Journal browsing

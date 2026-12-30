@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/narrow_page.dart';
+import '../widgets/progress.dart';
 
 /// Shown while the journal on this device becomes part of another one.
 class JoiningScreen extends StatelessWidget {
@@ -10,6 +11,6 @@ class JoiningScreen extends StatelessWidget {
   Widget build(BuildContext context) => const NarrowPage(
     title: 'Putting your journals together',
     text: 'This only takes a moment.',
-    children: [LinearProgressIndicator(semanticsLabel: 'Working')],
+    children: [WorkingBar(label: 'Working')],
   );
 }
