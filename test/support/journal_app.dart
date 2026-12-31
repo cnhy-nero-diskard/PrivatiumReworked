@@ -10,11 +10,14 @@ import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/data/records.dart';
+import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/sync/hlc.dart';
 import 'package:privatium/sync/journal_sync.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/entry_tile.dart';
+import 'package:privatium/widgets/private_text_field.dart';
+import 'package:privatium/widgets/rich_text.dart';
 
 import 'test_vault.dart';
 
@@ -24,6 +27,16 @@ const emptyJournal = 'Your journal is open, and still empty.';
 /// keys for it.
 final newEntry = find.byTooltip(RegExp('^New entry'));
 final newNote = find.byTooltip(RegExp('^New quick note'));
+
+/// The title of the entry that is open, or the thought of a quick note.
+Finder get entryTitle => find.descendant(
+  of: find.byType(EntryScreen).last,
+  matching: find.byWidgetPredicate(
+    (each) =>
+        each is PrivateTextField &&
+        (each.label == 'Title' || each.label == "What's on your mind?"),
+  ),
+);
 
 /// The body of an entry with nothing but [words] in it.
 EntryBody plainText(String words) => EntryBody(
@@ -64,13 +77,34 @@ Future<TestVault> openJournal(
   return test;
 }
 
-/// From now on every change to an entry in [test] fails, as on a full disk.
-Future<void> fillDisk(WidgetTester tester, TestVault test) => tester.finish(
-  () => test.database.customStatement(
-    'CREATE TRIGGER full BEFORE UPDATE ON entries '
-    "BEGIN SELECT RAISE(ABORT, 'full'); END",
-  ),
-);
+/// From now on every change to an entry in [test] fails, as on a full disk. So
+/// does a new one, if that is [alsoForNew].
+///
+/// The test's clock stands still meanwhile. Or what was just typed would be saved
+/// before that, if the computer is slow.
+Future<void> fillDisk(
+  WidgetTester tester,
+  TestVault test, {
+  bool alsoForNew = false,
+}) => tester.finish(() async {
+  for (final (name, change) in [
+    ('full', 'UPDATE'),
+    if (alsoForNew) ('full_for_new', 'INSERT'),
+  ]) {
+    await test.database.customStatement(
+      'CREATE TRIGGER $name BEFORE $change ON entries '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+  }
+}, step: Duration.zero);
+
+/// Ends what [fillDisk] did.
+Future<void> emptyDisk(WidgetTester tester, TestVault test) =>
+    tester.finish(() async {
+      for (final name in ['full', 'full_for_new']) {
+        await test.database.customStatement('DROP TRIGGER IF EXISTS $name');
+      }
+    });
 
 extension JournalRows on TestVault {
   /// Gets a new version of an entry from another device, as sync does. That one
@@ -158,6 +192,16 @@ extension JournalTester on WidgetTester {
 
   Future<void> openEntry(String title) => _openPage(find.text(title));
 
+  /// Shows the controls for the date, the time, the folder, the mood and the
+  /// tags of what is open.
+  Future<void> openDetails() => choose(find.byTooltip('Show details').last);
+
+  /// Types in the title of the entry that is open, or in a quick note.
+  Future<void> writeTitle(String text) async {
+    await enterText(entryTitle, text);
+    await pump();
+  }
+
   Future<void> _openPage(Finder button) async {
     await tap(button);
     await see(find.byTooltip('Delete'));
@@ -180,6 +224,19 @@ extension JournalTester on WidgetTester {
 
   /// Whether there is a place to write more than a title.
   bool get hasEditor => find.byType(QuillEditor).evaluate().isNotEmpty;
+
+  QuillEditor get _editor => widget<QuillEditor>(find.byType(QuillEditor));
+
+  /// The text of the entry that is open, while it is being edited.
+  RichTextController get body => _editor.controller as RichTextController;
+
+  /// Whether the cursor is in the text of the entry that is open.
+  bool get isInBody => _editor.focusNode.hasFocus;
+
+  /// Whether the cursor is in the title, or in a quick note.
+  bool get isInTitle => widget<EditableText>(
+    find.descendant(of: entryTitle, matching: find.byType(EditableText)),
+  ).focusNode.hasFocus;
 }
 
 /// For a computer, with a window and a keyboard.

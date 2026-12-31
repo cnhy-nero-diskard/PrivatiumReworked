@@ -37,6 +37,26 @@ This only changes how entries are shown, and never what is in them. The fonts ar
 
 The three choices stay on the device, in the file `appearance.json` next to the folder with the journal. They aren't synced, so your phone and your Mac can look different. The file isn't encrypted, because the page that asks for your password already needs it, and it has nothing in it but these three choices. If it is missing, or something in it can't be read, the app uses what it had at first.
 
+## Write in your journal
+
+There is no button to save. What you write is saved two seconds after you start, and also when you leave the page, lock the journal or quit. The top of the page says "Saving…", "Saved" or "Not saved". If it isn't saved, the page says why and has "Try again", and the app asks before anything is lost.
+
+| To | Do this |
+| --- | --- |
+| Write an entry | Press "New entry" and type. It already has the date and the time, and the title can stay empty |
+| Write down a thought in the middle of something | Press "New quick note", type, and press "Done". That also works while an entry is open, which is then as you left it, with the cursor at the same place |
+| Change the date, the time, the folder, the mood or the tags | Press the line below the text that says what they are. Press it again to close them |
+| Make a quick note longer | Press "Turn into an entry". It stays the same item, with its date, folder, mood and tags. The thought becomes the title, and there is room to write below it |
+| See nothing but the writing | Press "Focus mode" at the top. "Leave focus mode", Escape on a Mac or Back on a phone brings the rest back |
+
+A quick note is a sheet over the page on a phone, and a small window in front of the journal on a Mac. Closing it in any way saves it, and an empty one leaves nothing behind. A note that says more than the one thought, such as one from another app, opens as a whole page and stays a note until you turn it into an entry.
+
+At the bottom of an entry are the number of its words and characters, and about how long it takes to read, at 200 words a minute. That follows what you type, and leaves out the title. The app works it out on the device. Spaces count as characters, and the ends of lines don't. In Chinese and Japanese, each character also counts as a word.
+
+If a phone has too little room above its keyboard, such as when it lies on its side, the bottom of the entry comes back when you close the keyboard.
+
+On a Mac, there are keys for most of this, such as ⌘N for an entry, ⇧⌘N for a quick note, ⌘↵ to be done with it, and ⇧⌘F for focus mode. ⌘/ shows all of them. That page is also in the settings, and behind the keyboard next to them.
+
 ## Find something in your journal
 
 The list has the newest day first. Quick notes are the amber cards between the entries of their day.

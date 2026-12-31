@@ -18,6 +18,7 @@ import 'change_password_screen.dart';
 import 'import_screen.dart';
 import 'new_recovery_code_screen.dart';
 import 'send_update_screen.dart';
+import 'shortcuts_screen.dart';
 import 'sync_screen.dart';
 import 'turn_on_biometrics_screen.dart';
 import 'update_screen.dart';
@@ -120,6 +121,13 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
             AppearanceScreen(appearance: widget.appearance),
           ),
         ),
+        if (!isTouch(context))
+          ListTile(
+            title: const Text('Keyboard shortcuts'),
+            subtitle: const Text('For writing, finding and going around'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPage(context, const ShortcutsScreen()),
+          ),
         ListenableBuilder(
           listenable: updater,
           builder: (context, _) => switch (updater.installed) {

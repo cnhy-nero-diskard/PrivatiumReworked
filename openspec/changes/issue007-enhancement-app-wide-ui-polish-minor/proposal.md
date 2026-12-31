@@ -9,7 +9,7 @@
 - Give Privatium a shared ivory and midnight teal design on Android and macOS, with adjustable reading size, journal typeface and theme.
 - Group the timeline by day. Keep quick notes interleaved with full entries as recognizable amber notes, including in search results. Add calendar navigation and a quick-notes-only view.
 - Keep actions within thumb reach on Android. Let a wide Mac window show filters, timeline and editor together and adapt as it narrows.
-- Put writing first with compact details, focus mode, word count, reading time and discoverable shortcuts. Capture a quick note in a sheet or popover without losing the current entry.
+- Put writing first with compact details below the text, focus mode, word and character counts, reading time and discoverable shortcuts. Capture a quick note in a sheet or popover without losing the current entry.
 - Carry the same design through setup, unlock, recovery, settings, folders, tags, imports, sync and updates. Prioritize saving problems, preserve privacy during transitions and support reduced motion.
 
 ## Capabilities

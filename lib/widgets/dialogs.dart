@@ -10,15 +10,17 @@ import 'private_text_field.dart';
 bool isOnTop(BuildContext context) => ModalRoute.of(context)!.isCurrent;
 
 /// Opens a sheet over the bottom of the page. It can be as high as the screen, for
-/// large text, and can be dragged away.
+/// large text, and can be dragged away, unless what is in it says no.
 Future<T?> showSheet<T>(
   BuildContext context, {
+  Color? color,
   required WidgetBuilder builder,
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
+  backgroundColor: color,
   builder: builder,
 );
 

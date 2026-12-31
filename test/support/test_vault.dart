@@ -250,15 +250,25 @@ extension AppTester on WidgetTester {
   );
 
   /// Quits the app, and returns what it [left] behind.
-  Future<Vault> quit(TestVault test) async {
+  Future<Vault> quit(
+    TestVault test, {
+    Duration step = const Duration(milliseconds: 20),
+  }) async {
     await askToQuit();
-    return left(test);
+    return left(test, step: step);
   }
 
   /// Waits for the app to end, and returns a locked vault with what it left
   /// behind. It isn't the app's own, so it can be used in [runAsync].
-  Future<Vault> left(TestVault test) async {
-    await until(() => test.ended, reason: 'for the app to end');
+  ///
+  /// The app sends the last changes before it ends, but only for so long. A test
+  /// of what was sent has no time go by, with a [step] of zero. Or it would find
+  /// nothing if the computer is slow.
+  Future<Vault> left(
+    TestVault test, {
+    Duration step = const Duration(milliseconds: 20),
+  }) async {
+    await until(() => test.ended, reason: 'for the app to end', step: step);
     return (await runAsync(
       () async => Vault.open(
         folder: test._left!,

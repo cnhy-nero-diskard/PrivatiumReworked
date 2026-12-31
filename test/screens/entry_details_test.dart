@@ -21,6 +21,7 @@ void main() {
     final test = await openJournal(tester, {'sea': sea});
     final before = await test.row(tester);
     await tester.openEntry('By the sea');
+    await tester.openDetails();
 
     await tester.choose(find.text('Mon, Jun 8, 2026'));
     await tester.tap(find.text('15'));
@@ -62,6 +63,7 @@ void main() {
       'old': sea.copyWith(day: const Day(1850, 1, 1), title: 'Old letter'),
     });
     await tester.openEntry('Old letter');
+    await tester.openDetails();
     await tester.choose(find.byTooltip('Change the date'));
     expect(tester.takeException(), isNull);
     expect(find.byType(DatePickerDialog), findsOneWidget);
@@ -72,6 +74,7 @@ void main() {
       await journal.createFolder(name: 'Travel', color: 0x1e88e5);
     });
     await tester.openEntry('By the sea');
+    await tester.openDetails();
     final folder = find.byTooltip('Change the folder');
     Future<String?> stored() async {
       await tester.see(find.text('Saved'));
@@ -105,6 +108,7 @@ void main() {
     await tester.goBack();
     await tester.see(find.text('Family'));
     await tester.openEntry('By the sea');
+    await tester.openDetails();
     await tester.choose(folder);
     await tester.choose(find.text('No folder'));
     expect(await stored(), isNull);
@@ -117,6 +121,7 @@ void main() {
       }
     });
     await tester.openEntry('By the sea');
+    await tester.openDetails();
     final add = find.byType(TextField).last;
     Future<List<String>> stored() async {
       await tester.see(find.text('Saved'));
@@ -152,20 +157,18 @@ void main() {
       ],
       ['New tag “m”', 'mountains', 'Summer', 'Swimming'],
     );
-    expect(
-      tester.getTopLeft(list).dy - tester.getBottomLeft(add).dy,
-      inInclusiveRange(0, 16),
-      reason: 'right below the field',
-    );
-
-    // With a keyboard in the way there is more space above it.
-    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(add).dy - tester.getBottomLeft(list).dy,
-      inInclusiveRange(0, 16),
-      reason: 'right above the field',
-    );
+    // The field is at the bottom, so there is more space above it, and all the
+    // more with a keyboard in the way.
+    for (final keyboard in [0.0, 500.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(add).dy - tester.getBottomLeft(list).dy,
+        inInclusiveRange(0, 16),
+        reason: 'right above the field',
+      );
+      expect(tester.getTopLeft(list).dy, greaterThanOrEqualTo(0));
+    }
     tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pumpAndSettle();
 
@@ -211,6 +214,7 @@ void main() {
   testWidgets('has one of five moods, or none', (tester) async {
     final test = await openJournal(tester, {'sea': sea});
     await tester.openEntry('By the sea');
+    await tester.openDetails();
     expect(find.text('Mood'), findsOneWidget);
 
     for (final (place, name) in [

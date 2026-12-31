@@ -39,7 +39,9 @@ import '../widgets/update_status.dart';
 import 'change_password_screen.dart';
 import 'entry_screen.dart';
 import 'folders_screen.dart';
+import 'note_in_front.dart';
 import 'settings_screen.dart';
+import 'shortcuts_screen.dart';
 import 'sync_screen.dart';
 import 'tags_screen.dart';
 import 'turn_on_biometrics_screen.dart';
@@ -136,6 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _all.dispose();
     _oneDay.dispose();
     _opened?.focus.dispose();
+    _note?.focus.dispose();
     _pageFocus.dispose();
     super.dispose();
   }
@@ -147,38 +150,136 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The entry that is next to the list, or instead of it in a narrow window. On
   /// a phone, an entry has a page of its own.
-  _OpenEntry? _opened;
+  OpenEntry? _opened;
+
+  /// The new quick note that is in front of all this, and what had the focus
+  /// before. On a phone, that is a sheet.
+  OpenEntry? _note;
+  FocusNode? _beforeNote;
+
+  /// Whether everything has made way for the entry.
+  bool _isFocusMode = false;
 
   /// Counts what was asked for, so that only the last of it happens.
   int _turn = 0;
 
-  void _create(EntryKind kind) => isTouch(context)
-      ? _open(EntryScreen.create(vault: _vault, journal: _journal, kind: kind))
-      : _replaceOpened(_OpenEntry(newRecordId(), kind: kind));
+  Widget _screen(OpenEntry entry, EntryPlace? place) => EntryScreen(
+    entry: entry,
+    vault: _vault,
+    journal: _journal,
+    onLock: widget.onLock,
+    // Everywhere else there is a button for it in view.
+    onNewNote: switch (place) {
+      null || EntryPane(isAlone: true) => () => _create(EntryKind.quickNote),
+      _ => null,
+    },
+    place: place,
+  );
 
-  void _openEntry(EntryListItem entry) {
+  void _create(EntryKind kind) {
+    final entry = OpenEntry(newRecordId(), kind: kind);
+    if (kind == EntryKind.quickNote) {
+      isTouch(context) ? _showNote(entry) : _openNote(entry);
+    } else {
+      isTouch(context) ? _open(_screen(entry, null)) : _replaceOpened(entry);
+    }
+  }
+
+  void _openEntry(EntryListItem item) {
+    final entry = OpenEntry(item.id);
     if (isTouch(context)) {
-      _open(EntryScreen.open(vault: _vault, journal: _journal, id: entry.id));
-    } else if (_opened case final opened? when opened.id == entry.id) {
+      // Some notes from another app have more than the thought.
+      final isShort =
+          item.kind == EntryKind.quickNote && item.excerpt.trim().isEmpty;
+      isShort ? _showNote(entry) : _open(_screen(entry, null));
+    } else if (_opened case final opened? when opened.id == item.id) {
       _turn++;
       opened.focus.requestFocus();
     } else {
-      _replaceOpened(_OpenEntry(entry.id));
+      _replaceOpened(entry);
     }
+  }
+
+  /// Shows a quick note in a sheet.
+  void _showNote(OpenEntry note) {
+    _hideKeyboard();
+    showNoteSheet(context, note: note, build: (place) => _screen(note, place));
+  }
+
+  /// Opens [note] in front of what is there. That stays as it is.
+  void _openNote(OpenEntry note) {
+    if (_note case final open?) return open.focus.requestFocus();
+    _scaffold.currentState?.closeDrawer();
+    _beforeNote = primaryFocus;
+    setState(() => _note = note);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _note == note) note.focus.requestFocus();
+    });
+  }
+
+  /// Takes the quick note away once it is saved, and goes back to where someone
+  /// was. It says whether it is gone: if it can't be saved, it can stay.
+  Future<bool> _closeNote({bool goesBack = true}) async {
+    final note = _note;
+    if (note == null) return true;
+    final mayGo = await note.page.currentState?.leave() ?? true;
+    if (!mounted || !mayGo) return false;
+    // It may have become an entry in the meantime.
+    if (_note != note) return _note == null;
+    final before = _beforeNote;
+    setState(() => _note = _beforeNote = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      note.focus.dispose();
+      if (!mounted || !goesBack) return;
+      if (before?.context?.mounted ?? false) {
+        before!.requestFocus();
+      } else {
+        (_opened?.focus ?? _pageFocus).requestFocus();
+      }
+    });
+    return true;
+  }
+
+  /// Has the quick note take the place of the entry that is open, and become one
+  /// itself. If that can't be saved, the note stays where it is.
+  Future<void> _turnIntoEntry() async {
+    final turn = ++_turn;
+    final note = _note;
+    final opened = _opened;
+    if (note == null) return;
+    final mayGo = await opened?.page.currentState?.leave() ?? true;
+    if (!mounted || !mayGo || turn != _turn || _note != note) return;
+    setState(() {
+      _opened = note;
+      _note = _beforeNote = null;
+    });
+    note.page.currentState!.turnIntoEntry();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => opened?.focus.dispose(),
+    );
   }
 
   /// Opens [next], or nothing, in the place of what is open. That is saved first,
   /// and stays if someone says so. It says whether [next] is there now. If that is
   /// nothing, the focus goes back [toList].
-  Future<bool> _replaceOpened(_OpenEntry? next, {bool toList = true}) async {
+  Future<bool> _replaceOpened(OpenEntry? next, {bool toList = true}) async {
     final turn = ++_turn;
     final opened = _opened;
-    final mayGo = await opened?.page.currentState?.leave() ?? true;
+    final isNoteGone = await _closeNote(goesBack: false);
+    final mayGo =
+        isNoteGone && (await opened?.page.currentState?.leave() ?? true);
     if (!mounted || !mayGo || turn != _turn) {
       next?.focus.dispose();
+      // It may have been in the note until now.
+      if (mounted && isNoteGone && turn == _turn) {
+        _opened?.focus.requestFocus();
+      }
       return false;
     }
-    setState(() => _opened = next);
+    setState(() {
+      _opened = next;
+      if (next == null) _isFocusMode = false;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Its page has used it until now, and that of the next only does now.
       opened?.focus.dispose();
@@ -190,6 +291,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<bool> _closeOpened() => _replaceOpened(null);
+
+  /// Focus mode is the first to go, and then the entry.
+  void _leaveOpened() => _isFocusMode ? _setFocusMode(false) : _closeOpened();
+
+  void _setFocusMode(bool isOn) => setState(() => _isFocusMode = isOn);
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
   void _openTags() => _open(TagsScreen(journal: _journal));
@@ -203,6 +309,11 @@ class _HomeScreenState extends State<HomeScreen> {
   );
   void _openSync() =>
       _open(SyncScreen(vault: _vault, sync: _sync, updater: _updater));
+  void _openShortcuts() {
+    // There is nothing to press them on.
+    if (!isTouch(context)) _open(const ShortcutsScreen());
+  }
+
   void _openUpdate() => _open(UpdateScreen(updater: _updater));
 
   /// Before something else comes to the front. Or it would be back, in front of
@@ -214,8 +325,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _search() async {
     if (isTouch(context)) setState(() => _searching = true);
     _scaffold.currentState?.closeDrawer();
-    if (_opened != null && _panes!.list == 0) {
-      if (!await _replaceOpened(null, toList: false)) return;
+    final hadFront = _note != null || _isFocusMode;
+    if (!await _closeNote(goesBack: false) || !mounted) return;
+    if (_isFocusMode) _setFocusMode(false);
+    final isHidden = _opened != null && _panes!.list == 0;
+    if (isHidden && !await _replaceOpened(null, toList: false)) return;
+    if (hadFront || isHidden) {
       // Nothing in the list can have the focus until it is there again.
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
@@ -252,7 +367,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Leaves what is on top of the list: first the search that is being typed, then
   /// a day and its calendar, and at last the entry next to it.
   void _goBack() {
-    if (_words.text.isNotEmpty || _searching || _wordsFocus.hasFocus) {
+    if (_isFocusMode) {
+      _setFocusMode(false);
+    } else if (_words.text.isNotEmpty || _searching || _wordsFocus.hasFocus) {
       _stopSearching();
     } else if (_calendar.day != null) {
       _calendar.leaveDay();
@@ -280,12 +397,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return KeyEventResult.handled;
   }
 
-  final _searchKeys = command(LogicalKeyboardKey.keyF);
-  final _entryKeys = command(LogicalKeyboardKey.keyN);
-  final _noteKeys = command(LogicalKeyboardKey.keyN, shift: true);
-  final _settingsKeys = command(LogicalKeyboardKey.comma);
-  final _syncKeys = command(LogicalKeyboardKey.keyR);
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _changes,
@@ -298,13 +409,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _page(BuildContext context) => PageKeys(
     keys: {
-      _searchKeys: _search,
-      _entryKeys: () => _create(EntryKind.entry),
-      _noteKeys: () => _create(EntryKind.quickNote),
-      _settingsKeys: _openSettings,
-      _syncKeys: _sync.sync,
+      searchKeys: _search,
+      entryKeys: () => _create(EntryKind.entry),
+      noteKeys: () => _create(EntryKind.quickNote),
+      settingsKeys: _openSettings,
+      syncKeys: _sync.sync,
+      shortcutsKeys: _openShortcuts,
       if (_opened != null)
-        backKeys: _closeOpened
+        backKeys: _leaveOpened
       else if (_calendar.day != null)
         backKeys: _calendar.leaveDay,
     },
@@ -524,7 +636,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final listWidth = panes.list == 0 ? panes.rest : panes.list;
       return Scaffold(
         key: _scaffold,
-        drawer: panes.hasRoomForSidebar
+        drawer: panes.hasRoomForSidebar || _isFocusMode
             ? null
             : Drawer(child: _sidebar(context, isInDrawer: true)),
         body: SafeArea(
@@ -538,7 +650,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   top: 0,
                   bottom: 0,
                   width: panes.sidebar,
-                  child: _sidebar(context, isInDrawer: false),
+                  child: Kept(
+                    isShown: !_isFocusMode,
+                    child: _sidebar(context, isInDrawer: false),
+                  ),
                 ),
               Positioned(
                 key: const ValueKey('list'),
@@ -547,18 +662,39 @@ class _HomeScreenState extends State<HomeScreen> {
                 bottom: 0,
                 width: listWidth,
                 child: Kept(
-                  isShown: panes.list > 0,
+                  isShown: panes.list > 0 && !_isFocusMode,
                   child: _listPane(context, panes, listWidth),
                 ),
               ),
               if (opened != null)
                 Positioned(
                   key: ObjectKey(opened),
-                  left: panes.sidebar + panes.list,
+                  // What it covers stays as it is.
+                  left: _isFocusMode ? 0 : panes.sidebar + panes.list,
                   top: 0,
                   bottom: 0,
                   right: 0,
                   child: _entryPane(context, opened, isAlone: panes.list == 0),
+                ),
+              if (_note case final note?)
+                Positioned.fill(
+                  key: const ValueKey('note'),
+                  child: NotePopover(
+                    right: panes.list == 0 || _isFocusMode
+                        ? null
+                        : panes.sidebar + panes.list - Gap.small,
+                    onClose: _closeNote,
+                    focus: note.focus
+                      ..traversalEdgeBehavior =
+                          TraversalEdgeBehavior.closedLoop,
+                    child: _screen(
+                      note,
+                      NoteInFront(
+                        onClose: _closeNote,
+                        onTurnIntoEntry: _turnIntoEntry,
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -569,12 +705,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _entryPane(
     BuildContext context,
-    _OpenEntry opened, {
+    OpenEntry opened, {
     required bool isAlone,
   }) => DecoratedBox(
     position: DecorationPosition.foreground,
     decoration: BoxDecoration(
-      border: isAlone
+      border: isAlone || _isFocusMode
           ? null
           : BorderDirectional(
               start: BorderSide(
@@ -583,29 +719,29 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
     ),
     child: PageKeys(
-      keys: {backKeys: _closeOpened},
-      onEscape: _closeOpened,
-      focus: opened.focus,
+      // Above the pane's focus scope, so these also work before the cursor
+      // is in a field. What they are for is the entry's to say.
+      keys: {
+        backKeys: _leaveOpened,
+        focusKeys: () => opened.page.currentState?.toggleFocusMode(),
+        doneKeys: () => opened.page.currentState?.finishNote(),
+      },
+      onEscape: _leaveOpened,
+      // Tab goes on to the list from here.
+      focus: opened.focus
+        ..traversalEdgeBehavior = TraversalEdgeBehavior.parentScope,
       // The keys that scroll a page are for the list, unless this has the focus.
       child: PrimaryScrollController.none(
         child: FocusTraversalGroup(
-          child: switch (opened.kind) {
-            null => EntryScreen.open(
-              key: opened.page,
-              vault: _vault,
-              journal: _journal,
-              id: opened.id,
-              pane: EntryPane(isAlone: isAlone, onClose: _closeOpened),
+          child: _screen(
+            opened,
+            EntryPane(
+              isAlone: isAlone,
+              isFocusMode: _isFocusMode,
+              onFocusMode: _setFocusMode,
+              onClose: _closeOpened,
             ),
-            final kind => EntryScreen.create(
-              key: opened.page,
-              vault: _vault,
-              journal: _journal,
-              kind: kind,
-              id: opened.id,
-              pane: EntryPane(isAlone: isAlone, onClose: _closeOpened),
-            ),
-          },
+          ),
         ),
       ),
     ),
@@ -636,14 +772,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.view_sidebar_outlined,
                   ),
                 Expanded(child: _searchField),
-                IconButton(
-                  tooltip: withKeys(context, 'New quick note', _noteKeys),
-                  style: _noteButton(context),
-                  icon: const Icon(Icons.sticky_note_2_outlined),
-                  onPressed: () => _create(EntryKind.quickNote),
+                // Counts as part of the text of an entry, so that the cursor is
+                // still in there after the note.
+                TextFieldTapRegion(
+                  child: IconButton(
+                    tooltip: withKeys(context, 'New quick note', noteKeys),
+                    style: _noteButton(context),
+                    icon: const Icon(Icons.sticky_note_2_outlined),
+                    onPressed: () => _create(EntryKind.quickNote),
+                  ),
                 ),
                 Tooltip(
-                  message: withKeys(context, 'New entry', _entryKeys),
+                  message: withKeys(context, 'New entry', entryKeys),
                   child: isTight
                       ? IconButton(
                           style: IconButton.styleFrom(
@@ -716,7 +856,7 @@ class _HomeScreenState extends State<HomeScreen> {
           listenable: _sync,
           builder: (context, _) => _sync.isOn
               ? Tooltip(
-                  message: withKeys(context, 'Sync', _syncKeys),
+                  message: withKeys(context, 'Sync', syncKeys),
                   child: ListTile(
                     leading: SyncIcon(_sync),
                     title: const Text('Sync'),
@@ -735,10 +875,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         Tooltip(
-          message: withKeys(context, 'Settings', _settingsKeys),
+          message: withKeys(context, 'Settings', settingsKeys),
           child: ListTile(
             leading: const Icon(Icons.settings_outlined),
             title: const Text('Settings'),
+            trailing: IconButton(
+              tooltip: withKeys(context, 'Keyboard shortcuts', shortcutsKeys),
+              icon: const Icon(Icons.keyboard_outlined),
+              onPressed: _openShortcuts,
+            ),
             onTap: _openSettings,
           ),
         ),
@@ -803,7 +948,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) => PrivateTextField.search(
         controller: _words,
         focusNode: _wordsFocus,
-        label: withKeys(context, 'Search', _searchKeys),
+        label: withKeys(context, 'Search', searchKeys),
         suffix: _words.text.isEmpty
             ? null
             : IconButton(
@@ -1069,23 +1214,6 @@ class _LineDownAction
     leave();
     return null;
   }
-}
-
-/// An entry with the keys to what it is on the screen, which stays the same while
-/// the window changes.
-class _OpenEntry {
-  _OpenEntry(this.id, {this.kind});
-
-  final String id;
-
-  /// Only for a new one.
-  final EntryKind? kind;
-  final page = GlobalKey<EntryScreenState>();
-
-  /// Tab goes on to the list from here.
-  final focus = FocusScopeNode(
-    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-  );
 }
 
 /// How wide everything is in a window: the filters, the list, and an entry in what
