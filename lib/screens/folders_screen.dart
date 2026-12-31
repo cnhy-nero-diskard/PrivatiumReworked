@@ -11,14 +11,12 @@ import '../widgets/watched.dart';
 /// Asks for a new folder, and returns its id unless it is cancelled.
 Future<String?> askForFolder(BuildContext context, Journal journal) async {
   String? id;
-  await showDialog<void>(
-    context: context,
-    builder: (_) => NameDialog(
-      title: 'New folder',
-      color: folderColors.values.first,
-      onSave: (name, color) async =>
-          id = await journal.createFolder(name: name, color: color!),
-    ),
+  await askForName(
+    context,
+    title: 'New folder',
+    color: folderColors.values.first,
+    onSave: (name, color) async =>
+        id = await journal.createFolder(name: name, color: color!),
   );
   return id;
 }
@@ -36,15 +34,13 @@ class FoldersScreen extends StatefulWidget {
 class _FoldersScreenState extends State<FoldersScreen> with ActionState {
   late final _folders = widget.journal.watchFolders();
 
-  Future<void> _change(FolderRow folder) => showDialog<void>(
-    context: context,
-    builder: (_) => NameDialog(
-      title: 'Change folder',
-      name: folder.name,
-      color: folder.color,
-      onSave: (name, color) =>
-          widget.journal.changeFolder(folder.id, name: name, color: color!),
-    ),
+  Future<void> _change(FolderRow folder) => askForName(
+    context,
+    title: 'Change folder',
+    name: folder.name,
+    color: folder.color,
+    onSave: (name, color) =>
+        widget.journal.changeFolder(folder.id, name: name, color: color!),
   );
 
   Future<void> _delete(FolderWithCount item) async {
@@ -52,7 +48,7 @@ class _FoldersScreenState extends State<FoldersScreen> with ActionState {
       context,
       title: 'Delete the folder “${item.folder.name}”?',
       text: item.entryCount == 0
-          ? null
+          ? 'There are no entries in it.'
           : 'Its ${countOfEntries(item.entryCount)} will stay in your journal, '
                 'without a folder.',
       yes: 'Delete',
@@ -70,7 +66,9 @@ class _FoldersScreenState extends State<FoldersScreen> with ActionState {
     child: Watched(
       _folders,
       builder: (context, folders) => NamedList(
-        empty: 'No folders yet. An entry can be in one of them.',
+        icon: const Icon(Icons.folder_outlined),
+        empty: 'No folders yet',
+        purpose: 'An entry can be in one of them.',
         children: [
           for (final item in folders)
             NamedTile(

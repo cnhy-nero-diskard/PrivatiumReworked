@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/journal_app.dart';
 import '../support/test_vault.dart';
 
 /// The smallest phone and the smallest window on a Mac.
@@ -88,5 +89,30 @@ void main() {
     test.file('moved').renameSync(test.file('keyring.enc').path);
     await tester.reach('Try again');
     await tester.see(find.text('Unlock'));
+  }, variant: _phoneAndMac);
+
+  testWidgets('so do the folders, with a keyboard', (tester) async {
+    await openJournal(tester);
+    tester.makeSmall();
+    await tester.pumpAndSettle();
+    await tester.choose(find.byTooltip(RegExp('^Filter')));
+    await tester.scrollAndTap(find.byTooltip('Change folders'));
+    await tester.pumpAndSettle();
+    await tester.reach('New folder');
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.pumpAndSettle();
+    }
+    await tester.type('Name', 'A walk along the river');
+    await tester.ensureVisible(find.byTooltip('Grey'));
+    await tester.choose(find.byTooltip('Grey').hitTestable());
+    expect(find.text('Color: Grey'), findsOneWidget);
+    await tester.reach('Save');
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.see(find.text('No entries'));
+    await tester.pumpAndSettle();
+    await tester.choose(find.byTooltip('Delete A walk along the river'));
+    await tester.reach('Delete');
+    await tester.see(find.text('No folders yet'));
   }, variant: _phoneAndMac);
 }

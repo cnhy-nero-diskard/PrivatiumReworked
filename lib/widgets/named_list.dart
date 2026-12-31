@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/columns.dart';
 import 'action_state.dart';
+import 'empty_message.dart';
+import 'group.dart';
 import 'journal_theme.dart';
 
 /// The layout of the pages with folders and tags.
@@ -47,24 +49,52 @@ class NamedListPage extends StatelessWidget {
   );
 }
 
-/// The folders or tags themselves, or [empty] if there are none.
+/// The folders or tags themselves, or that they are [empty] and what their
+/// [purpose] is.
 class NamedList extends StatelessWidget {
-  const NamedList({super.key, required this.empty, required this.children});
+  const NamedList({
+    super.key,
+    required this.icon,
+    required this.empty,
+    required this.purpose,
+    required this.children,
+  });
 
+  final Widget icon;
   final String empty;
+  final String purpose;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => children.isEmpty
-      ? Padding(
-          padding: const EdgeInsets.all(48),
-          child: Text(empty, textAlign: TextAlign.center),
+      ? Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              Gap.large,
+              Gap.large,
+              Gap.large,
+              _underButton,
+            ),
+            child: EmptyMessage(icon: icon, title: empty, text: purpose),
+          ),
         )
-      : ListView(
-          // The last one can be scrolled out from under the button.
-          padding: const EdgeInsets.only(bottom: 88),
-          children: children,
+      : ListView.builder(
+          padding: const EdgeInsets.fromLTRB(
+            Gap.medium,
+            Gap.small,
+            Gap.medium,
+            _underButton,
+          ),
+          itemCount: children.length,
+          itemBuilder: (context, place) => GroupRow(
+            place: place,
+            count: children.length,
+            child: children[place],
+          ),
         );
+
+  /// The last one can be scrolled out from under the button.
+  static const double _underButton = 88;
 }
 
 /// One folder or tag. Pressing it changes it.
