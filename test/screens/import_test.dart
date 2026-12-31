@@ -281,7 +281,26 @@ void main() {
       // What was chosen isn't said to be new.
       expect(find.text(_assurance), findsNothing);
       expect(find.textContaining('you could get it twice'), findsOneWidget);
+
+      // And with both given up, nothing is to be added, so the assurance
+      // stays away too.
+      await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(second);
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(find.text('Nothing new'), findsOneWidget);
+      expect(tester.counts['To add'], '0');
+      expect(tester.counts['Not sure'], '2');
+      expect(find.text(_assurance), findsNothing);
+      expect(find.textContaining('you could get it twice'), findsNothing);
       expect(await test.rows(tester), hasLength(1));
+
+      await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(second);
+      await tester.pump();
+      expect(find.text('Add 1 entry'), findsOneWidget);
 
       await tester.add('Add 1 entry');
       expect(tester.counts['Added'], '1');
