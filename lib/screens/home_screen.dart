@@ -719,7 +719,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
     ),
     child: PageKeys(
-      keys: {backKeys: _leaveOpened},
+      // Above the pane's focus scope, so these also work before the cursor
+      // is in a field. What they are for is the entry's to say.
+      keys: {
+        backKeys: _leaveOpened,
+        focusKeys: () => opened.page.currentState?.toggleFocusMode(),
+        doneKeys: () => opened.page.currentState?.finishNote(),
+      },
       onEscape: _leaveOpened,
       // Tab goes on to the list from here.
       focus: opened.focus

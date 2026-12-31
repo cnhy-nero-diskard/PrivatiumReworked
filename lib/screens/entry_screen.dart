@@ -134,6 +134,14 @@ class EntryScreenState extends State<EntryScreen> {
   /// same one, and nothing else about it changes.
   void turnIntoEntry() => _editor.currentState?._turnIntoEntry();
 
+  /// For the keys in the pane, which are above its focus scope and so reach
+  /// someone who only reads, with no cursor in a field.
+  void toggleFocusMode() => _editor.currentState?._toggleFocusMode();
+
+  /// Finishes a quick note that is in a pane. Whether it is one is for the
+  /// editor to say.
+  void finishNote() => _editor.currentState?._finishNote();
+
   @override
   void initState() {
     super.initState();
@@ -397,6 +405,15 @@ class _EntryEditorState extends State<_EntryEditor>
     });
   }
 
+  void _toggleFocusMode() {
+    if (_hasBody) _setFocusMode(!_isFocusMode);
+  }
+
+  /// Finishes a quick note, as its Done button does.
+  void _finishNote() {
+    if (isNote) _goBack();
+  }
+
   /// Hides all but the writing, or brings the rest back. The cursor stays where
   /// it is, and someone who only reads doesn't get one.
   void _setFocusMode(bool isOn) {
@@ -422,7 +439,11 @@ class _EntryEditorState extends State<_EntryEditor>
         ? _inFront(context, place)
         : CallbackShortcuts(
             bindings: {
-              if (_hasBody) focusKeys: () => _setFocusMode(!_isFocusMode),
+              // In a pane these keys are bound above its focus scope, in
+              // _entryPane, so that they reach someone who only reads. Here
+              // they are for a page of its own.
+              if (place == null && _hasBody) focusKeys: _toggleFocusMode,
+              if (place == null && isNote) doneKeys: _finishNote,
               noteKeys: ?widget.onNewNote,
             },
             child: _full(context),

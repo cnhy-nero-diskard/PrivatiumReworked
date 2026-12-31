@@ -82,6 +82,10 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   bool _unsaved = false;
   bool _deleted = false;
 
+  /// Whether the last save failed. Other problems, such as a failed delete,
+  /// also land in [problem] but say nothing about saving.
+  bool _saveFailed = false;
+
   /// Whether it is being asked if the entry should be deleted. That is about what
   /// is on the page, so nothing else takes its place meanwhile.
   bool _askingToDelete = false;
@@ -93,9 +97,9 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   /// there.
   bool get isThere => _stored != null || _unsaved;
 
-  SaveState get saveState => switch ((_unsaved, problem, _stored)) {
-    (true, null, _) => SaveState.saving,
-    (true, _, _) => SaveState.failed,
+  SaveState get saveState => switch ((_unsaved, _saveFailed, _stored)) {
+    (true, false, _) => SaveState.saving,
+    (true, true, _) => SaveState.failed,
     (false, _, _?) => SaveState.saved,
     (false, _, null) => SaveState.blank,
   };
@@ -204,7 +208,16 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
 
   void _changed() {
     _saveSoon ??= Timer(_pause, save);
-    if (!_unsaved) setState(() => _unsaved = true);
+    // A problem that isn't a failed save, such as a failed delete, is history
+    // once there is a next change to save. Clearing it keeps the page from
+    // saying "Not saved" before that save is even tried.
+    final clearsProblem = !_saveFailed && problem != null;
+    if (!_unsaved || clearsProblem) {
+      setState(() {
+        _unsaved = true;
+        if (clearsProblem) problem = null;
+      });
+    }
   }
 
   /// Saves what is on the page. It starts right away, before anything else gets
@@ -215,7 +228,20 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     final wanted = _wanted;
     // During another write, what the journal has is about to change.
     if (_writes > 0 || wanted != _stored) {
-      await attempt(() => _write(wanted).timeout(patience));
+      var failed = false;
+      await attempt(() async {
+        try {
+          await _write(wanted).timeout(patience);
+        } catch (_) {
+          failed = true;
+          rethrow;
+        }
+      });
+      if (mounted) setState(() => _saveFailed = failed);
+    } else if (mounted && _saveFailed && wanted == _stored) {
+      // What is on the page is what the journal has again, such as after
+      // typing it back. The failure is no longer about anything unsaved.
+      setState(() => _saveFailed = false);
     }
     // More may have been typed in the meantime. That has a timer of its own.
     if (mounted) setState(() => _unsaved = _wanted != _stored);
@@ -238,9 +264,13 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
       _writes--;
     }
     // It can take so long that the page has said it failed.
-    if (mounted && _unsaved && problem != null && _wanted == _stored) {
+    if (mounted &&
+        _unsaved &&
+        (problem != null || _saveFailed) &&
+        _wanted == _stored) {
       setState(() {
         _unsaved = false;
+        _saveFailed = false;
         problem = null;
       });
     }

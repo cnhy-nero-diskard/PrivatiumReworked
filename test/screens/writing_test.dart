@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
+import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/unlock_screen.dart';
 import 'package:privatium/widgets/entry_list.dart';
 import 'package:privatium/widgets/entry_tile.dart';
@@ -169,6 +170,28 @@ void main() {
       await tester.see(find.text('Saved'));
     });
 
+    testWidgets('a failed delete does not make the next change look failed', (
+      tester,
+    ) async {
+      final test = await _openSea(tester);
+      await tester.openEntry('By the sea');
+      await fillDisk(tester, test);
+      await tester.pressIcon('Delete');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryScreen), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+
+      await emptyDisk(tester, test);
+      await tester.writeTitle('By the sea!');
+      expect(find.text('Saving…'), findsOneWidget);
+      expect(find.text('Not saved'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
+      await tester.see(find.text('Saved'));
+      expect((await test.row(tester)).title, 'By the sea!');
+    });
+
     testWidgets('only once the last change is too', (tester) async {
       final test = await _openSea(tester);
       await tester.openEntry('By the sea');
@@ -315,6 +338,26 @@ void main() {
       await tester.choose(_leaveFocusMode);
       expect(tester.testTextInput.isVisible, isFalse);
     });
+
+    testWidgets('its keys work before the cursor is in it', (tester) async {
+      await _openSea(tester);
+      await tester.resize(1280, 760);
+      await tester.openEntry('By the sea');
+      expect(tester.isInBody, isFalse);
+      expect(tester.isInTitle, isFalse);
+
+      await tester.command(LogicalKeyboardKey.keyF, shift: true);
+      expect(find.byType(EntryList), findsNothing);
+      expect(_leaveFocusMode, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.keyF, shift: true);
+      expect(find.byType(EntryList), findsOneWidget);
+      expect(_focusMode, findsOneWidget);
+
+      await tester.choose(_focusMode);
+      expect(find.byType(EntryList), findsNothing);
+      await tester.command(LogicalKeyboardKey.keyF, shift: true);
+      expect(find.byType(EntryList), findsOneWidget);
+    }, variant: _computers);
 
     testWidgets('still says what cannot be saved', (tester) async {
       final test = await _openSea(tester);

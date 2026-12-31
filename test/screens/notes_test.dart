@@ -276,6 +276,29 @@ void main() {
       expect((row.id, row.title), ('stamps', 'Buy green stamps'));
     });
 
+    testWidgets('its keys finish it in the pane, on a computer', (
+      tester,
+    ) async {
+      await openJournal(tester, {'stamps': _stamps});
+      await tester.openEntry('Buy stamps');
+      expect(_inFront, findsNothing);
+      await tester.tap(entryTitle);
+      await tester.pumpAndSettle();
+      expect(tester.isInTitle, isTrue);
+      await tester.command(LogicalKeyboardKey.enter);
+      await tester.seeHome();
+    }, variant: _computers);
+
+    testWidgets('keys finish one with more to it in the pane', (tester) async {
+      await openJournal(tester, {'stamps': _stamps.copyWith(body: _withBody)});
+      await tester.openEntry('Buy stamps');
+      expect(_inFront, findsNothing);
+      await tester.choose(find.byType(QuillEditor));
+      expect(tester.isInBody, isTrue);
+      await tester.command(LogicalKeyboardKey.enter);
+      await tester.seeHome();
+    }, variant: _computers);
+
     testWidgets('says when it was deleted on another device', (tester) async {
       final test = await openJournal(tester, {'stamps': _stamps});
       await tester.openEntry('Buy stamps');
