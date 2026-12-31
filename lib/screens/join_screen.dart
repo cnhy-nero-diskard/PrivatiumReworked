@@ -58,6 +58,7 @@ class _JoinScreenState extends State<JoinScreen>
   @override
   Widget build(BuildContext context) => NarrowPage(
     appBar: AppBar(),
+    picture: const PagePicture(Icons.cloud_outlined),
     title: _hasOwn
         ? 'There is another journal in your Google Drive'
         : 'Your journal is in your Google Drive',
@@ -72,7 +73,8 @@ class _JoinScreenState extends State<JoinScreen>
       if (forgotPassword)
         Text(
           'Type the 24 words of ${_hasOwn ? "the other journal's" : 'its'} '
-          'recovery code, in order.',
+          'recovery code, in order. They are on the paper from when that '
+          'journal was set up.',
         ),
       secretField(
         label: _hasOwn ? 'Password of the other journal' : 'Password',

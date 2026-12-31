@@ -6,9 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
 import 'package:privatium/widgets/action_state.dart';
+import 'package:privatium/widgets/app_mark.dart';
+import 'package:privatium/widgets/callout.dart';
 import 'package:privatium/widgets/choices.dart';
 import 'package:privatium/widgets/dialogs.dart';
 import 'package:privatium/widgets/folder_colors.dart';
+import 'package:privatium/widgets/group.dart';
 import 'package:privatium/widgets/journal_theme.dart';
 import 'package:privatium/widgets/list_page.dart';
 import 'package:privatium/widgets/moods.dart';
@@ -17,6 +20,8 @@ import 'package:privatium/widgets/narrow_page.dart';
 import 'package:privatium/widgets/notice_card.dart';
 import 'package:privatium/widgets/progress.dart';
 import 'package:privatium/widgets/section.dart';
+import 'package:privatium/widgets/status_card.dart';
+import 'package:privatium/widgets/step_bar.dart';
 
 import '../support/colors.dart';
 
@@ -71,10 +76,44 @@ void main() {
       ...notices,
     ],
   );
+  final groups = ListPage(
+    title: 'Groups',
+    children: [
+      Group(
+        title: 'Security',
+        children: [
+          OpenRow(icon: Icons.key, title: 'Password', onOpen: () {}),
+          OpenRow(icon: Icons.sync, title: 'Sync', text: 'Off', onOpen: () {}),
+        ],
+      ),
+    ],
+  );
+  Widget card(Status status) => ListPage(
+    title: 'How it is',
+    children: [
+      StatusCard(
+        status: status,
+        icon: Icons.sync,
+        title: 'It is ${status.name}',
+        actions: [
+          FilledButton(onPressed: () {}, child: const Text('Do it')),
+          TextButton(onPressed: () {}, child: const Text('Leave it')),
+        ],
+        children: const [
+          Text('More about that.'),
+          WorkingBar(label: 'Doing it', value: 0.5),
+        ],
+      ),
+    ],
+  );
   final form = NarrowPage(
+    steps: const StepBar(setupSteps, current: 1),
+    picture: const AppMark(),
     title: 'A form',
     text: 'What it asks for',
     children: [
+      const Callout('Something to know.'),
+      const Callout('Something to lose.', isWarning: true),
       const ProblemText("That isn't right."),
       ActionButton(label: 'Go on', busy: false, onPressed: () {}),
     ],
@@ -84,7 +123,12 @@ void main() {
     testWidgets('all can be read and pressed in the ${brightness.name} theme', (
       tester,
     ) async {
-      for (final page in [list, form]) {
+      for (final page in [
+        list,
+        groups,
+        for (final status in Status.values) card(status),
+        form,
+      ]) {
         await show(tester, page, brightness: brightness);
         for (final guideline in [
           textContrastGuideline,
@@ -173,6 +217,25 @@ void main() {
     expect(
       tester.getSemantics(find.text("That isn't right.")),
       isSemantics(isLiveRegion: true),
+    );
+    // How far someone is can be heard, and not only seen.
+    expect(find.text('Step 2 of 3: Recovery code'), findsOneWidget);
+
+    await show(tester, groups);
+    expect(
+      tester.getSemantics(find.text('Security')),
+      isSemantics(label: 'Security', isHeader: true),
+    );
+    expect(
+      tester.getSemantics(find.text('Sync')),
+      isSemantics(label: 'Sync\nOff', isButton: true, hasTapAction: true),
+    );
+
+    // It is said again when it changes, but not for every step of the way.
+    await show(tester, card(Status.working));
+    expect(
+      tester.getSemantics(find.text('It is working')),
+      isSemantics(label: 'It is working', isHeader: true, isLiveRegion: true),
     );
   });
 

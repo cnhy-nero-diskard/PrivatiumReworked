@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../vault/vault.dart';
+import '../widgets/callout.dart';
 import '../widgets/narrow_page.dart';
 
 /// Shown instead of setup when there is a journal without a usable keyring.enc.
@@ -12,6 +13,7 @@ class DamagedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => NarrowPage(
+    picture: const PagePicture(Icons.key_off, isProblem: true),
     title: "Your journal can't be opened",
     text:
         'Its key file is missing or damaged. Your entries are still on this '
@@ -19,7 +21,7 @@ class DamagedScreen extends StatelessWidget {
         'and its data. If you have a copy of the file, put it here and try '
         'again:',
     children: [
-      Text(vault.keyringPath),
+      Callout(vault.keyringPath, icon: Icons.folder_outlined),
       FilledButton(onPressed: vault.reload, child: const Text('Try again')),
     ],
   );

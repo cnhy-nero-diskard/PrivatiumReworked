@@ -35,8 +35,8 @@
 
 ## 4. Supporting screens
 
-- [ ] 4.1 Apply the three-step setup layout and existing app mark. Test password validation, the 24-word display, loss warning, three-word check, timeout and joining an existing journal.
-- [ ] 4.2 Refresh unlock, biometric enrollment, password and code replacement, joining, missing and damaged journal screens. Verify recovery switching, manual lock, safe retry, failed-install guidance and upgrade errors in screen tests.
+- [x] 4.1 Apply the three-step setup layout and existing app mark. Test password validation, the 24-word display, loss warning, three-word check, timeout and joining an existing journal.
+- [x] 4.2 Refresh unlock, biometric enrollment, password and code replacement, joining, missing and damaged journal screens. Verify recovery switching, manual lock, safe retry, failed-install guidance and upgrade errors in screen tests.
 - [ ] 4.3 Group Settings into Security, Journal, Preferences and About. Test all automatic lock choices, biometric availability, Appearance, Mac shortcuts, installed version and platform-specific update actions.
 - [ ] 4.4 Apply shared folder and tag management with counts, color selection and safe confirmations. Test creation, rename collisions, cancellation, deletion with entries and removal of stale filters.
 - [ ] 4.5 Refresh both import paths and preview. Verify uncertain row choices, skipped-row reasons, progress, failure and final counts with import fixtures.

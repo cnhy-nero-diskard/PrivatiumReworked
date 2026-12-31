@@ -9,6 +9,7 @@ class JoiningScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const NarrowPage(
+    picture: PagePicture(Icons.merge),
     title: 'Putting your journals together',
     text: 'This only takes a moment.',
     children: [WorkingBar(label: 'Working')],

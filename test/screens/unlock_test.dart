@@ -8,6 +8,7 @@ import 'package:privatium/vault/journal_copy.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
 import 'package:privatium/widgets/action_state.dart';
+import 'package:privatium/widgets/app_mark.dart';
 import 'package:privatium/widgets/update_status.dart';
 
 import '../support/old_journal.dart';
@@ -38,6 +39,7 @@ void main() {
 
   testWidgets('opens with the password only', (tester) async {
     await locked(tester);
+    expect(find.byType(AppMark), findsOneWidget);
     expect(find.textContaining('fingerprint'), findsNothing);
 
     await tester.type('Password', 'a wrong password');
@@ -59,6 +61,19 @@ void main() {
   ) async {
     final test = await locked(tester);
     final words = test.recoveryCode.words;
+    await tester.type('Password', 'a wrong password');
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.text("That isn't the password."));
+    await tester.scrollAndTap(find.text('Forgot your password?'));
+    await tester.pump();
+    expect(find.textContaining('Type the 24 words'), findsOneWidget);
+    expect(find.text("That isn't the password."), findsNothing);
+
+    // Someone may remember it after all.
+    await tester.scrollAndTap(find.text('Use your password'));
+    await tester.pump();
+    expect(find.textContaining('Type the 24 words'), findsNothing);
+    expect(field('Password'), findsOneWidget);
     await tester.scrollAndTap(find.text('Forgot your password?'));
     await tester.pump();
 

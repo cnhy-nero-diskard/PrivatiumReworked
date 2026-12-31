@@ -249,6 +249,8 @@ void main() {
     await tester.type('Password', testPassword);
     await tester.scrollAndTap(find.text('Continue'));
     await tester.see(find.text('Write down your recovery code'));
+    // It is the same as in setup, but nothing is being set up.
+    expect(find.textContaining('Step '), findsNothing);
     final words = tester.shownWords;
     expect(words, isNot(test.recoveryCode.words));
 
