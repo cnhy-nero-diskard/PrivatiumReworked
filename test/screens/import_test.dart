@@ -187,6 +187,47 @@ void main() {
       expect(await test.rows(tester), hasLength(2));
     });
 
+    testWidgets('a change in the journal keeps the warning', (tester) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Text,Folder\n2025-06-08,Gym,A\n2025-06-08,Gym,B\n'
+        '2025-06-09,Walk,\n',
+      );
+      final test = await openJournal(tester, {
+        for (final (id, day, text) in [('gym', 8, 'Gym'), ('walk', 9, 'Walk')])
+          id: EntryContent(
+            kind: EntryKind.entry,
+            day: Day(2025, 6, day),
+            body: plainText(text),
+          ),
+      });
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      final row = find.textContaining('Row 2 · Jun 8, 2025');
+      await tester.scrollUntilVisible(row, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      // Such as by a sync.
+      await tester.finish(() => test.journal.deleteEntry('walk'));
+      await tester.tap(find.text('Add 1 entry'));
+      await tester.see(find.text('Add 2 entries'));
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      final changed = find.textContaining('has changed in the meantime');
+      final twice = find.textContaining('you could get it twice');
+      expect(changed, findsOneWidget);
+      expect(twice, findsOneWidget);
+      expect(find.text(_assurance), findsNothing);
+
+      await tester.scrollUntilVisible(row, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(changed, findsOneWidget);
+      expect(twice, findsNothing);
+      expect(find.text(_assurance), findsNothing);
+    });
+
     testWidgets('someone decides about rows that may be there', (tester) async {
       const top = 'Date,Text,Folder\n';
       final picker = FakeFilePicker(tester)

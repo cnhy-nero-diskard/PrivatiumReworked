@@ -67,6 +67,8 @@ void main() {
     await tester.scrollAndTap(find.text('Forgot your password?'));
     await tester.pump();
     expect(find.textContaining('Type the 24 words'), findsOneWidget);
+    // Not the one from setup, which may have been replaced since.
+    expect(find.textContaining('the last one you confirmed'), findsOneWidget);
     expect(find.text("That isn't the password."), findsNothing);
 
     // Someone may remember it after all.

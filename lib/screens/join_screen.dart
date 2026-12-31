@@ -73,8 +73,8 @@ class _JoinScreenState extends State<JoinScreen>
       if (forgotPassword)
         Text(
           'Type the 24 words of ${_hasOwn ? "the other journal's" : 'its'} '
-          'recovery code, in order. They are on the paper from when that '
-          'journal was set up.',
+          'recovery code, in order. If that code was replaced, use the last '
+          'one that was confirmed.',
         ),
       secretField(
         label: _hasOwn ? 'Password of the other journal' : 'Password',

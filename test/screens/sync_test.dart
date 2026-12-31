@@ -388,6 +388,7 @@ void main() {
       await tester.tap(find.text('Forgot the other password?'));
       await tester.pump();
       expect(find.text('Use the other password'), findsOneWidget);
+      expect(find.textContaining('If that code was replaced'), findsOneWidget);
       await tester.type('Recovery code', other.recoveryCode.words.join(' '));
       await tester.type('Password of this journal', testPassword);
       await tester.testTextInput.receiveAction(TextInputAction.done);

@@ -87,9 +87,9 @@ class _UnlockScreenState extends State<UnlockScreen>
       picture: const AppMark(),
       title: 'Your journal is locked',
       text: forgotPassword
-          ? 'Type the 24 words of your recovery code, in order. You wrote them '
-                'down when you set up your journal. Once it is open, you can '
-                'choose a new password.'
+          ? 'Type the 24 words of your recovery code, in order. If you have '
+                'replaced the code, use the last one you confirmed. Once your '
+                'journal is open, you can choose a new password.'
           : null,
       children: [
         ..._aboutUpdate,
