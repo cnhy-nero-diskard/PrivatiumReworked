@@ -12,6 +12,7 @@ import 'package:privatium/widgets/entry_list.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/filter_panel.dart';
 import 'package:privatium/widgets/rich_text.dart';
+import 'package:privatium/widgets/save_problem.dart';
 import 'package:privatium/widgets/word_count.dart';
 
 import '../support/journal_app.dart';
@@ -224,6 +225,22 @@ void main() {
       expect(find.text('Try again'), findsNothing);
       expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
     }, variant: _phoneAndMac);
+
+    testWidgets('a failed save is gone when its change is taken back', (
+      tester,
+    ) async {
+      final test = await _openSea(tester);
+      await tester.openEntry('By the sea');
+      await fillDisk(tester, test);
+      await tester.writeTitle('By the sea!');
+      await tester.see(find.text('Not saved'));
+      expect(find.byType(SaveProblem), findsOneWidget);
+
+      await tester.writeTitle('By the sea');
+      await tester.see(find.text('Saved'));
+      expect(find.byType(SaveProblem), findsNothing);
+      expect(find.text('Try again'), findsNothing);
+    });
 
     testWidgets('also after a write that took too long', (tester) async {
       final test = await _openSea(tester);

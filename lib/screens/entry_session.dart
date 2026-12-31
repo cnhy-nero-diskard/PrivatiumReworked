@@ -241,7 +241,10 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     } else if (mounted && _saveFailed && wanted == _stored) {
       // What is on the page is what the journal has again, such as after
       // typing it back. The failure is no longer about anything unsaved.
-      setState(() => _saveFailed = false);
+      setState(() {
+        _saveFailed = false;
+        problem = null;
+      });
     }
     // More may have been typed in the meantime. That has a timer of its own.
     if (mounted) setState(() => _unsaved = _wanted != _stored);
