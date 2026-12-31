@@ -5,6 +5,9 @@ import 'journal_theme.dart';
 /// The pages of setting up a journal.
 const setupSteps = ['Password', 'Recovery code', 'Three words'];
 
+/// The pages of an import, whatever it is from.
+const importSteps = ['Source', 'Review', 'Done'];
+
 /// How far someone is with something that takes a few pages, in words and as a
 /// line that fills up.
 class StepBar extends StatelessWidget {

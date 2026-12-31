@@ -39,7 +39,7 @@
 - [x] 4.2 Refresh unlock, biometric enrollment, password and code replacement, joining, missing and damaged journal screens. Verify recovery switching, manual lock, safe retry, failed-install guidance and upgrade errors in screen tests.
 - [x] 4.3 Group Settings into Security, Journal, Preferences and About. Test all automatic lock choices, biometric availability, Appearance, Mac shortcuts, installed version and platform-specific update actions.
 - [x] 4.4 Apply shared folder and tag management with counts, color selection and safe confirmations. Test creation, rename collisions, cancellation, deletion with entries and removal of stale filters.
-- [ ] 4.5 Refresh both import paths and preview. Verify uncertain row choices, skipped-row reasons, progress, failure and final counts with import fixtures.
+- [x] 4.5 Refresh both import paths and preview. Verify uncertain row choices, skipped-row reasons, progress, failure and final counts with import fixtures.
 - [ ] 4.6 Apply shared status and progress views to sync, device lists, update installation and Mac sending. Exercise disabled, interrupted, cancel, retry, successful and release-only states in sync and update tests.
 - [ ] 4.7 Prioritize draft failures, sync issues and routine notices. Test simultaneous notices, memory-only warnings, retry, release news, seven-day deferral and links from update-required messages.
 - [ ] 4.8 Update README navigation, recovery and maintenance guidance for changed labels. Walk through the documented paths from a fresh setup and an existing test journal.

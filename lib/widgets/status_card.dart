@@ -4,6 +4,10 @@ import 'journal_theme.dart';
 
 /// How something is that goes on by itself, such as sync.
 enum Status {
+  /// It can't be used now, and that isn't a failure: it is off, or there is no
+  /// connection.
+  unavailable,
+
   /// Nothing happens until someone does something.
   idle,
 
@@ -27,6 +31,7 @@ class StatusCard extends StatelessWidget {
     required this.title,
     this.children = const [],
     this.actions = const [],
+    this.margin = const EdgeInsets.all(Gap.medium),
   });
 
   final Status status;
@@ -44,18 +49,22 @@ class StatusCard extends StatelessWidget {
   /// What can be done now, the most likely first.
   final List<Widget> actions;
 
+  /// None on a page that has its own.
+  final EdgeInsets margin;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final (paper, ink) = switch (status) {
+      Status.unavailable ||
       Status.idle => (colors.surfaceContainer, colors.onSurface),
       Status.done => (colors.secondaryContainer, colors.onSecondaryContainer),
       Status.working => (colors.primaryContainer, colors.onPrimaryContainer),
       Status.failed => (colors.errorContainer, colors.onErrorContainer),
     };
     return Padding(
-      padding: const EdgeInsets.all(Gap.medium),
+      padding: margin,
       child: Material(
         color: paper,
         borderRadius: BorderRadius.circular(16),
@@ -87,6 +96,7 @@ class StatusCard extends StatelessWidget {
                     child: Wrap(
                       spacing: Gap.small,
                       runSpacing: Gap.small,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: actions,
                     ),
                   ),

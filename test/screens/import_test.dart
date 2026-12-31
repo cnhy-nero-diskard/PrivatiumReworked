@@ -78,8 +78,10 @@ void main() {
         ..chosen = FakeFile.text('$_sample\n,No date,,,,,,\n');
       final test = await openJournal(tester);
       await tester.openImport('From Diaro');
+      expect(find.text('Step 1 of 3: Source'), findsOneWidget);
       await tester.chooseFile();
 
+      expect(find.text('Step 2 of 3: Review'), findsOneWidget);
       expect(find.text('Add these entries?'), findsOneWidget);
       expect(tester.counts, {'To add': '5', 'Skipped': '0', 'Left out': '1'});
       expect(find.text('From Nov 5, 2024 to Jun 8, 2025'), findsOneWidget);
@@ -88,6 +90,7 @@ void main() {
       expect(await test.rows(tester), isEmpty);
 
       await tester.add('Add 5 entries');
+      expect(find.text('Step 3 of 3: Done'), findsOneWidget);
       expect(tester.counts['Added'], '5');
       expect(tester.leftOut, hasLength(1));
       expect(await test.rows(tester), hasLength(5));
@@ -201,8 +204,33 @@ void main() {
       expect(find.text('Done'), findsOneWidget);
       final second = find.textContaining('Row 3 · Jun 8, 2025 · B');
       await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      // Why it isn't sure is right there.
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: second,
+            matching: find.byType(CheckboxListTile),
+          ),
+          matching: find.textContaining(RegExp(r'\n.+')),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(second);
       await tester.pump();
+      // How many that makes can be seen before anything is added.
+      expect(find.text('Add 1 entry'), findsOneWidget);
+      await tester.tap(find.textContaining('Row 2 · Jun 8, 2025 · A'));
+      await tester.pump();
+      expect(find.text('Add 2 entries'), findsOneWidget);
+      await tester.tap(find.textContaining('Row 2 · Jun 8, 2025 · A'));
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(find.text('Add these entries?'), findsOneWidget);
+      expect(tester.counts['To add'], '1');
+      expect(tester.counts['Not sure'], '1');
+      expect(await test.rows(tester), hasLength(1));
+
       await tester.add('Add 1 entry');
       expect(tester.counts['Added'], '1');
       expect(tester.counts['Skipped'], '1');
@@ -374,6 +402,8 @@ void main() {
       await tester.scrollAndTap(look);
       await tester.see(find.textContaining(RegExp(r'^Opened \d+ of 35 texts')));
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('Reading your old journal'), findsOneWidget);
+      expect(find.text('Step 1 of 3: Source'), findsOneWidget);
       expect(screen, [true]);
 
       await tester.see(find.text('Add these entries?'));

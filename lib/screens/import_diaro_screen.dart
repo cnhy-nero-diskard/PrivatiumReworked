@@ -5,6 +5,7 @@ import '../imports/diaro_file.dart';
 import '../imports/import_file.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/step_bar.dart';
 import 'import_preview_screen.dart';
 
 /// Asks for a file from Diaro, and shows what is in it.
@@ -45,6 +46,7 @@ class _ImportDiaroScreenState extends State<ImportDiaroScreen>
   @override
   Widget build(BuildContext context) => NarrowPage(
     appBar: AppBar(title: const Text('Import from Diaro')),
+    steps: const StepBar(importSteps, current: 0),
     text:
         'In Diaro, go to Settings, Data, Backup & restore. Press + and choose '
         "“Create backup file”, which is the one that isn't encrypted. Then "
