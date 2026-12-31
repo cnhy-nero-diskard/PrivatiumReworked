@@ -655,7 +655,11 @@ void main() {
       final held = await tester.begin(test);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       held.complete();
-      await tester.until(() => test.updater.isReady, reason: 'for all of it');
+      // It is ready a moment before the download has ended.
+      await tester.until(
+        () => test.updater.isReady && !test.updater.isDownloading,
+        reason: 'for all of it',
+      );
       await tester.wait(const Duration(seconds: 1));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.wait(const Duration(seconds: 1));
