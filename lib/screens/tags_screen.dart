@@ -39,8 +39,8 @@ class _TagsScreenState extends State<TagsScreen> with ActionState {
       title: 'Delete the tag “${item.tag.name}”?',
       text: item.entryCount == 0
           ? 'No entry has it.'
-          : 'It will be taken off ${countOfEntries(item.entryCount)}, which stay in '
-                'your journal.',
+          : 'It will be taken off ${countOfEntries(item.entryCount)}, which '
+                '${item.entryCount == 1 ? 'stays' : 'stay'} in your journal.',
       yes: 'Delete',
       isDestructive: true,
     );

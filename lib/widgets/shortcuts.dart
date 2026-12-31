@@ -19,6 +19,7 @@ Map<String, List<Shortcut>> get shortcuts => {
       name: 'Finish a quick note',
       keys: [doneKeys, const SingleActivator(LogicalKeyboardKey.enter)],
     ),
+    (name: 'From the text to its details', keys: [leaveKeys]),
     (name: 'Focus mode, on and off', keys: [focusKeys]),
   ],
   'Find': [

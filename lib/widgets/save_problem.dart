@@ -19,15 +19,18 @@ class SaveProblem extends StatelessWidget {
     child: SingleChildScrollView(
       primary: false,
       padding: const EdgeInsets.symmetric(
-        horizontal: Gap.medium,
+        horizontal: Gap.tiny,
         vertical: Gap.small,
       ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: Gap.small,
         children: [
-          ProblemText(problem),
+          Padding(
+            // In line with the button, which has as much around it.
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ProblemText(problem),
+          ),
           if (onRetry case final onRetry?)
             TextButton(onPressed: onRetry, child: const Text('Try again')),
         ],

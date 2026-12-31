@@ -662,6 +662,9 @@ class _EntryEditorState extends State<_EntryEditor>
       controller: _scroll,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
+        // A screen reader has the text itself for that. This would only be a
+        // button without a name, as large as the page.
+        excludeFromSemantics: true,
         onTapUp: _hasBody ? _writeOn : null,
         child: Container(
           alignment: Alignment.topCenter,
@@ -679,12 +682,14 @@ class _EntryEditorState extends State<_EntryEditor>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(Gap.small),
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.small),
                   child: _titleField(
                     label: isNote ? _thought : 'Title',
                     style: isNote
                         ? Theme.of(context).textTheme.titleLarge!
                         : JournalStyle.of(context).title,
+                    // A line of it is higher than others.
+                    room: Gap.small,
                     onDone: _hasBody ? _bodyFocus.requestFocus : _goBack,
                   ),
                 ),
@@ -706,6 +711,7 @@ class _EntryEditorState extends State<_EntryEditor>
   Widget _titleField({
     required String label,
     required TextStyle style,
+    double room = 12,
     required VoidCallback onDone,
   }) => PrivateTextField(
     controller: title,
@@ -713,6 +719,7 @@ class _EntryEditorState extends State<_EntryEditor>
     label: label,
     words: true,
     plain: true,
+    room: room,
     style: style,
     // An entry starts with the text, and one that is only opened to read it
     // shouldn't bring up the keyboard.
@@ -785,7 +792,7 @@ class _EntryEditorState extends State<_EntryEditor>
                     ],
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(Gap.small),
+                    padding: const EdgeInsets.symmetric(horizontal: Gap.small),
                     child: _titleField(
                       label: _thought,
                       style: theme.textTheme.bodyLarge!,

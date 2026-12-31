@@ -527,6 +527,22 @@ void main() {
     }
   });
 
+  testWidgets('every place to write is large enough for a finger', (
+    tester,
+  ) async {
+    await openJournal(tester);
+    for (final open in [tester.create, tester.createNote]) {
+      await open();
+      if (open == tester.create) await tester.openDetails();
+      expect(tester.getSize(entryTitle).height, greaterThanOrEqualTo(48));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await tester.binding.handlePopRoute();
+      await tester.seeHome();
+      await tester.pumpAndSettle();
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('everything to write with is above the keyboard', (tester) async {
     final test = await _openSea(tester);
     await tester.openEntry('By the sea');

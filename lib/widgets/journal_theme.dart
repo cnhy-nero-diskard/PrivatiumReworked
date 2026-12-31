@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../appearance/appearance.dart';
+import 'chips.dart';
 
 /// The gaps between things, in logical pixels.
 abstract final class Gap {
@@ -207,6 +208,14 @@ ThemeData journalTheme(
       headlineMedium: _heading,
       headlineSmall: _heading,
     ),
+    // Or they are black or white, as Material has them without a color.
+    iconTheme: IconThemeData(color: colors.onSurfaceVariant),
+    // Without this, the bar at the top turns green once a page scrolls below it.
+    appBarTheme: const AppBarTheme(surfaceTintColor: Color(0x00000000)),
+    // A line of words that is any longer is hard to read.
+    dialogTheme: const DialogThemeData(
+      constraints: BoxConstraints(minWidth: 280, maxWidth: PageWidth.list),
+    ),
     // For a row in a list, which has no edge to draw a ring along.
     focusColor: colors.primary.withValues(alpha: 0.24),
     hoverColor: colors.onSurface.withValues(alpha: 0.06),
@@ -228,7 +237,11 @@ ThemeData journalTheme(
       backgroundColor: colors.primary,
       textColor: colors.onPrimary,
     ),
-    chipTheme: ChipThemeData(side: _chipEdge(colors)),
+    chipTheme: ChipThemeData(
+      side: _chipEdge(colors),
+      avatarBoxConstraints: Chips.iconBox,
+      deleteIconBoxConstraints: Chips.iconBox,
+    ),
     sliderTheme: SliderThemeData(
       inactiveTrackColor: colors.outline,
       inactiveTickMarkColor: colors.surface,

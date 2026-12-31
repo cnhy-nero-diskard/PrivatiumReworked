@@ -458,8 +458,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!popped) _goBack();
     },
     child: Scaffold(
-      // Only there for the color of the status bar.
-      appBar: AppBar(toolbarHeight: 0, scrolledUnderElevation: 0),
+      // Only there for the color of the status bar, which is that of the name of
+      // the month below it.
+      appBar: AppBar(
+        toolbarHeight: 0,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+      ),
       body: LayoutBuilder(
         builder: (context, space) => Column(
           children: [
@@ -778,141 +782,150 @@ class _HomeScreenState extends State<HomeScreen> {
     final colors = Theme.of(context).colorScheme;
     // Next to an entry, there is just enough room.
     final isTight = width < 480;
-    return Column(
-      children: [
-        InList(
-          child: Padding(
-            padding: isTight
-                ? const EdgeInsets.all(Gap.small)
-                : const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              spacing: isTight ? Gap.tiny : Gap.small,
-              children: [
-                if (!panes.hasRoomForSidebar)
-                  _filterButton(() => _scaffold.currentState!.openDrawer())
-                else if (!_wantsSidebar)
-                  _filterButton(
-                    () => setState(() => _wantsSidebar = true),
-                    name: 'Show sidebar',
-                    icon: Icons.view_sidebar_outlined,
+    return FocusTraversalGroup(
+      child: Column(
+        children: [
+          InList(
+            child: Padding(
+              padding: isTight
+                  ? const EdgeInsets.all(Gap.small)
+                  : const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                spacing: isTight ? Gap.tiny : Gap.small,
+                children: [
+                  if (!panes.hasRoomForSidebar)
+                    _filterButton(() => _scaffold.currentState!.openDrawer())
+                  else if (!_wantsSidebar)
+                    _filterButton(
+                      () => setState(() => _wantsSidebar = true),
+                      name: 'Show sidebar',
+                      icon: Icons.view_sidebar_outlined,
+                    ),
+                  Expanded(child: _searchField),
+                  // Counts as part of the text of an entry, so that the cursor is
+                  // still in there after the note.
+                  TextFieldTapRegion(
+                    child: IconButton(
+                      tooltip: withKeys(context, 'New quick note', noteKeys),
+                      style: _noteButton(context),
+                      icon: const Icon(Icons.sticky_note_2_outlined),
+                      onPressed: () => _create(EntryKind.quickNote),
+                    ),
                   ),
-                Expanded(child: _searchField),
-                // Counts as part of the text of an entry, so that the cursor is
-                // still in there after the note.
-                TextFieldTapRegion(
-                  child: IconButton(
-                    tooltip: withKeys(context, 'New quick note', noteKeys),
-                    style: _noteButton(context),
-                    icon: const Icon(Icons.sticky_note_2_outlined),
-                    onPressed: () => _create(EntryKind.quickNote),
-                  ),
-                ),
-                Tooltip(
-                  message: withKeys(context, 'New entry', entryKeys),
-                  child: isTight
-                      ? IconButton(
-                          style: IconButton.styleFrom(
-                            backgroundColor: colors.primary,
-                            foregroundColor: colors.onPrimary,
-                          ),
-                          icon: newEntry,
-                          onPressed: () => _create(EntryKind.entry),
-                        )
-                      : FilledButton.icon(
-                          icon: newEntry,
-                          label: const Text('New entry'),
-                          onPressed: () => _create(EntryKind.entry),
-                        ),
-                ),
-              ],
+                  if (isTight)
+                    IconButton(
+                      // Its own, or it has no name for a screen reader.
+                      tooltip: withKeys(context, 'New entry', entryKeys),
+                      style: IconButton.styleFrom(
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.onPrimary,
+                      ),
+                      icon: newEntry,
+                      onPressed: () => _create(EntryKind.entry),
+                    )
+                  else
+                    Tooltip(
+                      message: withKeys(context, 'New entry', entryKeys),
+                      child: FilledButton.icon(
+                        icon: newEntry,
+                        label: const Text('New entry'),
+                        onPressed: () => _create(EntryKind.entry),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-        if (_hasSummary) InList(child: _summary),
-        Expanded(child: _timeline()),
-      ],
+          if (_hasSummary) InList(child: _summary),
+          Expanded(child: _timeline()),
+        ],
+      ),
     );
   }
 
   Widget _sidebar(BuildContext context, {required bool isInDrawer}) => Material(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            Gap.medium,
-            Gap.small,
-            Gap.small,
-            0,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  container: true,
-                  header: true,
-                  child: Text(
-                    'Privatium',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                ),
-              ),
-              if (isInDrawer)
-                // Where the other one is, so that nothing jumps.
-                const SizedBox(height: kMinInteractiveDimension)
-              else
-                IconButton(
-                  tooltip: 'Hide sidebar',
-                  icon: const Icon(Icons.view_sidebar_outlined),
-                  onPressed: () => setState(() => _wantsSidebar = false),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            primary: false,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: _filters,
-          ),
-        ),
-        const Divider(height: 1),
-        ListenableBuilder(
-          listenable: _sync,
-          builder: (context, _) => _sync.isOn
-              ? Tooltip(
-                  message: withKeys(context, 'Sync', syncKeys),
-                  child: ListTile(
-                    leading: SyncIcon(_sync),
-                    title: const Text('Sync'),
-                    subtitle: Text(syncStatus(context, _sync)),
-                    onTap: _sync.isRunning ? null : _sync.sync,
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-        Tooltip(
-          message: withKeys(context, 'Lock', lockKeys),
-          child: ListTile(
-            leading: const Icon(Icons.lock_outline),
-            title: const Text('Lock'),
-            onTap: widget.onLock,
-          ),
-        ),
-        Tooltip(
-          message: withKeys(context, 'Settings', settingsKeys),
-          child: ListTile(
-            leading: const Icon(Icons.settings_outlined),
-            title: const Text('Settings'),
-            trailing: IconButton(
-              tooltip: withKeys(context, 'Keyboard shortcuts', shortcutsKeys),
-              icon: const Icon(Icons.keyboard_outlined),
-              onPressed: _openShortcuts,
+    // Tab goes through all of this before what is next to it.
+    child: FocusTraversalGroup(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              Gap.medium,
+              Gap.small,
+              Gap.small,
+              0,
             ),
-            onTap: _openSettings,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      'Privatium',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  ),
+                ),
+                if (isInDrawer)
+                  // Where the other one is, so that nothing jumps.
+                  const SizedBox(height: kMinInteractiveDimension)
+                else
+                  IconButton(
+                    tooltip: 'Hide sidebar',
+                    icon: const Icon(Icons.view_sidebar_outlined),
+                    onPressed: () => setState(() => _wantsSidebar = false),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+          Expanded(
+            child: SingleChildScrollView(
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              // Also through what is scrolled away, before what is below.
+              child: FocusTraversalGroup(child: _filters),
+            ),
+          ),
+          const Divider(height: 1),
+          ListenableBuilder(
+            listenable: _sync,
+            builder: (context, _) => _sync.isOn
+                ? Tooltip(
+                    message: withKeys(context, 'Sync', syncKeys),
+                    child: ListTile(
+                      leading: SyncIcon(_sync),
+                      title: const Text('Sync'),
+                      subtitle: Text(syncStatus(context, _sync)),
+                      onTap: _sync.isRunning ? null : _sync.sync,
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          Tooltip(
+            message: withKeys(context, 'Lock', lockKeys),
+            child: ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: const Text('Lock'),
+              onTap: widget.onLock,
+            ),
+          ),
+          Tooltip(
+            message: withKeys(context, 'Settings', settingsKeys),
+            child: ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('Settings'),
+              trailing: IconButton(
+                tooltip: withKeys(context, 'Keyboard shortcuts', shortcutsKeys),
+                icon: const Icon(Icons.keyboard_outlined),
+                onPressed: _openShortcuts,
+              ),
+              onTap: _openSettings,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -1004,6 +1017,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     CalendarBar(calendar: _calendar, onClose: _calendar.close),
                   if (_calendar.day case final day?)
                     DayHeading(
+                      // Each day comes into view.
+                      key: ValueKey(day),
                       day: day,
                       back: _allResults,
                       onBack: _calendar.leaveDay,

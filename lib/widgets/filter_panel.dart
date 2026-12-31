@@ -5,6 +5,7 @@ import '../data/day.dart';
 import '../data/entry_browser.dart';
 import '../data/entry_filter.dart';
 import '../data/journal_database.dart';
+import 'chips.dart';
 import 'dates.dart';
 import 'folder_colors.dart';
 import 'moods.dart';
@@ -105,7 +106,12 @@ class _FilterPanelState extends State<FilterPanel> {
       _choices(context, [
         for (final kind in [null, ...EntryKind.values])
           ChoiceChip(
-            label: Text(kind == null ? 'All' : _kindName(kind)),
+            avatar: _filter.kind == kind ? _chosen : null,
+            showCheckmark: false,
+            label: ChipText(
+              kind == null ? 'All' : _kindName(kind),
+              icons: _filter.kind == kind ? 1 : 0,
+            ),
             selected: _filter.kind == kind,
             onSelected: (_) => _set(_filter.copyWith(kind: () => kind)),
           ),
@@ -115,11 +121,11 @@ class _FilterPanelState extends State<FilterPanel> {
       _choices(context, [
         for (final FolderWithCount(:folder) in _browser.folders)
           ChoiceChip(
-            // The check mark goes in its place, or it would be on top of it.
             avatar: _filter.folderId == folder.id
-                ? null
+                ? _chosen
                 : FolderIcon(folder.color),
-            label: Text(folder.name),
+            showCheckmark: false,
+            label: ChipText(folder.name, icons: 1),
             selected: _filter.folderId == folder.id,
             // Pressing the chosen one again takes it away.
             onSelected: (chosen) => _set(
@@ -163,7 +169,12 @@ class _FilterPanelState extends State<FilterPanel> {
       _choices(context, [
         for (final TagWithCount(:tag) in _browser.tags)
           FilterChip(
-            label: Text(tag.name),
+            avatar: _filter.tagIds.contains(tag.id) ? _chosen : null,
+            showCheckmark: false,
+            label: ChipText(
+              tag.name,
+              icons: _filter.tagIds.contains(tag.id) ? 1 : 0,
+            ),
             selected: _filter.tagIds.contains(tag.id),
             onSelected: (_) => _set(
               _filter.copyWith(tagIds: _toggled(_filter.tagIds, tag.id)),
@@ -173,8 +184,11 @@ class _FilterPanelState extends State<FilterPanel> {
     ],
   );
 
-  Widget _choices(BuildContext context, List<Widget> chips) => Wrap(
-    spacing: 8,
+  /// The check mark that a chip has of its own grows with the lines of its words,
+  /// and leaves them no room.
+  static const _chosen = Icon(Icons.check);
+
+  Widget _choices(BuildContext context, List<Widget> chips) => Chips(
     // For a finger, there is room around each of them already.
     runSpacing: isTouch(context) ? 4 : 8,
     children: chips,
@@ -220,12 +234,12 @@ class _DayChip extends StatelessWidget {
     return switch (day) {
       null => ActionChip(
         avatar: icon,
-        label: Text('$word any day'),
+        label: ChipText('$word any day', icons: 1),
         onPressed: onPick,
       ),
       final day => InputChip(
         avatar: icon,
-        label: Text('$word ${shortDayText(context, day)}'),
+        label: ChipText('$word ${shortDayText(context, day)}', icons: 2),
         onPressed: onPick,
         deleteButtonTooltipMessage: '$word any day',
         onDeleted: onClear,

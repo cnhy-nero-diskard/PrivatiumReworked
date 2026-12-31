@@ -192,11 +192,23 @@ class _EntryListState extends State<EntryList> {
               _month(month),
             if (_end case final end?)
               // In the middle, if there is nothing else.
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(child: end),
+              SliverLayoutBuilder(
+                builder: (context, space) => SliverPadding(
+                  // No wider than the message. It is asked how high it is for all
+                  // of the width, and would be cut off if it takes more lines.
+                  padding: EdgeInsets.symmetric(
+                    horizontal: max(
+                      Gap.large,
+                      (space.crossAxisExtent - PageWidth.form) / 2,
+                    ),
+                  ),
+                  sliver: SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Gap.large),
+                      child: Center(child: end),
+                    ),
+                  ),
                 ),
               )
             else

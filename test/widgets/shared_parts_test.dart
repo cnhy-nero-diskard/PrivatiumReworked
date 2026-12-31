@@ -277,6 +277,28 @@ void main() {
       expect(await harmless, isFalse);
     });
 
+    testWidgets('is no wider than it can be read', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1600, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester, body(const [Text('Page')]));
+      unawaited(
+        confirm(
+          tester.element(find.text('Page')),
+          title: 'Delete this entry?',
+          text: "It can't be brought back. " * 9,
+          yes: 'Delete',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dialog = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Material),
+      );
+      expect(tester.getSize(dialog.first).width, PageWidth.list);
+    });
+
     testWidgets('has its answers in reach in large text', (tester) async {
       tester.view
         ..physicalSize = const Size(320, 400)

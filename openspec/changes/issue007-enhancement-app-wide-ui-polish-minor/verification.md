@@ -301,7 +301,7 @@ There can be several at once. They are in this order: what isn't saved or is los
 | --- | --- |
 | `dart format --output=none --set-exit-if-changed .` | passed |
 | `flutter analyze` | no issues |
-| `flutter test` | 1,580 passed, and 1 skipped as before |
+| `flutter test` | 1,580 passed, and 1 skipped as before. With what the review added, 1,586 |
 | `flutter build apk --debug`, for arm64 | built, with the `.debug` id |
 | `flutter build macos --debug` | built, in a copy with an id of its own |
 | `openspec validate --strict` | valid |
@@ -323,3 +323,88 @@ Nothing was found that the tests had missed. The Android app doesn't allow pictu
 - Google Drive, and sending and installing a real update. The tests use an account and an installer of their own.
 - Choosing a file to import in the running app. The tests read made-up files.
 - TalkBack and VoiceOver. The tests check what the app tells them.
+
+## Phase 5: final polish and verification
+
+Recorded on 2026-12-31, for tasks 5.1 to 5.5. This phase looked at the whole app again, with made-up journals only, in three ways:
+
+- **Pictures:** a script went through 8 parts of the app, from the first password to the settings, in 7 sizes and both themes. In each of these 112 walks it also looked for anything that goes over an edge, errors, buttons without a name or smaller than 48 by 48, and anything out of reach.
+- **On Android:** a debug build in an emulator with Android 17, with a journal that version 1.1.1 had written. It synced with a folder in place of Google Drive, and imported made-up files that were chosen in Android's own page for that.
+- **On macOS:** a debug build in a copy with an id of its own, with a new journal and 60 entries.
+
+### What differed from the design, and is fixed
+
+| Found | Now | Shown by |
+| --- | --- | --- |
+| Icons were black or white instead of the colors of the theme, as the bridge for older widgets set its own | They have the theme's colors, below the bridge | app: "has no black or white icons" in both themes |
+| Long names of folders and tags were cut off in chips, most of all with large text | They take up to three lines | chips: "is never cut off" and "a name without an end stops after three lines" |
+| The bar at the top turned green when a page was scrolled | It keeps the color of the page | journal theme: "the bar at the top has a color of the page" |
+| The heading of a chosen day could be out of view, or in the middle of the line | It scrolls into view and starts where the entries do | calendar: "the way back from a day is in view on a phone" |
+| The message of an empty list was cut off on a phone on its side | It takes the room that it needs | empty: "all of that fits on a phone on its side" |
+| A box in a checklist had no name for a screen reader, and was hard to hit | It says its line and whether it is ticked, and all of the space next to the words counts | rich text: "a box says what it is for, and whether it is ticked" |
+| With large text on a small phone, the names of pages and fields lost their end, such as "Change passwo…" | They get a little smaller where they don't fit | small windows: "no page or field loses the end of its name" |
+| Fields without a border were less than 48 high | They have room above and below | writing: "every place to write is large enough for a finger" |
+| Tab went from "Entries" to "Lock" and "Settings", and only then to the other filters | It goes through the sidebar from top to bottom, then the list, then the entry | panes: "go through the sidebar with Tab, and then the list" |
+| Tab went to the headings of months that were out of view, one after the other | It stops at what is in view, and at one row | row focus: "Tab only stops at what is in view, from top to bottom" |
+| Nobody could leave the text of an entry with the keyboard, as Tab writes there, and Shift with Tab did too | Control with Tab goes on to the details, and Shift with Tab back to the title. The page about shortcuts has the first | shortcuts: "every key on it does what it says", rich text: "goes out of a list with Shift and Tab, without writing any" |
+| An import of a single day was "From Jun 8, 2025 to Jun 8, 2025" | "On Jun 8, 2025" | import: "a row repeated in the file is not in the journal already" |
+
+Each of these tests fails without its fix. The names that were cut off turned up when someone looked at the pictures, as the script only noticed what goes over an edge. One thing stays as it is: the box of a checklist is 32 by 24, because the lines are 24 apart. On a phone, the space next to it counts too.
+
+### Sizes and hands
+
+| Tried | Result |
+| --- | --- |
+| One hand on a phone of 411 by 914 | All six buttons of the home page are in its lowest fifth. The search, the tools for the text and "Done" are right above the keyboard |
+| The same phone on its side, with the keyboard | The tools are above the keyboard, writing goes on where it was, and nothing is lost on the way back |
+| A phone of 320 by 568 with double text size, in the dark, in the emulator | Everything in the home page, an entry, its details, the date picker, questions, folders, sync and the import can be reached, and nothing is outside of the screen |
+| A window of 360 by 400 with double text size | The same, in the pictures and in small windows. macOS has no text size for apps, so the running copy was tried with normal text |
+| A window that goes from 1280 to 360 wide and back in 26 steps, over every point where a pane comes or goes, with a letter typed at each | The same page stays open with the cursor in it, and all 26 letters are there |
+
+### Without looking, without a mouse, without motion
+
+| Tried | Result |
+| --- | --- |
+| TalkBack 17 in the emulator, by swiping and double-tapping | Every stop has a name, and says whether it is chosen, open or off. The order is that of the page. Days are read with their weekday, month and year. After Back, it is at the entry that was open. A wrong password and a folder name that is taken are said at once. After locking, it is in the field for the password |
+| Only the keyboard, on macOS | From the locked page to a saved entry with its details. What has the focus can be seen in both themes, and is never out of view |
+| No motion and no touch feedback, in the emulator | Everything works the same |
+| Locking behind a draft, a question, the date picker, the menu of folders, the settings, the shortcuts and a quick note on macOS, and behind a question and a quick note after a minute in the background on Android | Only the locked page is there, on Android also for a screen reader. What was typed is kept |
+
+### A journal from before the change
+
+Version 1.1.1 wrote an encrypted journal with 5,000 generated entries, a formatted quick note, a folder, a tag and an entry that was interrupted while someone was writing. The new code then opened it in tests for both platforms, before and after a sync with an account of their own, and in the emulator:
+
+- **Content:** all 12,561 rows of the database are the same as before, and so is its schema. The interrupted entry comes back with its last words. The formatted note opens as a page to read, and reading it changes nothing.
+- **Search:** 21 searches and filters give the same 35,253 results in the same order.
+- **Sync:** the entries are the same afterwards. A second device that joins gets those that were written in the app just as they are. The generated ones were put right into the database, so they aren't sent. The account only has the kinds of files that it had from 1.1.1.
+- **Theme, font, text size, calendar and sidebar:** none of them changes the journal or gets into the account.
+
+The median time of five kinds of search in it, in milliseconds:
+
+| | 1.1.1 | Now |
+| --- | --- | --- |
+| All entries | 5.0 | 4.9 |
+| "the" | 5.2 | 5.2 |
+| "tide" | 0.6 | 0.7 |
+| A folder | 1.4 | 1.4 |
+| Words, folder, tag, mood and dates | 1.8 | 1.8 |
+
+### The checks from the README
+
+| Check | Result |
+| --- | --- |
+| `dart format --output=none --set-exit-if-changed .` | passed |
+| `flutter analyze` | no issues |
+| `flutter test` | 1,609 passed, and 1 skipped as before |
+| `flutter build apk --debug`, for arm64 | built, with the `.debug` id |
+| `flutter build macos --debug` | built, in a copy with an id of its own |
+| `openspec validate --strict` | valid |
+
+No files of the Android or macOS project changed in this phase. The screen tests also passed as on a computer that is 5 and 20 times as slow. A test of installing an update had failed once on GitHub, after phase 4 was merged. It went on before the download had written its last note, which a busy computer takes longer for. It waits for that now.
+
+### Not tried
+
+- A real phone, and one with another keyboard than Google's.
+- VoiceOver, as it talks and takes over the keyboard of the Mac it runs on. The tests check what the app tells it.
+- Google Drive, and installing a real update.
+- Release builds. They need the key for signing.

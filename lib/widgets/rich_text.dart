@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -124,45 +125,148 @@ class RichTextEditor extends StatelessWidget {
   /// Whether to start writing here right away.
   final bool autofocus;
 
+  /// Shift and Tab go back to what is before the text, or out of a list one level.
+  /// Quill mostly writes a tab for them too.
+  KeyEventResult? _onBackTab(KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    if (event.logicalKey != LogicalKeyboardKey.tab ||
+        !keys.isShiftPressed ||
+        keys.isControlPressed ||
+        keys.isAltPressed ||
+        keys.isMetaPressed) {
+      return null;
+    }
+    if (event is! KeyUpEvent) {
+      controller.getSelectionStyle().containsKey(Attribute.list.key)
+          ? controller.indentSelection(false)
+          : focusNode.previousFocus();
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
-  Widget build(BuildContext context) => EscapeToPage(
-    child: QuillEditor(
-      controller: controller,
-      focusNode: focusNode,
-      scrollController: scrollController,
-      config: QuillEditorConfig(
-        scrollable: false,
-        autoFocus: autofocus,
-        minHeight: 160,
-        placeholder: 'Write something',
-        customStyles: _styles(
-          context,
-          isNote ? JournalStyle.of(context).forNotes : JournalStyle.of(context),
+  Widget build(BuildContext context) {
+    final page = JournalStyle.of(context);
+    final style = isNote ? page.forNotes : page;
+    return EscapeToPage(
+      child: QuillEditor(
+        controller: controller,
+        focusNode: focusNode,
+        scrollController: scrollController,
+        config: QuillEditorConfig(
+          scrollable: false,
+          autoFocus: autofocus,
+          minHeight: 160,
+          placeholder: 'Write something',
+          customStyles: _styles(context, style),
+          customShortcuts: {
+            ..._withoutDialogs,
+            // Quill keeps Escape to itself, but it is for the page. On a Mac it
+            // first goes to the system, as from any text field: there it may only
+            // be meant for an accent or a word that isn't finished. If this were
+            // equal to Quill's own shortcut, that would replace it.
+            const SingleActivator(
+              LogicalKeyboardKey.escape,
+              includeRepeats: false,
+            ): defaultTargetPlatform == TargetPlatform.macOS
+                ? const DoNothingAndStopPropagationTextIntent()
+                : const DismissIntent(),
+            leaveKeys: const NextFocusIntent(),
+          },
+          // ignore: experimental_member_use
+          onKeyPressed: (event, _) => _onBackTab(event),
+          customActions: {DismissIntent: _DismissMenu()},
+          // Quill would open a link, on Android even inside the app. That only
+          // ever talks to Google Drive. The first is for a click with Cmd or Ctrl
+          // held down, the second for a long press.
+          onLaunchUrl: (link) => _showLink(context, link),
+          linkActionPickerDelegate: (context, link, _) =>
+              _askAboutLink(context, link, canRemove: true),
+          unknownEmbedBuilder: const _NotText(),
+          // The only way to know what a box is for.
+          // ignore: experimental_member_use
+          customLeadingBlockBuilder: (line, config) => switch (config.enabled) {
+            null => null,
+            final isEnabled => _TickBox(
+              line.toPlainText().trim(),
+              isTicked: config.value,
+              onChanged: isEnabled ? config.onCheckboxTap : null,
+              text: style.prose,
+            ),
+          },
         ),
-        customShortcuts: {
-          ..._withoutDialogs,
-          // Quill keeps Escape to itself, but it is for the page. On a Mac it
-          // first goes to the system, as from any text field: there it may only
-          // be meant for an accent or a word that isn't finished. If this were
-          // equal to Quill's own shortcut, that would replace it.
-          const SingleActivator(
-            LogicalKeyboardKey.escape,
-            includeRepeats: false,
-          ): defaultTargetPlatform == TargetPlatform.macOS
-              ? const DoNothingAndStopPropagationTextIntent()
-              : const DismissIntent(),
-        },
-        customActions: {DismissIntent: _DismissMenu()},
-        // Quill would open a link, on Android even inside the app. That only
-        // ever talks to Google Drive. The first is for a click with Cmd or Ctrl
-        // held down, the second for a long press.
-        onLaunchUrl: (link) => _showLink(context, link),
-        linkActionPickerDelegate: (context, link, _) =>
-            _askAboutLink(context, link, canRemove: true),
-        unknownEmbedBuilder: const _NotText(),
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// The box of a line in a checklist. The one that Quill has says nothing to a
+/// screen reader, is hard to hit with a finger, and is next to the middle of
+/// [words] that take several lines.
+class _TickBox extends StatelessWidget {
+  const _TickBox(
+    this.words, {
+    required this.isTicked,
+    required this.onChanged,
+    required this.text,
+  });
+
+  final String words;
+  final bool isTicked;
+  final ValueChanged<bool>? onChanged;
+
+  /// The style of [words].
+  final TextStyle text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final fontSize = text.fontSize!;
+    final shownSize = MediaQuery.textScalerOf(context).scale(fontSize);
+    // The room for it doesn't grow with the text of the device.
+    final size = min(shownSize, fontSize * 1.5);
+    return MergeSemantics(
+      child: Semantics(
+        checked: isTicked,
+        label: words,
+        child: Material(
+          type: MaterialType.transparency,
+          // All that is next to the words, however many lines they take.
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: switch (onChanged) {
+              null => null,
+              final onChanged => () => onChanged(!isTicked),
+            },
+            child: Container(
+              alignment: AlignmentDirectional.topEnd,
+              padding: EdgeInsetsDirectional.only(end: fontSize / 2),
+              child: SizedBox(
+                height: shownSize * text.height!,
+                child: Center(
+                  widthFactor: 1,
+                  child: Container(
+                    width: size,
+                    height: size,
+                    decoration: BoxDecoration(
+                      color: isTicked ? colors.primary : null,
+                      border: isTicked
+                          ? null
+                          : Border.all(color: colors.outline, width: 1.5),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                    child: isTicked
+                        ? Icon(Icons.check, size: size, color: colors.onPrimary)
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Quill's shortcuts for a link, a picture and a search open windows of its own,

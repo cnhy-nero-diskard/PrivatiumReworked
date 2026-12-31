@@ -8,6 +8,7 @@ import '../widgets/folder_colors.dart';
 import '../widgets/group.dart';
 import '../widgets/journal_theme.dart';
 import '../widgets/named_list.dart';
+import '../widgets/one_line.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/status_card.dart';
 import '../widgets/step_bar.dart';
@@ -88,7 +89,7 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Import')),
+        appBar: AppBar(title: const OneLine('Import')),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: PageWidth.list),
@@ -225,10 +226,13 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
             _Count(
               entries.length,
               title: added == null ? 'To add' : 'Added',
-              text: days.isEmpty
-                  ? null
-                  : 'From ${shortDayText(context, days.first)} to '
-                        '${shortDayText(context, days.last)}',
+              text: switch (days) {
+                [] => null,
+                [final first, ..., final last] when first != last =>
+                  'From ${shortDayText(context, first)} to '
+                      '${shortDayText(context, last)}',
+                [final day, ...] => 'On ${shortDayText(context, day)}',
+              },
             ),
             if (unsure > 0 && (added == null || undecided > 0))
               _Count(

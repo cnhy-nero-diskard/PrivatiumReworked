@@ -228,20 +228,25 @@ class _PrivatiumAppState extends State<PrivatiumApp>
           // the menus of the editor open above the page that it is on.
           // ignore: deprecated_member_use
           child: MaterialUiCompatibilityBridge(
-            child: ValueListenableBuilder(
-              valueListenable: macReducesMotion,
-              builder: (context, reducesMotion, child) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  disableAnimations:
-                      reducesMotion || MediaQuery.disableAnimationsOf(context),
+            // It also gives every icon the black or white of those.
+            child: IconTheme(
+              data: Theme.of(context).iconTheme,
+              child: ValueListenableBuilder(
+                valueListenable: macReducesMotion,
+                builder: (context, reducesMotion, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    disableAnimations:
+                        reducesMotion ||
+                        MediaQuery.disableAnimationsOf(context),
+                  ),
+                  child: child!,
                 ),
-                child: child!,
-              ),
-              child: LockCover(
-                leaving: _leaving,
-                onStay: _stay,
-                onLeave: _finish,
-                child: page!,
+                child: LockCover(
+                  leaving: _leaving,
+                  onStay: _stay,
+                  onLeave: _finish,
+                  child: page!,
+                ),
               ),
             ),
           ),

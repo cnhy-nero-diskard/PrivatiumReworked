@@ -12,6 +12,7 @@ import '../widgets/group.dart';
 import '../widgets/list_page.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/notice_card.dart';
+import '../widgets/one_line.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/progress.dart';
 import '../widgets/status_card.dart';
@@ -94,7 +95,7 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
   Widget _off(BuildContext context) {
     final isNew = widget.vault.status == VaultStatus.empty;
     return NarrowPage(
-      appBar: AppBar(title: Text(isNew ? 'Get your journal' : 'Sync')),
+      appBar: AppBar(title: OneLine(isNew ? 'Get your journal' : 'Sync')),
       picture: PagePicture(isNew ? Icons.cloud_download_outlined : Icons.sync),
       title: isNew ? null : 'Sync is off',
       text: isNew

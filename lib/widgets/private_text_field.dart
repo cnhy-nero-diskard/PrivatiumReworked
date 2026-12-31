@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'one_line.dart';
 import 'page_keys.dart';
 
 /// The only kind of text field in the app, next to the RichTextEditor. It asks
@@ -23,6 +24,7 @@ class PrivateTextField extends StatelessWidget {
     this.words = false,
     this.capitals = true,
     this.plain = false,
+    this.room = 12,
     this.style,
     this.autofocus = false,
     this.onDone,
@@ -46,6 +48,7 @@ class PrivateTextField extends StatelessWidget {
        words = true,
        capitals = false,
        plain = false,
+       room = 0,
        style = null;
 
   final bool search;
@@ -69,6 +72,10 @@ class PrivateTextField extends StatelessWidget {
 
   /// Whether to leave out the border, and show the label only while empty.
   final bool plain;
+
+  /// How much there is above and below the words if this is [plain]. A tap there
+  /// counts too, so with a line of 24 this is large enough for a finger.
+  final double room;
   final TextStyle? style;
   final bool autofocus;
 
@@ -127,6 +134,8 @@ class PrivateTextField extends StatelessWidget {
       decoration: search
           ? InputDecoration(
               hintText: label,
+              // Large text in a small window would make it twice as high.
+              hintMaxLines: 1,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: suffix,
               isDense: true,
@@ -137,9 +146,14 @@ class PrivateTextField extends StatelessWidget {
               ),
             )
           : plain
-          ? InputDecoration.collapsed(hintText: label)
+          ? InputDecoration(
+              hintText: label,
+              isCollapsed: true,
+              contentPadding: EdgeInsets.symmetric(vertical: room),
+              border: InputBorder.none,
+            )
           : InputDecoration(
-              labelText: label,
+              label: OneLine(label),
               helperText: helper,
               helperMaxLines: 3,
               errorText: problem,

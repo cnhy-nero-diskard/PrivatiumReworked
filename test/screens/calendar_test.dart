@@ -376,6 +376,36 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
+  for (final (name, size, textScale) in [
+    ('on its side', const Size(740, 360), 1.0),
+    ('in large text', const Size(360, 640), 1.6),
+  ]) {
+    testWidgets('the way back from a day is in view on a phone $name', (
+      tester,
+    ) async {
+      await _openFew(tester);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(
+        _findDay.hitTestable(),
+        find.byType(CustomScrollView),
+        const Offset(0, -40),
+      );
+      await tester.choose(_findDay.hitTestable().first);
+      for (final day in ['Tuesday, September 1', 'Sunday, August 30']) {
+        final button = find.bySemanticsLabel(RegExp('^$day'));
+        await tester.see(button);
+        await tester.scrollAndTap(button);
+        await tester.see(find.text('$day, 2026'));
+        await tester.pumpAndSettle();
+        expect(find.text('$day, 2026').hitTestable(), findsOneWidget);
+        expect(find.text('Back to all entries').hitTestable(), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('the keys get to every day, and Escape leaves it', (
     tester,
   ) async {

@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart'
-    show ChangeSource, FlutterQuillLocalizations, QuillEditor;
+    show Attribute, ChangeSource, FlutterQuillLocalizations, QuillEditor;
 import 'package:flutter_quill/internal.dart'
     show ClipboardService, ClipboardServiceProvider;
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +71,46 @@ void main() {
   }
 
   group('the text of an entry', () {
+    testWidgets('goes out of a list with Shift and Tab, without writing any', (
+      tester,
+    ) async {
+      final controller = await pumpEditor(
+        tester,
+        rich([
+          {'insert': 'Tide\n'},
+        ]),
+      );
+      Future<void> pressBoth() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+      }
+
+      final editor = tester.widget<QuillEditor>(find.byType(QuillEditor));
+      await tester.tap(find.byType(QuillEditor));
+      await tester.pumpAndSettle();
+      await pressBoth();
+      expect(controller.body.text, 'Tide');
+
+      // One level at a time, wherever the cursor is in the line.
+      editor.focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      controller
+        ..updateSelection(
+          const TextSelection.collapsed(offset: 2),
+          ChangeSource.local,
+        )
+        ..formatSelection(Attribute.ul)
+        ..indentSelection(true);
+      expect('${partsOf(controller)}', contains('indent'));
+      await pressBoth();
+      expect(editor.focusNode.hasFocus, isTrue);
+      expect('${partsOf(controller)}', isNot(contains('indent')));
+      expect('${partsOf(controller)}', contains('bullet'));
+      expect(controller.body.text, isNot(contains('\t')));
+    });
+
     test('comes back as it was', () {
       expect(RichTextController(EntryBody.empty).body, EntryBody.empty);
       expect(RichTextController(EntryBody.empty).body.text, '');
@@ -333,6 +373,49 @@ void main() {
     expect(partsOf(controller), [
       {'insert': 'Towels\n'},
     ]);
+  });
+
+  testWidgets('a box says what it is for, and whether it is ticked', (
+    tester,
+  ) async {
+    final controller = await pumpEditor(
+      tester,
+      rich([
+        for (final (words, list) in [
+          ('Towels', 'unchecked'),
+          ('Sandwiches', 'checked'),
+        ]) ...[
+          {'insert': words},
+          {
+            'insert': '\n',
+            'attributes': {'list': list},
+          },
+        ],
+      ]),
+    );
+    for (final (words, isTicked) in [('Towels', false), ('Sandwiches', true)]) {
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(words)),
+        isSemantics(
+          label: words,
+          hasCheckedState: true,
+          isChecked: isTicked,
+          hasTapAction: true,
+        ),
+      );
+    }
+
+    // As a screen reader presses it.
+    tester.semantics.tap(find.semantics.byLabel('Towels'));
+    await tester.pump();
+    expect(partsOf(controller)[1], {
+      'insert': '\n',
+      'attributes': {'list': 'checked'},
+    });
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Towels')),
+      isSemantics(hasCheckedState: true, isChecked: true),
+    );
   });
 
   testWidgets('clears formatting that has no button', (tester) async {

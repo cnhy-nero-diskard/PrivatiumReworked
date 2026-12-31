@@ -107,6 +107,35 @@ void main() {
     expect(focused(), 'notice');
   });
 
+  testWidgets('Tab only stops at what is in view, from top to bottom', (
+    tester,
+  ) async {
+    final node = await open(tester);
+    RowFocus.enter(node);
+    await tester.pumpAndSettle();
+    // The other button is a few rows further down, and there already.
+    await press(tester, LogicalKeyboardKey.arrowDown, times: 47);
+    expect(focused(), '47');
+    expect(find.text('between', skipOffstage: false), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(focused(), 'after');
+    await press(tester, LogicalKeyboardKey.tab, shift: true);
+    expect(focused(), '47');
+
+    await press(tester, LogicalKeyboardKey.arrowDown, times: 5);
+    expect(focused(), '52');
+    await press(tester, LogicalKeyboardKey.tab, shift: true);
+    expect(focused(), 'between');
+    await press(tester, LogicalKeyboardKey.tab, shift: true);
+    expect(focused(), 'before');
+    final stops = <String?>[];
+    for (var time = 0; time < 3; time++) {
+      await press(tester, LogicalKeyboardKey.tab);
+      stops.add(focused());
+    }
+    expect(stops, ['between', '52', 'after']);
+  });
+
   testWidgets('the arrow keys go through all rows, which scroll into view', (
     tester,
   ) async {
@@ -166,12 +195,11 @@ void main() {
     await tester.pumpAndSettle();
     await press(tester, LogicalKeyboardKey.pageDown, times: 3);
     expect(find.text('0'), findsNothing);
+    // Without what is behind something that stays at the top.
+    final list = tester.getRect(find.byType(ListView)).deflate(60);
     final inView = [
       for (final row in tester.widgetList<_Row>(find.byType(_Row)))
-        if (tester
-            .getRect(find.byType(ListView))
-            .contains(tester.getCenter(find.byWidget(row))))
-          row.name,
+        if (tester.getCenter(find.byWidget(row)).dy > list.top) row.name,
     ];
     await press(tester, LogicalKeyboardKey.arrowDown);
     expect(focused(), inView.first);
