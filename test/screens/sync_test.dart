@@ -22,6 +22,7 @@ import '../support/test_vault.dart';
 import '../support/updates.dart';
 
 const _mac = TargetPlatformVariant({TargetPlatform.macOS});
+const _waitingForBrowser = 'Sign in to Google in your browser, then come back.';
 final _connect = find.widgetWithText(FilledButton, 'Connect Google Drive');
 
 extension on WidgetTester {
@@ -280,6 +281,36 @@ void main() {
       );
       expect(find.textContaining('Opening the journal'), findsNothing);
       expect(find.text('Your journal is in your Google Drive'), findsNothing);
+    }, variant: _mac);
+
+    testWidgets('a computer waits for the browser to sign in again', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      test.account.before = (_) =>
+          throw const StorageException(StorageProblem.signedOut);
+      await tester.finish(test.sync.sync);
+      test.account.before = null;
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      await tester.openSync();
+      final answer = Completer<String?>();
+      test.account.answer = () => answer.future;
+      final asked = test.account.asked;
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.see(find.text(_waitingForBrowser));
+      expect(find.textContaining('Opening the journal'), findsNothing);
+      expect(test.account.asked, asked + 1);
+      await tester.tap(find.text('Cancel'));
+      expect(test.account.wasCancelled, isTrue);
+      answer.complete(null);
+      await tester.until(
+        () => find.text('Cancel').evaluate().isEmpty,
+        reason: 'for it to be cancelled',
+      );
+      expect(find.text(_waitingForBrowser), findsNothing);
     }, variant: _mac);
 
     testWidgets('a copy that cannot sign in says so', (tester) async {

@@ -107,7 +107,8 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
       children: [
         if (_sync.isAvailable) ...[
           if (problem case final problem?) ProblemText(problem),
-          if (_isConnecting && !isTouch(context))
+          if (_isConnecting && !_isSigningIn) const Callout(_openingJournal),
+          if (_isConnecting && _isSigningIn && !isTouch(context))
             const Callout(_inBrowser, icon: Icons.open_in_browser),
           ActionButton(
             label: 'Connect Google Drive',
@@ -127,6 +128,8 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
 
   static const _inBrowser =
       'Sign in to Google in your browser, then come back.';
+
+  static const _openingJournal = 'Opening the journal in your Google Drive…';
 
   Widget get _cancelButton =>
       TextButton(onPressed: _sync.cancelConnect, child: const Text('Cancel'));
@@ -252,8 +255,7 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
         for (final text in texts) Text(text),
         if (_sync.isRunning)
           WorkingBar(label: 'Syncing', value: _sync.progress?.part),
-        if (_isConnecting && !_isSigningIn)
-          const Text('Opening the journal in your Google Drive…'),
+        if (_isConnecting && !_isSigningIn) const Text(_openingJournal),
         if (_isConnecting && _isSigningIn && !isTouch(context))
           const Text(_inBrowser),
       ],
