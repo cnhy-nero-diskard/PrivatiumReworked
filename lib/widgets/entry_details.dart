@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/day.dart';
 import '../data/entry.dart';
 import '../data/journal_database.dart';
+import 'chips.dart';
 import 'dates.dart';
 import 'folder_colors.dart';
 import 'journal_theme.dart';
@@ -277,20 +278,19 @@ class _EntryDetailsState extends State<EntryDetails> {
 
   Widget _dateTimeAndFolder(BuildContext context) {
     final folder = _folder;
-    return Wrap(
-      spacing: 8,
+    return Chips(
       children: [
         ActionChip(
           tooltip: 'Change the date',
           avatar: const Icon(Icons.calendar_today_outlined),
-          label: Text(dayText(context, _content.day)),
+          label: ChipText(dayText(context, _content.day), icons: 1),
           onPressed: _pickDay,
         ),
         if (_content.time case final time?)
           InputChip(
             tooltip: 'Change the time',
             avatar: const Icon(Icons.schedule),
-            label: Text(timeText(context, time)),
+            label: ChipText(timeText(context, time), icons: 2),
             onPressed: _pickTime,
             deleteButtonTooltipMessage: 'Remove the time',
             onDeleted: () =>
@@ -299,7 +299,7 @@ class _EntryDetailsState extends State<EntryDetails> {
         else
           ActionChip(
             avatar: const Icon(Icons.schedule),
-            label: const Text('Add a time'),
+            label: const ChipText('Add a time', icons: 1),
             onPressed: _pickTime,
           ),
         MenuAnchor(
@@ -329,7 +329,7 @@ class _EntryDetailsState extends State<EntryDetails> {
             avatar: folder == null
                 ? const Icon(Icons.folder_outlined)
                 : FolderIcon(folder.color),
-            label: Text(folder?.name ?? 'No folder'),
+            label: ChipText(folder?.name ?? 'No folder', icons: 1),
             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
           ),
         ),

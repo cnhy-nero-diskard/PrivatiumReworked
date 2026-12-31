@@ -335,6 +335,49 @@ void main() {
     ]);
   });
 
+  testWidgets('a box says what it is for, and whether it is ticked', (
+    tester,
+  ) async {
+    final controller = await pumpEditor(
+      tester,
+      rich([
+        for (final (words, list) in [
+          ('Towels', 'unchecked'),
+          ('Sandwiches', 'checked'),
+        ]) ...[
+          {'insert': words},
+          {
+            'insert': '\n',
+            'attributes': {'list': list},
+          },
+        ],
+      ]),
+    );
+    for (final (words, isTicked) in [('Towels', false), ('Sandwiches', true)]) {
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(words)),
+        isSemantics(
+          label: words,
+          hasCheckedState: true,
+          isChecked: isTicked,
+          hasTapAction: true,
+        ),
+      );
+    }
+
+    // As a screen reader presses it.
+    tester.semantics.tap(find.semantics.byLabel('Towels'));
+    await tester.pump();
+    expect(partsOf(controller)[1], {
+      'insert': '\n',
+      'attributes': {'list': 'checked'},
+    });
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Towels')),
+      isSemantics(hasCheckedState: true, isChecked: true),
+    );
+  });
+
   testWidgets('clears formatting that has no button', (tester) async {
     final controller = await pumpEditor(
       tester,

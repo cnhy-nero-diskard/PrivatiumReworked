@@ -458,8 +458,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!popped) _goBack();
     },
     child: Scaffold(
-      // Only there for the color of the status bar.
-      appBar: AppBar(toolbarHeight: 0, scrolledUnderElevation: 0),
+      // Only there for the color of the status bar, which is that of the name of
+      // the month below it.
+      appBar: AppBar(
+        toolbarHeight: 0,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+      ),
       body: LayoutBuilder(
         builder: (context, space) => Column(
           children: [
@@ -807,23 +811,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => _create(EntryKind.quickNote),
                   ),
                 ),
-                Tooltip(
-                  message: withKeys(context, 'New entry', entryKeys),
-                  child: isTight
-                      ? IconButton(
-                          style: IconButton.styleFrom(
-                            backgroundColor: colors.primary,
-                            foregroundColor: colors.onPrimary,
-                          ),
-                          icon: newEntry,
-                          onPressed: () => _create(EntryKind.entry),
-                        )
-                      : FilledButton.icon(
-                          icon: newEntry,
-                          label: const Text('New entry'),
-                          onPressed: () => _create(EntryKind.entry),
-                        ),
-                ),
+                if (isTight)
+                  IconButton(
+                    // Its own, or it has no name for a screen reader.
+                    tooltip: withKeys(context, 'New entry', entryKeys),
+                    style: IconButton.styleFrom(
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                    ),
+                    icon: newEntry,
+                    onPressed: () => _create(EntryKind.entry),
+                  )
+                else
+                  Tooltip(
+                    message: withKeys(context, 'New entry', entryKeys),
+                    child: FilledButton.icon(
+                      icon: newEntry,
+                      label: const Text('New entry'),
+                      onPressed: () => _create(EntryKind.entry),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1004,6 +1011,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     CalendarBar(calendar: _calendar, onClose: _calendar.close),
                   if (_calendar.day case final day?)
                     DayHeading(
+                      // Each day comes into view.
+                      key: ValueKey(day),
                       day: day,
                       back: _allResults,
                       onBack: _calendar.leaveDay,

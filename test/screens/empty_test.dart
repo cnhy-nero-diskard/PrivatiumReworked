@@ -77,6 +77,23 @@ void main() {
     expect(find.byType(EmptyMessage), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('all of that fits on a phone on its side', (tester) async {
+    await openJournal(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // Anything that is cut off is an error.
+    await tester.resize(860, 360);
+    final button = find.text('Write the first entry').hitTestable();
+    await tester.dragUntilVisible(
+      button,
+      find.byType(CustomScrollView),
+      const Offset(0, -40),
+    );
+    await tester.pumpAndSettle();
+    await tester.choose(button);
+    await tester.see(find.byTooltip('Delete'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('one that is on its way is not called empty', (tester) async {
     final test = await TestVault.empty(tester);
     final arrives = Completer<void>();

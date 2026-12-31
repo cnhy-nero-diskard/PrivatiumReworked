@@ -163,6 +163,27 @@ void main() {
     });
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('has no black or white icons in the ${brightness.name} theme', (
+      tester,
+    ) async {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await openJournal(tester);
+      await tester.pumpAndSettle();
+      final settings = find.descendant(
+        of: find.byTooltip(RegExp('^Settings')),
+        matching: find.byType(RichText),
+      );
+      final page = Theme.of(tester.element(settings));
+      expect(page.brightness, brightness);
+      expect(
+        tester.widget<RichText>(settings).text.style!.color,
+        page.colorScheme.onSurfaceVariant,
+      );
+    });
+  }
+
   testWidgets('has less motion on every page if a Mac asks', (tester) async {
     final test = await openJournal(tester);
     bool isStill(Finder page) =>

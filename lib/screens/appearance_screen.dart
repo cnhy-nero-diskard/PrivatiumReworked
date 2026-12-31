@@ -183,23 +183,30 @@ class _Sample extends StatelessWidget {
             ),
           ),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: style.note,
-            border: Border(left: BorderSide(color: style.noteEdge, width: 4)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(Gap.medium),
-            child: Row(
-              spacing: Gap.small,
-              children: [
-                Icon(
-                  Icons.sticky_note_2_outlined,
-                  color: style.noteEdge,
-                  semanticLabel: 'Quick note',
-                ),
-                const Expanded(child: Text('Return the library books')),
-              ],
+        // As it is in the list.
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: style.note,
+              border: BorderDirectional(
+                start: BorderSide(color: style.noteEdge, width: 4),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                spacing: Gap.small,
+                children: [
+                  Icon(
+                    Icons.sticky_note_2_outlined,
+                    size: 20,
+                    color: style.noteEdge,
+                    semanticLabel: 'Quick note',
+                  ),
+                  const Expanded(child: Text('Return the library books')),
+                ],
+              ),
             ),
           ),
         ),

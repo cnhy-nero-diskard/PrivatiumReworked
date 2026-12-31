@@ -230,7 +230,10 @@ class _DayButton extends StatelessWidget {
 }
 
 /// Which day is looked at on its own, above what is on it, and the way back.
-class DayHeading extends StatelessWidget {
+///
+/// On a small screen there is no room for it below the week. So it comes into view
+/// by itself, or nobody would know that it is there.
+class DayHeading extends StatefulWidget {
   const DayHeading({
     super.key,
     required this.day,
@@ -245,11 +248,31 @@ class DayHeading extends StatelessWidget {
   final VoidCallback onBack;
 
   @override
+  State<DayHeading> createState() => _DayHeadingState();
+}
+
+class _DayHeadingState extends State<DayHeading> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        // Rather how it starts, if there isn't even room for all of it.
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(context, alignmentPolicy: policy);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => InList(
     child: Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(
-        Gap.medium,
         Gap.tiny,
+        Gap.small,
         Gap.small,
         0,
       ),
@@ -257,21 +280,24 @@ class DayHeading extends StatelessWidget {
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: Gap.small,
         children: [
-          Semantics(
-            container: true,
-            header: true,
-            child: Text(
-              fullDayText(context, day),
-              style: Theme.of(context).textTheme.headlineSmall!
-                  .copyWith(fontSize: 20),
+          Padding(
+            // In line with the button, which has as much around it.
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Semantics(
+              container: true,
+              header: true,
+              child: Text(
+                fullDayText(context, widget.day),
+                style: Theme.of(context).textTheme.headlineSmall!
+                    .copyWith(fontSize: 20),
+              ),
             ),
           ),
           TextButton.icon(
-            onPressed: onBack,
+            onPressed: widget.onBack,
             icon: const Icon(Icons.arrow_back),
-            label: Text(back),
+            label: Text(widget.back),
           ),
         ],
       ),

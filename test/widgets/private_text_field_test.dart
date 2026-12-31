@@ -104,6 +104,34 @@ void main() {
     expect(done, 1);
   });
 
+  testWidgets('for a search, is no higher when its name does not fit', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final heights = <double>{};
+    for (final width in [700.0, 300.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: PrivateTextField.search(
+                  controller: controller,
+                  label: 'Search (Ctrl+F)',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      heights.add(tester.getSize(find.byType(PrivateTextField)).height);
+    }
+    expect(heights, hasLength(1));
+  });
+
   testWidgets('for a search, suggests words but corrects none of them', (
     tester,
   ) async {

@@ -116,6 +116,34 @@ void main() {
         expect(behind('Off')?.a, 0);
       });
 
+      testWidgets('the bar at the top has a color of the page', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              appBar: AppBar(title: const Text('Page')),
+              body: ListView(
+                children: const [SizedBox(height: 5000, child: Text('Words'))],
+              ),
+            ),
+          ),
+        );
+        Material bar() => tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(AppBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(bar().color, colors.surface);
+        await tester.drag(find.byType(ListView), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(bar().color, colors.surfaceContainer);
+        // Which would be on top of that.
+        expect(bar().surfaceTintColor?.a, 0);
+      });
+
       testWidgets('a ring shows what has the focus', (tester) async {
         await show(
           tester,

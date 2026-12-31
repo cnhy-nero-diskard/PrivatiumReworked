@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'chips.dart';
 import 'page_keys.dart';
 import 'private_text_field.dart';
 
@@ -77,12 +78,11 @@ class _TagFieldState extends State<TagField> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (widget.names.isNotEmpty)
-        Wrap(
-          spacing: 8,
+        Chips(
           children: [
             for (final (place, name) in widget.names.indexed)
               InputChip(
-                label: Text(name),
+                label: ChipText(name, icons: 1),
                 deleteButtonTooltipMessage: 'Remove tag $name',
                 onDeleted: () => widget.onRemove(place),
               ),
@@ -95,18 +95,16 @@ class _TagFieldState extends State<TagField> {
           optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
           optionsBuilder: _suggestions,
           onSelected: _add,
-          fieldViewBuilder: (context, controller, focus, submit) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: PrivateTextField(
-              controller: controller,
-              focusNode: focus,
-              label: 'Add a tag',
-              words: true,
-              capitals: false,
-              plain: true,
-              onDone: submit,
-            ),
-          ),
+          fieldViewBuilder: (context, controller, focus, submit) =>
+              PrivateTextField(
+                controller: controller,
+                focusNode: focus,
+                label: 'Add a tag',
+                words: true,
+                capitals: false,
+                plain: true,
+                onDone: submit,
+              ),
           optionsViewBuilder: (context, select, options) =>
               _Suggestions(options, known: widget.known, onSelected: select),
         ),

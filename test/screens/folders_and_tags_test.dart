@@ -179,6 +179,27 @@ void main() {
     }
   });
 
+  testWidgets('one entry is not many', (tester) async {
+    await openJournal(tester, const {}, (journal) async {
+      await journal.saveEntry(
+        'one',
+        EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2026, 6, 1),
+          title: 'One',
+          tagIds: [await journal.tagNamed('sea')],
+        ),
+      );
+    }, 1);
+    await _open(tester, 'Tags');
+    await tester.see(tile('sea', '1 entry'));
+    await tester.choose(find.byTooltip('Delete sea'));
+    expect(
+      find.text('It will be taken off 1 entry, which stays in your journal.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a folder keeps a color that is not in the list', (tester) async {
     await openJournal(tester, const {}, (journal) async {
       await journal.createFolder(name: 'Old', color: 0x123456);

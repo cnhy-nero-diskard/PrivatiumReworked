@@ -212,6 +212,23 @@ void main() {
     expect(_filters, findsNothing);
   }, variant: _computers);
 
+  testWidgets('everything has a name, however little room there is', (
+    tester,
+  ) async {
+    await _open(tester, _wide);
+    for (final size in [_wide, _medium, _narrow, const Size(360, 400)]) {
+      await tester.resize(size.width, size.height);
+      expect(newEntry.hitTestable(), findsOneWidget, reason: '$size');
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    }
+    await tester.resize(_wide.width, _wide.height);
+    await tester.openEntry('Entry 1');
+    for (final size in [_wide, _medium, _narrow, const Size(360, 400)]) {
+      await tester.resize(size.width, size.height);
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    }
+  }, variant: _computers);
+
   testWidgets('large text needs more room', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
