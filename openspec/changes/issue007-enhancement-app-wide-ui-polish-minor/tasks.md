@@ -31,6 +31,7 @@
 - [x] 3.7 Convert notes in place and open legacy notes with bodies in the full editor. Assert one ID, preserved creation time, user date, optional time, rich body, title, mood, folder and tags across reload and filter changes.
 - [x] 3.8 Exercise simultaneous entry and note drafts across lock, quit and update installation. Extend lock-cover, draft and update tests to verify immediate concealment, recovery, explicit discard and blocked installation on failure.
 - [x] 3.9 Add a Mac shortcut reference and update usage documentation for capture, conversion and focus mode. Check labels against actual bindings and test menu and input-method precedence.
+- [x] 3.10 Move the summary and Details from between the title and the body to the bottom of the page, and add a character count. Test long entries, typing on a phone, the tag field above the keyboard, large text and a phone on its side.
 
 ## 4. Supporting screens
 

@@ -157,20 +157,18 @@ void main() {
       ],
       ['New tag “m”', 'mountains', 'Summer', 'Swimming'],
     );
-    expect(
-      tester.getTopLeft(list).dy - tester.getBottomLeft(add).dy,
-      inInclusiveRange(0, 16),
-      reason: 'right below the field',
-    );
-
-    // With a keyboard in the way there is more space above it.
-    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(add).dy - tester.getBottomLeft(list).dy,
-      inInclusiveRange(0, 16),
-      reason: 'right above the field',
-    );
+    // The field is at the bottom, so there is more space above it, and all the
+    // more with a keyboard in the way.
+    for (final keyboard in [0.0, 500.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(add).dy - tester.getBottomLeft(list).dy,
+        inInclusiveRange(0, 16),
+        reason: 'right above the field',
+      );
+      expect(tester.getTopLeft(list).dy, greaterThanOrEqualTo(0));
+    }
     tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pumpAndSettle();
 

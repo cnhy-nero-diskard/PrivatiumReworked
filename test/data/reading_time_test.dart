@@ -15,6 +15,22 @@ void main() {
     }
   });
 
+  test('counts characters as someone sees them', () {
+    for (final (text, characters) in [
+      ('', 0),
+      ('\n', 0),
+      ('We swam.\n', 8),
+      ('We swam.\n\nIt was cold.\n', 20),
+      ('  a\tb ', 6),
+      // Each of these is made of more than one code.
+      ('cafe\u0301', 4),
+      ('🌊👩‍👩‍👧🇳🇱', 3),
+      ('海へ行った', 5),
+    ]) {
+      expect(ReadingTime.of(text).characters, characters, reason: '"$text"');
+    }
+  });
+
   test('counts words on any number of lines', () {
     expectWords({
       'We swam.': 2,

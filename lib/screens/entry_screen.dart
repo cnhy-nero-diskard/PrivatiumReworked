@@ -469,13 +469,6 @@ class _EntryEditorState extends State<_EntryEditor>
   /// All of it on a page or in a pane.
   Widget _full(BuildContext context) {
     final toolbar = RichTextToolbar(controller: widget.body);
-    final wordCount = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Gap.medium,
-        vertical: Gap.small,
-      ),
-      child: WordCount(controller: widget.body),
-    );
     return Scaffold(
       appBar: _isFocusMode ? _focusBar(context) : _fullBar(context),
       body: SafeArea(
@@ -487,21 +480,84 @@ class _EntryEditorState extends State<_EntryEditor>
               if (_hasBody && !_isFocusMode && !isTouch(context)) toolbar,
               ?_problem(space.maxHeight),
               Expanded(key: const ValueKey('page'), child: _page(context)),
-              if (_hasBody && !_isFocusMode)
-                isTouch(context)
-                    // Someone who reads has no use for it.
-                    ? ListenableBuilder(
-                        listenable: _bodyFocus,
-                        builder: (context, _) =>
-                            _bodyFocus.hasFocus ? toolbar : wordCount,
-                      )
-                    : wordCount,
+              KeyedSubtree(
+                key: const ValueKey('about'),
+                child: _about(space.maxHeight),
+              ),
+              if (_hasBody && !_isFocusMode && isTouch(context))
+                // Someone who reads has no use for it.
+                ListenableBuilder(
+                  listenable: _bodyFocus,
+                  builder: (context, _) =>
+                      _bodyFocus.hasFocus ? toolbar : const SizedBox.shrink(),
+                ),
             ],
           ),
         ),
       ),
     );
   }
+
+  /// All about the entry that isn't its words, below them: the date and all that,
+  /// and how long it is. The page is [height] high, without the keyboard.
+  Widget _about(double height) => ListenableBuilder(
+    listenable: Listenable.merge([_titleFocus, _bodyFocus]),
+    builder: (context, _) {
+      final text = MediaQuery.textScalerOf(context);
+      // What is wrong takes up to a third.
+      final room = problem == null ? height : height * 2 / 3;
+      final isTight = room < text.scale(240);
+      // With a keyboard on the screen, most likely.
+      final isTyping =
+          isTouch(context) && (_titleFocus.hasFocus || _bodyFocus.hasFocus);
+      // Such as on a phone that lies on its side. There, the words need all there
+      // is above the keyboard.
+      final isHidden = _isFocusMode || isTight && isTyping;
+      return ExcludeFocus(
+        excluding: isHidden,
+        child: Offstage(
+          offstage: isHidden,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Divider(height: 1),
+              Container(
+                constraints: const BoxConstraints(maxWidth: PageWidth.reading),
+                padding: const EdgeInsets.symmetric(horizontal: Gap.small),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: room / (isTyping ? 3 : 2),
+                      ),
+                      child: SingleChildScrollView(
+                        child: _details(
+                          isAtBottom: true,
+                          isShort: isTyping || room < text.scale(480),
+                        ),
+                      ),
+                    ),
+                    if (_hasBody && !isTight)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Gap.small,
+                          0,
+                          Gap.small,
+                          Gap.small,
+                        ),
+                        child: WordCount(controller: widget.body),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 
   AppBar _fullBar(BuildContext context) => _bar(
     widget.place,
@@ -632,10 +688,6 @@ class _EntryEditorState extends State<_EntryEditor>
                     onDone: _hasBody ? _bodyFocus.requestFocus : _goBack,
                   ),
                 ),
-                ExcludeFocus(
-                  excluding: _isFocusMode,
-                  child: Offstage(offstage: _isFocusMode, child: _details()),
-                ),
                 if (_hasBody)
                   Padding(
                     padding: const EdgeInsets.all(Gap.small),
@@ -677,7 +729,7 @@ class _EntryEditorState extends State<_EntryEditor>
     autofocus: widget.isNew && !isNote,
   );
 
-  Widget _details() {
+  Widget _details({bool isAtBottom = false, bool isShort = false}) {
     final names = tagNames(widget.tags);
     return EntryDetails(
       content: content,
@@ -688,6 +740,8 @@ class _EntryEditorState extends State<_EntryEditor>
       onChange: change,
       onAddTag: (name) => addTag(name, names: names),
       onNewFolder: () => askForFolder(context, widget.journal),
+      isAtBottom: isAtBottom,
+      isShort: isShort,
     );
   }
 

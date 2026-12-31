@@ -45,13 +45,15 @@ There is no button to save. What you write is saved two seconds after you start,
 | --- | --- |
 | Write an entry | Press "New entry" and type. It already has the date and the time, and the title can stay empty |
 | Write down a thought in the middle of something | Press "New quick note", type, and press "Done". That also works while an entry is open, which is then as you left it, with the cursor at the same place |
-| Change the date, the time, the folder, the mood or the tags | Press the line below the title that says what they are. Press it again to close them |
+| Change the date, the time, the folder, the mood or the tags | Press the line below the text that says what they are. Press it again to close them |
 | Make a quick note longer | Press "Turn into an entry". It stays the same item, with its date, folder, mood and tags. The thought becomes the title, and there is room to write below it |
 | See nothing but the writing | Press "Focus mode" at the top. "Leave focus mode", Escape on a Mac or Back on a phone brings the rest back |
 
 A quick note is a sheet over the page on a phone, and a small window in front of the journal on a Mac. Closing it in any way saves it, and an empty one leaves nothing behind. A note that says more than the one thought, such as one from another app, opens as a whole page and stays a note until you turn it into an entry.
 
-Below an entry are the number of its words and about how long it takes to read, at 200 words a minute. The app works that out on the device. In Chinese and Japanese, each character counts as a word.
+At the bottom of an entry are the number of its words and characters, and about how long it takes to read, at 200 words a minute. That follows what you type, and leaves out the title. The app works it out on the device. Spaces count as characters, and the ends of lines don't. In Chinese and Japanese, each character also counts as a word.
+
+If a phone has too little room above its keyboard, such as when it lies on its side, the bottom of the entry comes back when you close the keyboard.
 
 On a Mac, there are keys for most of this, such as ⌘N for an entry, ⇧⌘N for a quick note, ⌘↵ to be done with it, and ⇧⌘F for focus mode. ⌘/ shows all of them. That page is also in the settings, and behind the keyboard next to them.
 

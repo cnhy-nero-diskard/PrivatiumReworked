@@ -24,17 +24,31 @@ void main() {
 
   testWidgets('follows what is typed', (tester) async {
     final controller = await pumpCount(tester);
-    expect(find.text('0 words'), findsOneWidget);
+    expect(find.text('0 words · 0 characters'), findsOneWidget);
+
+    controller.replaceText(0, 0, 'I', null);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.text('1 word · 1 character · about 1 min to read'),
+      findsOneWidget,
+    );
+    controller.replaceText(0, 1, '', null);
 
     controller.replaceText(0, 0, 'Swimming', null);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('1 word · about 1 min to read'), findsOneWidget);
+    expect(
+      find.text('1 word · 8 characters · about 1 min to read'),
+      findsOneWidget,
+    );
     controller.replaceText(8, 0, ' again ' * 200, null);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('201 words · about 2 min to read'), findsOneWidget);
+    expect(
+      find.text('201 words · 1408 characters · about 2 min to read'),
+      findsOneWidget,
+    );
     controller.replaceText(0, controller.document.length - 1, '', null);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('0 words'), findsOneWidget);
+    expect(find.text('0 words · 0 characters'), findsOneWidget);
   });
 
   testWidgets('leaves out how it looks', (tester) async {
@@ -62,7 +76,7 @@ void main() {
       text: '',
     );
     final controller = await pumpCount(tester, body);
-    final count = find.text('5 words · about 1 min to read');
+    final count = find.text('5 words · 17 characters · about 1 min to read');
     expect(count, findsOneWidget);
 
     final before = controller.body.delta;

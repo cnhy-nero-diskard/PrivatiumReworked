@@ -391,6 +391,142 @@ void main() {
     }, variant: _phoneAndMac);
   });
 
+  group('what is about an entry', () {
+    Rect rectOf(WidgetTester tester, Finder finder) => tester.getRect(finder);
+    final details = find.byTooltip(RegExp('^(Show|Hide) details'));
+    final count = find.byType(WordCount);
+    final page = find.ancestor(
+      of: find.byType(QuillEditor),
+      matching: find.byType(SingleChildScrollView),
+    );
+
+    testWidgets('is below its words, however long they are', (tester) async {
+      await openJournal(tester, {
+        'sea': EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2026, 6, 8),
+          title: 'By the sea',
+          body: plainText('We swam.\n' * 80),
+        ),
+      });
+      await tester.openEntry('By the sea');
+      // Nothing is in between the title and the text.
+      final gap =
+          rectOf(tester, find.byType(QuillEditor)).top -
+          rectOf(tester, entryTitle).bottom;
+      expect(gap, inInclusiveRange(0, 24));
+
+      void expectBelow() {
+        final bottom = tester.view.physicalSize / tester.view.devicePixelRatio;
+        expect(
+          rectOf(tester, details).top,
+          greaterThanOrEqualTo(rectOf(tester, page).bottom),
+        );
+        expect(
+          rectOf(tester, count).top,
+          greaterThanOrEqualTo(rectOf(tester, details).bottom),
+        );
+        expect(rectOf(tester, count).bottom, closeTo(bottom.height, 12));
+      }
+
+      expectBelow();
+      expect(
+        find.text('160 words · 640 characters · about 1 min to read'),
+        findsOneWidget,
+      );
+      // On its own for a screen reader, and not the name of the page.
+      final read = tester.getSemantics(find.textContaining('640 characters'));
+      expect(read.label, startsWith('160 words'));
+      expect(read.rect.height, lessThan(40));
+      final before = rectOf(tester, details);
+      await tester.drag(page, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(entryTitle.hitTestable(), findsNothing);
+      expect(rectOf(tester, details), before);
+
+      await tester.openDetails();
+      expectBelow();
+      for (final control in [
+        find.byTooltip('Change the date'),
+        find.byTooltip('Happy'),
+        field('Add a tag'),
+      ]) {
+        expect(rectOf(tester, control).top, greaterThan(before.top - 400));
+        expect(
+          rectOf(tester, control).bottom,
+          lessThanOrEqualTo(rectOf(tester, count).top),
+        );
+      }
+      expect(rectOf(tester, page).height, greaterThan(150));
+    }, variant: _phoneAndMac);
+
+    testWidgets('stays there while someone writes on a phone', (tester) async {
+      await _openSea(tester);
+      await tester.resize(400, 800);
+      await tester.openEntry('By the sea');
+      await tester.write(' It was cold.');
+      await tester.raiseKeyboard(300);
+      expect(
+        rectOf(tester, count).bottom,
+        lessThanOrEqualTo(rectOf(tester, _toolbar).top),
+      );
+      expect(rectOf(tester, _toolbar).bottom, lessThanOrEqualTo(500));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('5 words · 21 characters'), findsOneWidget);
+      // A single line, as the words need the room.
+      expect(rectOf(tester, details).height, 48);
+      expect(rectOf(tester, page).height, greaterThan(250));
+    });
+
+    for (final (what, size, keyboard, scale) in [
+      ('a small phone', const Size(320, 568), 250.0, 1.0),
+      ('large text', const Size(320, 640), 260.0, 2.0),
+      ('a phone on its side', const Size(740, 360), 190.0, 1.0),
+    ]) {
+      testWidgets('leaves room to add a tag on $what', (tester) async {
+        final test = await _openSea(tester);
+        await tester.openEntry('By the sea');
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.resize(size.width, size.height);
+        await tester.openDetails();
+        final add = field('Add a tag');
+        await tester.ensureVisible(add);
+        await tester.choose(add);
+        await tester.raiseKeyboard(keyboard);
+        await tester.pumpAndSettle();
+        await tester.enterText(add, 'cold');
+        await tester.pumpAndSettle();
+        final caret = tester.getRect(
+          find.descendant(of: add, matching: find.byType(EditableText)),
+        );
+        expect(caret.top, greaterThanOrEqualTo(0));
+        expect(caret.bottom, lessThanOrEqualTo(size.height - keyboard));
+        expect(find.text('New tag “cold”').hitTestable(), findsOneWidget);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        await fillDisk(tester, test);
+        await tester.see(find.text('Not saved'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // The words come first once someone goes on with them.
+        await emptyDisk(tester, test);
+        await tester.scrollAndTap(find.text('Try again'));
+        await tester.see(find.text('Saved'));
+        await tester.ensureVisible(find.byType(QuillEditor));
+        await tester.write(' It was cold.');
+        await tester.pumpAndSettle();
+        // With the details still open, unless there is no room for them.
+        expect(
+          rectOf(tester, page).height,
+          greaterThan(size.height == 568 ? 80 : 50),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   testWidgets('everything to write with is above the keyboard', (tester) async {
     final test = await _openSea(tester);
     await tester.openEntry('By the sea');

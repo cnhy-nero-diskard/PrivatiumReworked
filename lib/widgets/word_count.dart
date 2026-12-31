@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../data/reading_time.dart';
 import 'rich_text.dart';
 
-/// How many words the text of an entry has, and about how long it takes to read.
-/// Both are worked out here on the device.
+/// How many words and characters the text of an entry has, and about how long it
+/// takes to read. All of it is worked out here on the device.
 class WordCount extends StatefulWidget {
   const WordCount({super.key, required this.controller});
 
@@ -44,14 +44,19 @@ class _WordCountState extends State<WordCount> {
 
   @override
   Widget build(BuildContext context) {
-    final ReadingTime(:words, :minutes) = _time;
-    return Text(
-      [
-        words == 1 ? '1 word' : '$words words',
-        if (minutes > 0) 'about $minutes min to read',
-      ].join(' · '),
-      style: Theme.of(context).textTheme.labelMedium!
-          .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    final ReadingTime(:words, :characters, :minutes) = _time;
+    // Or a screen reader takes it for the name of the whole page.
+    return Semantics(
+      container: true,
+      child: Text(
+        [
+          words == 1 ? '1 word' : '$words words',
+          characters == 1 ? '1 character' : '$characters characters',
+          if (minutes > 0) 'about $minutes min to read',
+        ].join(' · '),
+        style: Theme.of(context).textTheme.labelMedium!
+            .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
     );
   }
 }

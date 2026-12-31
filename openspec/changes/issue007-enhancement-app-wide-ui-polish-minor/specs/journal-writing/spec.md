@@ -8,7 +8,7 @@ Keeps writing and reading central to the editor while protecting unsaved work ac
 
 ### Requirement: The editor starts with writing space
 
-The full editor SHALL put an optional title, compact date and details summary and the body together. Details SHALL expose the date, optional time, folder, mood and tags on demand. Rich formatting SHALL be reachable above the Android keyboard and at the top on Mac.
+The full editor SHALL put an optional title directly above the body. A compact summary of the date and details SHALL stay at the bottom of the page, below the body. Details SHALL expose the date, optional time, folder, mood and tags on demand. Rich formatting SHALL be reachable above the Android keyboard and at the top on Mac.
 
 #### Scenario: Starting a new entry
 
@@ -22,6 +22,12 @@ The full editor SHALL put an optional title, compact date and details summary an
 - **THEN** the keyboard stays closed until the reader chooses to edit
 - **AND** expanding and closing Details retains the text, selection and changes including a removed time
 
+#### Scenario: Details of a long entry
+
+- **WHEN** an entry is longer than the page
+- **THEN** its summary and its counts are in view at the bottom without scrolling
+- **AND** nothing stands between its title and its text
+
 ### Requirement: Focus mode preserves the writing session
 
 Focus mode SHALL hide surrounding navigation and secondary controls while keeping writing, save failures, a way out and immediate locking available.
@@ -33,17 +39,17 @@ Focus mode SHALL hide surrounding navigation and secondary controls while keepin
 
 ### Requirement: Reading statistics stay local
 
-The editor SHALL offer a word count and estimated reading time derived locally from the current body, excluding formatting markup.
+The editor SHALL show a word count, a character count and an estimated reading time below the body, derived locally from the current body and excluding formatting markup. They SHALL stay in view while someone types, unless the keyboard of a phone leaves too little room.
 
 #### Scenario: Formatting a paragraph
 
 - **WHEN** the writer changes only a paragraph's styling
-- **THEN** the word count and reading estimate stay the same
+- **THEN** the counts and the reading estimate stay the same
 
 #### Scenario: An empty body
 
 - **WHEN** the body is empty
-- **THEN** the count is zero and no positive reading time is shown
+- **THEN** both counts are zero and no positive reading time is shown
 
 ### Requirement: The editor reports actual save state
 

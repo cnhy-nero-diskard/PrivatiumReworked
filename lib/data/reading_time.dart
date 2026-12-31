@@ -1,12 +1,20 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 /// How long a text is, for whoever writes or reads it.
 final class ReadingTime {
-  const ReadingTime._(this.words);
+  const ReadingTime._(this.words, this.characters);
 
-  /// Counts the words of [text], which is without its formatting.
-  factory ReadingTime.of(String text) =>
-      ReadingTime._(_word.allMatches(text).length);
+  /// Counts what is in [text], which is without its formatting.
+  factory ReadingTime.of(String text) => ReadingTime._(
+    _word.allMatches(text).length,
+    text.replaceAll('\n', '').characters.length,
+  );
 
   final int words;
+
+  /// With the spaces, and without the ends of the lines. A letter with an accent
+  /// is one, and so is an emoji, however many codes it is made of.
+  final int characters;
 
   /// About how many minutes it takes to read, and 0 only if there is nothing.
   int get minutes => (words / _perMinute).ceil();

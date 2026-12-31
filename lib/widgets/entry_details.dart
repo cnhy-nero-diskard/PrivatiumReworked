@@ -23,6 +23,8 @@ class EntryDetails extends StatefulWidget {
     required this.onChange,
     required this.onAddTag,
     required this.onNewFolder,
+    this.isAtBottom = false,
+    this.isShort = false,
   });
 
   final EntryContent content;
@@ -43,6 +45,12 @@ class EntryDetails extends StatefulWidget {
 
   /// Makes a new folder, and returns its id. Null if it was cancelled.
   final Future<String?> Function() onNewFolder;
+
+  /// Whether this is at the bottom of the page, so that it opens upwards.
+  final bool isAtBottom;
+
+  /// Whether what it is gets a single line, and leaves out what doesn't fit.
+  final bool isShort;
 
   @override
   State<EntryDetails> createState() => _EntryDetailsState();
@@ -190,11 +198,20 @@ class _EntryDetailsState extends State<EntryDetails> {
                       ),
                       child: widget.isOpen
                           ? const Text('Details')
-                          : _summary(context),
+                          : ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: widget.isShort
+                                    ? _lineHeight(context)
+                                    : double.infinity,
+                              ),
+                              child: _summary(context),
+                            ),
                     ),
                   ),
                   Icon(
-                    widget.isOpen ? Icons.expand_less : Icons.expand_more,
+                    widget.isOpen == widget.isAtBottom
+                        ? Icons.expand_more
+                        : Icons.expand_less,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ],
@@ -206,7 +223,14 @@ class _EntryDetailsState extends State<EntryDetails> {
     );
   }
 
+  double _lineHeight(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium!;
+    final size = MediaQuery.textScalerOf(context).scale(style.fontSize!);
+    return size * style.height!;
+  }
+
   Widget _summary(BuildContext context) => Wrap(
+    clipBehavior: Clip.hardEdge,
     spacing: 12,
     runSpacing: Gap.tiny,
     crossAxisAlignment: WrapCrossAlignment.center,
