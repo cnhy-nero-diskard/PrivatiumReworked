@@ -184,6 +184,7 @@ class NewsCard extends StatelessWidget {
       if (news.isEmpty) return const SizedBox.shrink();
       return NoticeCard(
         title: 'Privatium is now version ${updater.installed!.version}',
+        picture: Icons.auto_awesome_outlined,
         actions: [
           TextButton(onPressed: updater.closeNews, child: const Text('OK')),
         ],
@@ -218,6 +219,7 @@ class UpdateCard extends StatelessWidget {
           updater.isDownloading || updater.isWanted || updater.isReady;
       return NoticeCard(
         title: updateStatus(updater),
+        picture: Icons.new_releases_outlined,
         actions: [
           FilledButton.tonal(
             onPressed: () {

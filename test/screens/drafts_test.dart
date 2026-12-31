@@ -12,8 +12,10 @@ import 'package:privatium/data/journal_database.dart';
 import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/unlock_screen.dart';
 import 'package:privatium/vault/auto_lock.dart';
+import 'package:privatium/vault/drafts.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
+import 'package:privatium/widgets/progress.dart';
 
 import '../support/fake_biometric_seal.dart';
 import '../support/journal_app.dart';
@@ -239,6 +241,72 @@ void main() {
     await tester.see(find.text('Some of your last changes are lost'));
     expect((await test.row(tester)).bodyText, 'We swam.');
     expect(draftsOf(test), isEmpty);
+  });
+
+  testWidgets('what is lost and what is not saved are told apart', (
+    tester,
+  ) async {
+    final test = await writing(tester);
+    await tester.finish(test.vault.lock);
+    final good = draftsOf(test).single;
+    File('${test.folder.path}/${DraftFiles.newName()}')
+        .writeAsBytesSync(good.readAsBytesSync()..[100] ^= 1);
+    const lost = 'Some of your last changes are lost';
+    await unlock(tester, test);
+    await tester.see(find.text(notSaved));
+    // What can still be saved comes first.
+    expect(
+      tester.getTopLeft(find.text(notSaved)).dy,
+      lessThan(tester.getTopLeft(find.text(lost)).dy),
+    );
+
+    // Another try doesn't make anyone miss that something is lost.
+    await tester.tap(find.text(notSaved));
+    await tester.see(find.byType(WorkingIcon));
+    await tester.until(
+      () => find.byType(WorkingIcon).evaluate().isEmpty,
+      reason: 'for that try to end',
+    );
+    expect(find.text(notSaved), findsOneWidget);
+    expect(find.text(lost), findsOneWidget);
+
+    // And closing that leaves the way to try again.
+    await tester.tap(find.text(lost));
+    await tester.pump();
+    expect(find.text(lost), findsNothing);
+    expect(find.text(notSaved), findsOneWidget);
+    await emptyDisk(tester, test);
+    await tester.tap(find.text(notSaved));
+    await tester.see(find.text(saved));
+    expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+  });
+
+  testWidgets('what is not saved stays in view, whatever someone looks for', (
+    tester,
+  ) async {
+    final test = await writing(tester);
+    await tester.finish(test.vault.lock);
+    await unlock(tester, test);
+    await tester.see(find.text(notSaved));
+    await tester.see(find.text('Not now'));
+    await tester.pumpAndSettle();
+    await tester.pressIcon('Search');
+    tester.testTextInput.enterText('nothing like this');
+    await tester.see(find.text('Show everything'));
+    await tester.pumpAndSettle();
+    expect(find.text(notSaved).hitTestable(), findsOneWidget);
+    // What can wait is out of the way.
+    expect(find.text('Not now').hitTestable(), findsNothing);
+
+    await emptyDisk(tester, test);
+    await tester.tap(find.text(notSaved));
+    await tester.until(
+      () => find.text(notSaved).evaluate().isEmpty,
+      reason: 'for it to be saved',
+    );
+    expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    await tester.pressIcon('Close search');
+    await tester.see(find.text(saved));
   });
 
   group('with a quick note in front of an entry, and neither saved,', () {

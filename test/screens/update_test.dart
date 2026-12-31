@@ -13,6 +13,7 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/updates/app_installer.dart';
+import 'package:privatium/sync/storage.dart';
 import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/action_state.dart';
@@ -295,6 +296,63 @@ void main() {
     expect(_update, findsNothing);
     expect(test.updater.isWanted, isFalse);
   }, variant: _mac);
+
+  testWidgets('what is not saved comes first, then sync, then the rest', (
+    tester,
+  ) async {
+    final test = await tester.openApp(seen: '1.0.1');
+    await tester.send(test);
+    await tester.openEntry('An entry');
+    await fillDisk(tester, test);
+    await tester.enterText(find.byType(EditableText).first, 'Another title');
+    await tester.see(find.text('Not saved'));
+    await tester.finish(test.vault.lock);
+    // The next version again, as an update that was put off is not offered.
+    await tester.finish(() async {
+      await test.vault.unlockWithRecoveryCode(test.recoveryCode);
+      await test.database.writeMeta('update.seen', '1.0.1');
+      await test.vault.lock();
+    });
+    test.account.before = (_) =>
+        throw const StorageException(StorageProblem.full);
+    await tester.finish(
+      () => test.vault.unlockWithRecoveryCode(test.recoveryCode),
+    );
+    const titles = [
+      "Your last changes still aren't saved",
+      "Couldn't sync",
+      'Privatium is now version 1.1.0',
+      'Version 1.2.0 is available',
+      'Forgot your password?',
+      'Unlock with fingerprint or face?',
+    ];
+    for (final title in titles) {
+      await tester.see(find.text(title, skipOffstage: false));
+    }
+    await tester.pumpAndSettle();
+    final places = [
+      for (final title in titles)
+        tester.getTopLeft(find.text(title, skipOffstage: false)).dy,
+    ];
+    expect(places, [...places]..sort());
+    // None of them is in front of the page.
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(newEntry, findsOneWidget);
+
+    // Each can be dealt with, and the others stay.
+    await tester.scrollAndTap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(find.text(titles[3], skipOffstage: false), findsNothing);
+    await tester.scrollAndTap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text(titles[2], skipOffstage: false), findsNothing);
+    expect(find.text(titles[0], skipOffstage: false), findsOneWidget);
+    await emptyDisk(tester, test);
+    await tester.scrollAndTap(find.text(titles[0]));
+    await tester.see(find.text('Your last changes are saved now'));
+    expect(find.text("Couldn't sync"), findsOneWidget);
+  });
 
   group('after an update', () {
     testWidgets('the home page says once what is new', (tester) async {

@@ -51,6 +51,7 @@ class _BiometricOfferState extends State<BiometricOffer> {
     if (!_offer || widget.vault.biometricsOn) return const SizedBox.shrink();
     return NoticeCard(
       title: 'Unlock with $biometricsName?',
+      picture: Icons.fingerprint,
       margin: EdgeInsets.zero,
       actions: [
         FilledButton.tonal(

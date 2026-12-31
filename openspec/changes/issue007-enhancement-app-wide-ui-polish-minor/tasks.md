@@ -41,7 +41,7 @@
 - [x] 4.4 Apply shared folder and tag management with counts, color selection and safe confirmations. Test creation, rename collisions, cancellation, deletion with entries and removal of stale filters.
 - [x] 4.5 Refresh both import paths and preview. Verify uncertain row choices, skipped-row reasons, progress, failure and final counts with import fixtures.
 - [x] 4.6 Apply shared status and progress views to sync, device lists, update installation and Mac sending. Exercise disabled, interrupted, cancel, retry, successful and release-only states in sync and update tests.
-- [ ] 4.7 Prioritize draft failures, sync issues and routine notices. Test simultaneous notices, memory-only warnings, retry, release news, seven-day deferral and links from update-required messages.
+- [x] 4.7 Prioritize draft failures, sync issues and routine notices. Test simultaneous notices, memory-only warnings, retry, release news, seven-day deferral and links from update-required messages.
 - [ ] 4.8 Update README navigation, recovery and maintenance guidance for changed labels. Walk through the documented paths from a fresh setup and an existing test journal.
 
 ## 5. Final polish and verification
