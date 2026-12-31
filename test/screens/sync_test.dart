@@ -251,6 +251,37 @@ void main() {
       expect(test.account.wasCancelled, isTrue);
     }, variant: _mac);
 
+    testWidgets('a computer opens another journal without the browser', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      // Someone has removed Privatium from their Drive, and started again.
+      test.account.folder.empty();
+      await tester.otherDevice(test);
+      await tester.finish(test.sync.sync);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      await tester.openSync();
+      final answer = Completer<void>();
+      test.account.wait = () => answer.future;
+      final asked = test.account.asked;
+      await tester.tap(find.widgetWithText(FilledButton, 'Open it'));
+      await tester.see(find.textContaining('Opening the journal'));
+      expect(find.textContaining('in your browser'), findsNothing);
+      expect(test.account.asked, asked);
+      await tester.tap(find.text('Cancel'));
+      expect(test.account.wasCancelled, isTrue);
+      answer.complete();
+      await tester.until(
+        () => find.text('Cancel').evaluate().isEmpty,
+        reason: 'for it to be cancelled',
+      );
+      expect(find.textContaining('Opening the journal'), findsNothing);
+      expect(find.text('Your journal is in your Google Drive'), findsNothing);
+    }, variant: _mac);
+
     testWidgets('a copy that cannot sign in says so', (tester) async {
       final test = await TestVault.withJournal(tester);
       test.account.isAvailable = false;

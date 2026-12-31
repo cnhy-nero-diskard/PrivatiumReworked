@@ -48,11 +48,18 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
     super.dispose();
   }
 
-  /// Whether Google is being asked for permission, which someone can cancel.
+  /// Whether sync is being connected, which someone can cancel.
   bool _isConnecting = false;
 
+  /// Whether that asks Google for permission. To open the journal that has taken
+  /// the place of this one, nobody has to sign in again.
+  bool _isSigningIn = false;
+
   void _connect() => run(() async {
-    setState(() => _isConnecting = true);
+    setState(() {
+      _isConnecting = true;
+      _isSigningIn = _sync.failure is! OtherJournal;
+    });
     final FoundJournal? found;
     try {
       found = await _sync.connect();
@@ -245,7 +252,10 @@ class _SyncScreenState extends State<SyncScreen> with ActionState {
         for (final text in texts) Text(text),
         if (_sync.isRunning)
           WorkingBar(label: 'Syncing', value: _sync.progress?.part),
-        if (_isConnecting && !isTouch(context)) const Text(_inBrowser),
+        if (_isConnecting && !_isSigningIn)
+          const Text('Opening the journal in your Google Drive…'),
+        if (_isConnecting && _isSigningIn && !isTouch(context))
+          const Text(_inBrowser),
       ],
     );
   }
