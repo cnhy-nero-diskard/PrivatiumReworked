@@ -297,15 +297,30 @@ void main() {
     expect(find.text(notSaved).hitTestable(), findsOneWidget);
     // What can wait is out of the way.
     expect(find.text('Not now').hitTestable(), findsNothing);
+    await tester.pressIcon('Close search');
+    await tester.pumpAndSettle();
+
+    // On the page of one day too.
+    final findDay = find.byTooltip('Find a day in June 2026');
+    await tester.see(findDay);
+    await tester.pumpAndSettle();
+    await tester.choose(findDay);
+    final day = find.bySemanticsLabel('Monday, June 8, 2026, 1 entry');
+    await tester.see(day);
+    await tester.choose(day);
+    await tester.see(find.text('Back to all entries'));
+    await tester.pumpAndSettle();
+    expect(find.text(notSaved).hitTestable(), findsOneWidget);
+    expect(find.text('Not now').hitTestable(), findsNothing);
 
     await emptyDisk(tester, test);
-    await tester.tap(find.text(notSaved));
+    await tester.tap(find.text(notSaved).hitTestable());
     await tester.until(
       () => find.text(notSaved).evaluate().isEmpty,
       reason: 'for it to be saved',
     );
     expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
-    await tester.pressIcon('Close search');
+    await tester.choose(find.text('Back to all entries'));
     await tester.see(find.text(saved));
   });
 

@@ -42,7 +42,7 @@
 - [x] 4.5 Refresh both import paths and preview. Verify uncertain row choices, skipped-row reasons, progress, failure and final counts with import fixtures.
 - [x] 4.6 Apply shared status and progress views to sync, device lists, update installation and Mac sending. Exercise disabled, interrupted, cancel, retry, successful and release-only states in sync and update tests.
 - [x] 4.7 Prioritize draft failures, sync issues and routine notices. Test simultaneous notices, memory-only warnings, retry, release news, seven-day deferral and links from update-required messages.
-- [ ] 4.8 Update README navigation, recovery and maintenance guidance for changed labels. Walk through the documented paths from a fresh setup and an existing test journal.
+- [x] 4.8 Update README navigation, recovery and maintenance guidance for changed labels. Walk through the documented paths from a fresh setup and an existing test journal.
 
 ## 5. Final polish and verification
 
