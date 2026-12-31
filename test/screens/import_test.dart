@@ -333,6 +333,7 @@ void main() {
         'checked once.',
       );
       expect(tester.counts['To add'], '1');
+      expect(find.text('On Jun 8, 2025'), findsOneWidget);
       expect(tester.counts['Repeated in the file'], '1');
       expect(explanation, findsOneWidget);
       expect(tester.counts['Skipped'], '0');

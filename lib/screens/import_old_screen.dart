@@ -6,6 +6,7 @@ import '../imports/old_privatium.dart';
 import '../imports/supabase.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/one_line.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/progress.dart';
 import '../widgets/screen.dart';
@@ -78,7 +79,7 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
 
   @override
   Widget build(BuildContext context) => NarrowPage(
-    appBar: AppBar(title: const Text('Import from the old Privatium')),
+    appBar: AppBar(title: const OneLine('Import from the old Privatium')),
     steps: const StepBar(importSteps, current: 0),
     text:
         'This reads your old journal in its Supabase project, and changes '

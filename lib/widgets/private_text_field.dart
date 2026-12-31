@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'one_line.dart';
 import 'page_keys.dart';
 
 /// The only kind of text field in the app, next to the RichTextEditor. It asks
@@ -152,7 +153,7 @@ class PrivateTextField extends StatelessWidget {
               border: InputBorder.none,
             )
           : InputDecoration(
-              labelText: label,
+              label: OneLine(label),
               helperText: helper,
               helperMaxLines: 3,
               errorText: problem,

@@ -4,6 +4,7 @@ import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/one_line.dart';
 import '../widgets/private_text_field.dart';
 
 /// Asks for the password before turning on biometric unlock. Without that,
@@ -36,7 +37,7 @@ class _TurnOnBiometricsScreenState extends State<TurnOnBiometricsScreen>
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: NarrowPage(
-      appBar: AppBar(title: const Text('Biometric unlock')),
+      appBar: AppBar(title: const OneLine('Biometric unlock')),
       picture: const PagePicture(Icons.fingerprint),
       text:
           'Type your password to unlock with $biometricsName from now on. The '

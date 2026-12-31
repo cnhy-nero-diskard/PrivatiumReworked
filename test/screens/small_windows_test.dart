@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:privatium/widgets/private_text_field.dart';
 
 import '../support/import_app.dart';
 import '../support/import_files.dart';
@@ -153,6 +155,47 @@ void main() {
     await tester.reach('Delete');
     await tester.see(find.text('No folders yet'));
   }, variant: _phoneAndMac);
+
+  testWidgets('no page or field loses the end of its name', (tester) async {
+    await openJournal(tester);
+    tester.makeSmall();
+    await tester.pumpAndSettle();
+
+    /// Expects all of [name] in one line, without going behind [next].
+    void expectWhole(Finder name, [Finder? next]) {
+      final words = tester.renderObject<RenderParagraph>(
+        find.descendant(of: name, matching: find.byType(RichText)),
+      );
+      expect(words.didExceedMaxLines, isFalse, reason: '$name');
+      final right = next == null
+          ? tester.view.physicalSize.width
+          : tester.getRect(next).left;
+      expect(tester.getRect(name).right, lessThanOrEqualTo(right));
+    }
+
+    Finder title(String name) =>
+        find.descendant(of: find.byType(AppBar), matching: find.text(name));
+    await tester.tap(find.byTooltip(RegExp('^Settings')).hitTestable());
+    await tester.pumpAndSettle();
+    await tester.reach('Change password');
+    expectWhole(title('Change password'));
+    for (final label in ['New password', 'Repeat new password']) {
+      final field = find.widgetWithText(PasswordField, label);
+      expectWhole(
+        find.descendant(of: field, matching: find.text(label)),
+        find.descendant(of: field, matching: find.byType(IconButton)),
+      );
+    }
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.reach('New recovery code');
+    expectWhole(title('New recovery code'));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.reach('Import');
+    await tester.reach('From the old Privatium');
+    expectWhole(title('Import from the old Privatium'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('so do sync and sending an update, on a Mac', (tester) async {
     final test = await TestVault.withJournal(tester);

@@ -5,6 +5,7 @@ import '../imports/diaro_file.dart';
 import '../imports/import_file.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/one_line.dart';
 import '../widgets/step_bar.dart';
 import 'import_preview_screen.dart';
 
@@ -45,7 +46,7 @@ class _ImportDiaroScreenState extends State<ImportDiaroScreen>
 
   @override
   Widget build(BuildContext context) => NarrowPage(
-    appBar: AppBar(title: const Text('Import from Diaro')),
+    appBar: AppBar(title: const OneLine('Import from Diaro')),
     steps: const StepBar(importSteps, current: 0),
     text:
         'In Diaro, go to Settings, Data, Backup & restore. Press + and choose '

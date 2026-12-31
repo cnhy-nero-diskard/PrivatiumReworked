@@ -5,6 +5,7 @@ import 'action_state.dart';
 import 'empty_message.dart';
 import 'group.dart';
 import 'journal_theme.dart';
+import 'one_line.dart';
 
 /// The layout of the pages with folders and tags.
 class NamedListPage extends StatelessWidget {
@@ -25,7 +26,7 @@ class NamedListPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
+    appBar: AppBar(title: OneLine(title)),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: onAdd,
       icon: const Icon(Icons.add),
