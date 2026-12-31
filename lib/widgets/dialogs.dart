@@ -137,6 +137,7 @@ class _NameForm extends StatefulWidget {
 class _NameFormState extends State<_NameForm> with ActionState {
   late final _name = TextEditingController(text: widget.name);
   late int? _color = widget.color;
+  final _field = GlobalKey();
 
   @override
   void dispose() {
@@ -144,11 +145,20 @@ class _NameFormState extends State<_NameForm> with ActionState {
     super.dispose();
   }
 
-  Future<void> _save() => run(() async {
-    if (_name.text.trim().isEmpty) return;
-    await widget.onSave(_name.text, _color);
-    if (mounted && isOnTop(context)) Navigator.of(context).pop();
-  });
+  Future<void> _save() async {
+    await run(() async {
+      if (_name.text.trim().isEmpty) return;
+      await widget.onSave(_name.text, _color);
+      if (mounted && isOnTop(context)) Navigator.of(context).pop();
+    });
+    if (!mounted || problem == null) return;
+    // Whoever pressed Save may have scrolled past the field to reach it.
+    // What went wrong is said there, so bring it back into view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _field.currentContext;
+      if (mounted && field != null) Scrollable.ensureVisible(field);
+    });
+  }
 
   /// What to fill in, the same everywhere.
   Widget get _fields => Column(
@@ -156,6 +166,7 @@ class _NameFormState extends State<_NameForm> with ActionState {
     spacing: Gap.medium,
     children: [
       PrivateTextField(
+        key: _field,
         controller: _name,
         label: 'Name',
         words: true,

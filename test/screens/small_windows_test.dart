@@ -96,7 +96,11 @@ void main() {
   }, variant: _phoneAndMac);
 
   testWidgets('so do the folders, with a keyboard', (tester) async {
-    await openJournal(tester);
+    await openJournal(
+      tester,
+      const {},
+      (journal) => journal.createFolder(name: 'Travel', color: 0x757575),
+    );
     tester.makeSmall();
     await tester.pumpAndSettle();
     await tester.choose(find.byTooltip(RegExp('^Filter')));
@@ -107,15 +111,45 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       await tester.pumpAndSettle();
     }
-    await tester.type('Name', 'A walk along the river');
+    await tester.type('Name', 'Travel');
     await tester.ensureVisible(find.byTooltip('Grey'));
     await tester.choose(find.byTooltip('Grey').hitTestable());
     expect(find.text('Color: Grey'), findsOneWidget);
+    // Saving a name that is taken fails. The name field, and why it failed,
+    // have to come back into view by themselves: scrolling down to Grey and
+    // Save left them above the part that can be seen.
+    await tester.reach('Save');
+    await tester.see(find.text('There is already one by that name.'));
+    await tester.pumpAndSettle();
+    final seen = tester.getRect(find.byType(SingleChildScrollView).first);
+    final error = tester.getRect(
+      find.text('There is already one by that name.'),
+    );
+    expect(error.top, greaterThanOrEqualTo(seen.top));
+    expect(error.bottom, lessThanOrEqualTo(seen.bottom));
+    final field = tester.getRect(find.byType(TextField));
+    expect(field.top, greaterThanOrEqualTo(seen.top));
+    expect(field.bottom, lessThanOrEqualTo(seen.bottom));
+
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await tester.type('Name', 'A walk along the river');
     await tester.reach('Save');
     tester.view.viewInsets = FakeViewPadding.zero;
-    await tester.see(find.text('No entries'));
+    final added = find.byTooltip('Delete A walk along the river');
+    await tester.see(added);
     await tester.pumpAndSettle();
-    await tester.choose(find.byTooltip('Delete A walk along the river'));
+    // A row can be under the button for a new one, so it is scrolled to.
+    await tester.scrollAndTap(added);
+    await tester.pumpAndSettle();
+    await tester.reach('Delete');
+    await tester.until(
+      () => added.evaluate().isEmpty,
+      reason: 'for the new folder to be gone',
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollAndTap(find.byTooltip('Delete Travel'));
+    await tester.pumpAndSettle();
     await tester.reach('Delete');
     await tester.see(find.text('No folders yet'));
   }, variant: _phoneAndMac);
