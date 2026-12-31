@@ -109,6 +109,33 @@ void main() {
     await tester.see(find.text(_home));
   });
 
+  testWidgets('after a replacement, asks for the last code confirmed', (
+    tester,
+  ) async {
+    final test = await TestVault.withJournal(tester);
+    final words = test.recoveryCode.words;
+    late List<String> next;
+    await tester.finish(() async {
+      final code = await test.vault.newRecoveryCode(password: testPassword);
+      await test.vault.useRecoveryCode(code);
+      next = code.words;
+      await test.vault.lock();
+    });
+
+    await tester.pumpApp(test);
+    await tester.scrollAndTap(find.text('Forgot your password?'));
+    await tester.pump();
+    expect(find.textContaining('the last one you confirmed'), findsOneWidget);
+
+    await tester.type('Recovery code', words.join(' '));
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.textContaining('That code is for another journal'));
+
+    await tester.type('Recovery code', next.join(' '));
+    await tester.scrollAndTap(find.text('Unlock'));
+    await tester.see(find.text(_home));
+  });
+
   testWidgets('says when a newer version has changed the journal', (
     tester,
   ) async {
