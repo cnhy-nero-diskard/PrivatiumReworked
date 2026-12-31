@@ -19,6 +19,8 @@ import '../support/test_vault.dart';
 
 final _sample = File('test/imports/old_sample.csv').readAsStringSync();
 
+const _assurance = 'None of this is in your journal yet.';
+
 extension on WidgetTester {
   Future<void> openImport(String from) async {
     await choose(find.byTooltip(RegExp('^Settings')));
@@ -83,6 +85,7 @@ void main() {
 
       expect(find.text('Step 2 of 3: Review'), findsOneWidget);
       expect(find.text('Add these entries?'), findsOneWidget);
+      expect(find.text(_assurance), findsOneWidget);
       expect(tester.counts, {'To add': '5', 'Skipped': '0', 'Left out': '1'});
       expect(find.text('From Nov 5, 2024 to Jun 8, 2025'), findsOneWidget);
       expect(tester.leftOut, ['Row 8: It has no date.']);
@@ -223,12 +226,20 @@ void main() {
       await tester.tap(find.textContaining('Row 2 · Jun 8, 2025 · A'));
       await tester.pump();
       expect(find.text('Add 2 entries'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(find.text(_assurance), findsNothing);
+      expect(find.textContaining('you could get it twice'), findsOneWidget);
+      await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Row 2 · Jun 8, 2025 · A'));
       await tester.pump();
       await tester.scrollUntilVisible(find.text('To add'), -100);
       expect(find.text('Add these entries?'), findsOneWidget);
       expect(tester.counts['To add'], '1');
       expect(tester.counts['Not sure'], '1');
+      // What was chosen isn't said to be new.
+      expect(find.text(_assurance), findsNothing);
+      expect(find.textContaining('you could get it twice'), findsOneWidget);
       expect(await test.rows(tester), hasLength(1));
 
       await tester.add('Add 1 entry');

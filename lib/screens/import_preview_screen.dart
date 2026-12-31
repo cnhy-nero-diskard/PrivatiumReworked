@@ -281,6 +281,11 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
             'Your journal has changed in the meantime, and nothing was added '
             'yet. Look at this again.',
           )
+        else if (_chosen.isNotEmpty)
+          const Text(
+            'What you chose under “Not sure” may be in your journal already, '
+            'so you could get it twice.',
+          )
         else if (!isEmpty)
           const Text('None of this is in your journal yet.'),
       ],
