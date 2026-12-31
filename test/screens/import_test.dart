@@ -328,21 +328,30 @@ void main() {
       final test = await openJournal(tester);
       await tester.openImport('From Diaro');
       await tester.chooseFile();
+      final explanation = find.text(
+        'Extra copies of the same row are ignored. Each distinct row is '
+        'checked once.',
+      );
       expect(tester.counts['To add'], '1');
       expect(tester.counts['Repeated in the file'], '1');
-      expect(
-        find.text(
-          'The same entry appears again, so only one of them is counted '
-          'above.',
-        ),
-        findsOneWidget,
-      );
+      expect(explanation, findsOneWidget);
       expect(tester.counts['Skipped'], '0');
 
       await tester.add('Add 1 entry');
       expect(tester.counts['Added'], '1');
       expect(tester.counts['Repeated in the file'], '1');
       expect(tester.counts['Skipped'], '0');
+      expect(await test.rows(tester), hasLength(1));
+
+      // The same file again: nothing is new, and the one row that is checked
+      // is now below, as skipped.
+      await tester.finishImport();
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.counts['To add'], '0');
+      expect(tester.counts['Repeated in the file'], '1');
+      expect(explanation, findsOneWidget);
+      expect(tester.counts['Skipped'], '1');
       expect(await test.rows(tester), hasLength(1));
     });
 

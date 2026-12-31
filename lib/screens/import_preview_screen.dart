@@ -186,8 +186,8 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
     final entries = added ?? [..._plan.missing, ..._chosen];
     final unsure = _plan.unsure.length;
     final undecided = unsure - _chosen.length;
-    // A file can have the same row twice. Only one of them is ever counted
-    // above, so the others are neither in the journal nor imported before.
+    // A file can have the same row twice. It is checked once, so the other
+    // copies are neither in the journal nor imported before.
     final counted = {
       for (final entry in imported.entries) entry.fullRef ?? entry.ref,
     }.length;
@@ -253,8 +253,8 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                 repeated,
                 title: 'Repeated in the file',
                 text:
-                    'The same entry appears again, so only one of them is '
-                    'counted above.',
+                    'Extra copies of the same row are ignored. Each distinct '
+                    'row is checked once.',
               ),
             _Count(
               counted - entries.length - undecided,

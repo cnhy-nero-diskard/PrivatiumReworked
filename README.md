@@ -111,7 +111,7 @@ There are three steps: **Source**, **Review** and **Done**. Nothing is added unt
 
 - **To add:** what is new, with its first and last day.
 - **Not sure:** what may be in your journal already. Nothing of this is added unless you choose it in the list below. What you leave unchecked is not added, and the review still shows it as "Not sure" after the import, not as skipped.
-- **Repeated in the file:** the same entry again, so only one of them is counted in the rows above.
+- **Repeated in the file:** extra copies of the same row, which are ignored. Each distinct row is checked once.
 - **Skipped:** what is in your journal already, or was imported before.
 - **Left out:** what can't be imported, each with the reason.
 
