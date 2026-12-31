@@ -11,6 +11,8 @@ import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/progress.dart';
+import 'package:privatium/widgets/status_card.dart';
 import 'package:privatium/widgets/update_status.dart';
 
 import '../support/fake_account.dart';
@@ -135,6 +137,67 @@ void main() {
       await sync();
       await tester.see(version('The other one', 'Version 1.1.1 (5)'));
       expect(find.textContaining('unknown'), findsNothing);
+    });
+
+    testWidgets('it looks different while it syncs, and after that', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      await tester.openSync();
+      Status status() =>
+          tester.widget<StatusCard>(find.byType(StatusCard)).status;
+      final device = find.text('This device · Version 1.1.0 (4)');
+      final again = find.widgetWithText(ListTile, 'Send everything again');
+      expect(status(), Status.done);
+      expect(find.byType(WorkingBar), findsNothing);
+
+      final held = Completer<void>();
+      test.account.wait = () => held.future;
+      final requests = test.account.requests..clear();
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.text('Syncing…'));
+      expect(status(), Status.working);
+      expect(find.byType(WorkingBar), findsOneWidget);
+      expect(device, findsOneWidget);
+      // There is no way to begin another one meanwhile.
+      expect(find.text('Sync now'), findsNothing);
+      expect(tester.widget<ListTile>(again).enabled, isFalse);
+      await tester.tap(find.byType(WorkingIcon), warnIfMissed: false);
+      await tester.tap(again);
+      held.complete();
+      test.account.wait = null;
+      await tester.see(find.text('Sync now'));
+      expect(requests, ['list']);
+      expect(status(), Status.done);
+
+      // Without a connection there is nothing to do about it.
+      test.account.isOffline = true;
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.text("Google Drive can't be reached"));
+      expect(status(), Status.unavailable);
+      expect(find.textContaining('stays on this device'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Synced at ')), findsOneWidget);
+      expect(device, findsOneWidget);
+      test.account.isOffline = false;
+
+      // This one does need someone.
+      test.account.before = (_) =>
+          throw const StorageException(StorageProblem.full);
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.text("Couldn't sync"));
+      expect(status(), Status.failed);
+      expect(find.textContaining('no room left'), findsOneWidget);
+      expect(device, findsOneWidget);
+      test.account.before = null;
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.textContaining(RegExp('^Synced at ')));
+      await tester.until(
+        () => status() == Status.done,
+        reason: 'for it to work again',
+      );
+      expect(find.textContaining('no room left'), findsNothing);
     });
 
     testWidgets('it says what is wrong with the account', (tester) async {

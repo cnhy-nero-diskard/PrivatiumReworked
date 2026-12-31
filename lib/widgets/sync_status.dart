@@ -18,10 +18,7 @@ String syncStatus(BuildContext context, Sync sync) {
         : 'Getting changes: $percent%';
   }
   if (sync.isRunning) return 'Syncing…';
-  final last = switch (sync.lastDone) {
-    null => 'Not synced yet',
-    final time => 'Synced ${_timeText(context, time.toLocal())}',
-  };
+  final last = lastSync(context, sync);
   return switch (sync.failure) {
     null => last,
     final failure when _isOffline(failure) =>
@@ -29,6 +26,12 @@ String syncStatus(BuildContext context, Sync sync) {
     _ => "Couldn't sync. $last",
   };
 }
+
+/// When everything was the same on this device and in the shared folder.
+String lastSync(BuildContext context, Sync sync) => switch (sync.lastDone) {
+  null => 'Not synced yet',
+  final time => 'Synced ${_timeText(context, time.toLocal())}',
+};
 
 /// Such as "at 10:12 AM", with the day in front if that isn't today.
 String _timeText(BuildContext context, DateTime time) {

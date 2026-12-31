@@ -1,9 +1,13 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/import_app.dart';
+import '../support/import_files.dart';
 import '../support/journal_app.dart';
 import '../support/test_vault.dart';
+import '../support/updates.dart';
 
 /// The smallest phone and the smallest window on a Mac.
 const _phoneAndMac = TargetPlatformVariant({
@@ -115,4 +119,46 @@ void main() {
     await tester.reach('Delete');
     await tester.see(find.text('No folders yet'));
   }, variant: _phoneAndMac);
+
+  testWidgets('so do sync and sending an update, on a Mac', (tester) async {
+    final test = await TestVault.withJournal(tester);
+    test.isRelease = true;
+    final picker = FakeFilePicker(tester);
+    tester.makeSmall();
+    await tester.pumpApp(test);
+    await tester.see(find.text('Your journal is open, and still empty.'));
+    await tester.pumpAndSettle();
+    await tester.command(LogicalKeyboardKey.comma);
+    await tester.see(find.text('Lock automatically'));
+    await tester.pumpAndSettle();
+    await tester.reach('Sync');
+    await tester.reach('Connect Google Drive');
+    await tester.see(find.text('Sync now'));
+    await tester.pumpAndSettle();
+
+    test.account.isOffline = true;
+    await tester.reach('Sync now');
+    await tester.see(find.text("Google Drive can't be reached"));
+    test.account.isOffline = false;
+    await tester.reach('Sync now');
+    await tester.see(find.textContaining(RegExp('^Synced at ')));
+    await tester.reach('Stop syncing this device');
+    await tester.reach('Cancel');
+    await tester.reach('Send everything again');
+    await tester.until(
+      () => !test.sync.isRunning,
+      reason: 'for everything to be sent',
+    );
+    await tester.pumpAndSettle();
+    await tester.choose(find.byType(BackButton));
+
+    await tester.reach('Send update');
+    picker.chosen = FakeFile(apkOf(news: '- It is quicker.'));
+    await tester.reach('Choose an APK');
+    await tester.see(find.text('Version 1.2.0 (5)'));
+    await tester.reach('Choose another one');
+    await tester.see(find.text('Version 1.2.0 (5)'));
+    await tester.reach('Send to my other devices');
+    await tester.see(find.textContaining('is there for your other devices'));
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 }

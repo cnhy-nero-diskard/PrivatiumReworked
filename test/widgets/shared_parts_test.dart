@@ -101,6 +101,7 @@ void main() {
         ],
         children: const [
           Text('More about that.'),
+          ProblemText('What is wrong with it.'),
           WorkingBar(label: 'Doing it', value: 0.5),
         ],
       ),

@@ -156,17 +156,24 @@ class ActionButton extends StatelessWidget {
     required this.label,
     required this.busy,
     required this.onPressed,
+    this.isSecond = false,
   });
 
   final String label;
   final bool busy;
   final VoidCallback onPressed;
 
+  /// Whether there is another button that is more important.
+  final bool isSecond;
+
   @override
-  Widget build(BuildContext context) => FilledButton(
-    onPressed: busy ? null : onPressed,
-    child: busy ? const WorkingIcon(label: 'Working') : Text(label),
-  );
+  Widget build(BuildContext context) {
+    final onPressed = busy ? null : this.onPressed;
+    final child = busy ? const WorkingIcon(label: 'Working') : Text(label);
+    return isSecond
+        ? FilledButton.tonal(onPressed: onPressed, child: child)
+        : FilledButton(onPressed: onPressed, child: child);
+  }
 }
 
 /// Shows [ActionState.problem], and has screen readers say it.

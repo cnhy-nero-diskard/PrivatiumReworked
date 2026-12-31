@@ -19,6 +19,7 @@ import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/page_keys.dart';
 import 'package:privatium/widgets/private_text_field.dart';
+import 'package:privatium/widgets/status_card.dart';
 import 'package:privatium/widgets/update_status.dart';
 
 import '../support/import_app.dart';
@@ -456,6 +457,45 @@ void main() {
         endsWith(' from 0'),
         endsWith(' from 4000'),
       ]);
+    });
+
+    testWidgets('what is left of it can go on later, or not', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      // The journal locks, and then there is no connection for a while.
+      await tester.begin(test);
+      test.account.isOffline = true;
+      await tester.lockAndUnlock(test);
+      test.account.beforePart = null;
+      const incomplete = "Version 1.2.0 isn't all here yet";
+      expect(
+        find.descendant(of: _card, matching: find.text(incomplete)),
+        findsOneWidget,
+      );
+      await tester.choose(find.text('Show'));
+      Status status() =>
+          tester.widget<StatusCard>(find.byType(StatusCard)).status;
+      expect(find.text(incomplete), findsOneWidget);
+      expect(find.textContaining('What has arrived is kept'), findsOneWidget);
+      expect(status(), Status.idle);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(_update, findsNothing);
+
+      await tester.tap(find.text('Resume'));
+      await tester.see(find.textContaining("Google Drive can't be reached"));
+      await tester.pumpAndSettle();
+      expect(status(), Status.failed);
+      expect(find.text(incomplete), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.see(_update);
+      await tester.pumpAndSettle();
+      expect(status(), Status.idle);
+      expect(_offer, findsOneWidget);
+      expect(find.text('Resume'), findsNothing);
+      expect(test.updater.isWanted, isFalse);
+      expect(test.installer.calls, isEmpty);
     });
 
     testWidgets('it does not begin if this Android is too old', (tester) async {
@@ -951,6 +991,10 @@ void main() {
       };
       await tester.tap(send());
       await tester.see(find.text('Sent 0.0 MB of 0.0 MB'));
+      expect(
+        tester.widget<StatusCard>(find.byType(StatusCard)).status,
+        Status.working,
+      );
       // Nobody leaves by mistake.
       await tester.tap(find.byType(BackButton));
       await tester.pump(const Duration(seconds: 1));
@@ -973,6 +1017,10 @@ void main() {
       test.account.beforePart = (_, at) => test.account.isOffline = at == 5000;
       await tester.tap(send());
       await tester.see(find.textContaining("Google Drive can't be reached"));
+      expect(
+        tester.widget<StatusCard>(find.byType(StatusCard)).status,
+        Status.failed,
+      );
       expect(updates(test), isEmpty);
       test.account
         ..beforePart = null
