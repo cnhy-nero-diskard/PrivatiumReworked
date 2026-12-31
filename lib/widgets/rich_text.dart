@@ -125,6 +125,25 @@ class RichTextEditor extends StatelessWidget {
   /// Whether to start writing here right away.
   final bool autofocus;
 
+  /// Shift and Tab go back to what is before the text, or out of a list one level.
+  /// Quill mostly writes a tab for them too.
+  KeyEventResult? _onBackTab(KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    if (event.logicalKey != LogicalKeyboardKey.tab ||
+        !keys.isShiftPressed ||
+        keys.isControlPressed ||
+        keys.isAltPressed ||
+        keys.isMetaPressed) {
+      return null;
+    }
+    if (event is! KeyUpEvent) {
+      controller.getSelectionStyle().containsKey(Attribute.list.key)
+          ? controller.indentSelection(false)
+          : focusNode.previousFocus();
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final page = JournalStyle.of(context);
@@ -152,7 +171,10 @@ class RichTextEditor extends StatelessWidget {
             ): defaultTargetPlatform == TargetPlatform.macOS
                 ? const DoNothingAndStopPropagationTextIntent()
                 : const DismissIntent(),
+            leaveKeys: const NextFocusIntent(),
           },
+          // ignore: experimental_member_use
+          onKeyPressed: (event, _) => _onBackTab(event),
           customActions: {DismissIntent: _DismissMenu()},
           // Quill would open a link, on Android even inside the app. That only
           // ever talks to Google Drive. The first is for a click with Cmd or Ctrl

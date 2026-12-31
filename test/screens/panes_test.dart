@@ -601,6 +601,58 @@ void main() {
       expect(stops.length, greaterThan(2));
     }, variant: _computers);
 
+    testWidgets('go through the sidebar with Tab, and then the list', (
+      tester,
+    ) async {
+      await _open(tester, const Size(1280, 1000));
+      await tester.openRow('Entry 0');
+      // From the sidebar's first button until it comes back there.
+      final first = find.byTooltip('Hide sidebar');
+      final sidebar = tester.getRect(first).right;
+      final stops = <Rect>[];
+      for (var times = 0; ; times++) {
+        expect(times, lessThan(80));
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        // Tab writes something in the text.
+        if (tester.isInBody) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pressKey(LogicalKeyboardKey.tab);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        }
+        if (tester.isIn(first)) {
+          if (stops.isNotEmpty) break;
+        } else if (stops.isEmpty) {
+          continue;
+        }
+        stops.add(primaryFocus!.rect);
+      }
+      final window = Offset.zero & const Size(1280, 1000);
+      for (final stop in stops) {
+        expect(window.contains(stop.center), isTrue, reason: '$stop');
+      }
+      final list = tester.getRect(_entry).left;
+      int paneOf(Rect stop) => stop.left < sidebar
+          ? 0
+          : stop.left < list
+          ? 1
+          : 2;
+      expect({for (final stop in stops) paneOf(stop)}, {0, 1, 2});
+      for (var next = 1; next < stops.length; next++) {
+        final (one, other) = (stops[next - 1], stops[next]);
+        final reason = '$one, then $other';
+        // From one pane to the next, and in the first from top to bottom.
+        expect(
+          paneOf(other),
+          greaterThanOrEqualTo(paneOf(one)),
+          reason: reason,
+        );
+        if (paneOf(other) == 0) {
+          expect(other.bottom, greaterThan(one.top), reason: reason);
+        }
+      }
+    }, variant: _computers);
+
     testWidgets('get from an entry to the list with Tab', (tester) async {
       await _open(tester, _wide);
       await tester.openRow('Entry 0');

@@ -34,6 +34,10 @@ SingleActivator get noteKeys => command(LogicalKeyboardKey.keyN, shift: true);
 /// These put a quick note in the journal, like Enter.
 SingleActivator get doneKeys => command(LogicalKeyboardKey.enter);
 
+/// These leave the text of an entry for what comes after it, as in other apps.
+/// Tab alone writes something in there.
+const leaveKeys = SingleActivator(LogicalKeyboardKey.tab, control: true);
+
 /// These go into focus mode and out of it.
 SingleActivator get focusKeys => command(LogicalKeyboardKey.keyF, shift: true);
 SingleActivator get settingsKeys => command(LogicalKeyboardKey.comma);
@@ -58,7 +62,12 @@ String keysText(SingleActivator keys) {
     LogicalKeyboardKey.escape => 'Esc',
     _ => _arrows[key] ?? key.keyLabel,
   };
-  return '${keys.shift ? '⇧' : ''}${keys.meta ? '⌘' : ''}$name';
+  return [
+    if (keys.control) '⌃',
+    if (keys.shift) '⇧',
+    if (keys.meta) '⌘',
+    name,
+  ].join();
 }
 
 final _arrows = {

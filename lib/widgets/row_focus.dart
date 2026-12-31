@@ -77,9 +77,10 @@ class _RowFocusState<T extends Widget> extends State<RowFocus<T>> {
     return [...places.keys]..sort((a, b) => places[a]!.compareTo(places[b]!));
   }
 
-  /// Those that can be seen.
+  /// Those that can be seen, and not only the edge of them.
   List<FocusNode> _inView() {
-    final list = widget.node.rect;
+    final Rect(:left, :top, :right, :bottom) = widget.node.rect;
+    final list = Rect.fromLTRB(left, top + widget.covered, right, bottom);
     return [
       for (final node in _rows())
         if (list.contains(node.rect.center)) node,
@@ -126,12 +127,13 @@ class _RowFocusState<T extends Widget> extends State<RowFocus<T>> {
   );
 }
 
-class _RowPolicy extends WidgetOrderTraversalPolicy {
+class _RowPolicy extends ReadingOrderTraversalPolicy {
   _RowPolicy(this._list);
 
   final _RowFocusState _list;
 
-  /// What Tab goes through.
+  /// What Tab goes through: what is in view, from top to bottom. There are also
+  /// headings a little further down, but going to one would scroll to the next.
   @override
   Iterable<FocusNode> sortDescendants(
     Iterable<FocusNode> descendants,
@@ -143,10 +145,15 @@ class _RowPolicy extends WidgetOrderTraversalPolicy {
     } else if (!rows.contains(_list._stop)) {
       _list._stop = rows.firstOrNull;
     }
-    return [
+    final list = _list.widget.node.rect;
+    return super.sortDescendants([
       for (final node in descendants)
-        if (node == _list._stop || !_list._isRow(node)) node,
-    ];
+        if (node == currentNode ||
+            (_list._isRow(node)
+                ? node == _list._stop
+                : list.contains(node.rect.center)))
+          node,
+    ], currentNode);
   }
 
   /// Up and down go from row to row, past anything else in the list. That goes on

@@ -14,6 +14,7 @@ import 'package:privatium/screens/note_in_front.dart';
 import 'package:privatium/screens/settings_screen.dart';
 import 'package:privatium/screens/shortcuts_screen.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/entry_details.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/page_keys.dart';
 import 'package:privatium/widgets/private_text_field.dart';
@@ -211,6 +212,22 @@ void main() {
     await tester.see(find.byType(EntryScreen));
     await tester.pumpAndSettle();
     expect(tester.isInBody, isTrue);
+    await press('From the text to its details');
+    expect(tester.isInBody, isFalse);
+    final below = tester.getRect(find.byType(QuillEditor)).bottom;
+    expect(primaryFocus!.rect.top, greaterThanOrEqualTo(below));
+    expect(
+      primaryFocus!.context!.findAncestorWidgetOfExactType<EntryDetails>(),
+      isNotNull,
+    );
+    // Backwards there is Tab for it, also out of the text.
+    const back = SingleActivator(LogicalKeyboardKey.tab, shift: true);
+    for (var times = 0; !tester.isInBody; times++) {
+      expect(times, lessThan(10));
+      await tester.pressAll(back);
+    }
+    await tester.pressAll(back);
+    expect(tester.isInTitle, isTrue);
     for (final isOn in [true, false]) {
       await press('Focus mode, on and off');
       expect(find.byType(EntryTile), isOn ? findsNothing : findsNWidgets(2));
