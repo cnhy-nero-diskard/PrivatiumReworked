@@ -9,23 +9,42 @@ The build plan, with the architecture, data model, sync format, key handling and
 
 ## Your password and recovery code
 
-When you set up Privatium, you choose a password of at least 10 characters. Then it shows you a recovery code: 24 words that you only see this once. Write them on paper, in order, and keep them apart from your phone and your Mac. The app asks for three of them before it goes on.
+Setting up Privatium takes three steps, and the top of the page says which one you are on:
+
+1. **Password:** choose one of at least 10 characters.
+2. **Recovery code:** 24 words that you only see this once. Write them on paper, in order, and keep them apart from your phone and your Mac.
+3. **Three words:** the app asks for three of the 24, to be sure that you have them. "Show the words again" goes back a step.
+
+Nothing is kept until the last step is done. If the app closes before that, you start again, with other words.
 
 | What you have | What you can do |
 | --- | --- |
-| Your password | Open the journal, change the password, and get a new recovery code in the settings |
-| Only the recovery code | Press "Forgot your password?", type the 24 words, and choose a new password |
+| Your password | Open the journal. In the settings under Security, change the password or get a new recovery code |
+| Only the recovery code | Press "Forgot your password?" and type the 24 words. Then press "Forgot your password?" on the home page, and choose a new one |
 | Neither of them | **Nobody can open the journal again, not even you.** There is no way to reset it |
 
 There is nobody to ask for help with that. The key to your journal only exists locked up, once with your password and once with your recovery code. The app has no server, and what is in Google Drive is just as unreadable without one of the two.
 
 A fingerprint, face or Touch ID only saves you typing. It opens the journal on the one device where you turned it on, until its fingerprints or faces change, and it can't set a new password or recovery code. So if that is all you have left, copy out what you want to keep while it still works.
 
-All your devices share one password and one recovery code. To add one, connect Google Drive on the device that has your journal first, in the settings under Sync. Then choose "I have a journal on another device" on the new one.
+All your devices share one password and one recovery code. To add one, connect Google Drive on the device that has your journal first, in Settings > Sync. Then choose "I have a journal on another device" on the new one.
+
+## Find your way in the settings
+
+On a phone, the settings are behind the gear at the bottom of the home page. On a Mac, they are at the bottom of the sidebar, and ⌘, opens them in any window.
+
+| Group | What is in it |
+| --- | --- |
+| Security | When the journal locks by itself, unlocking with a fingerprint, face or Touch ID, "Change password" and "New recovery code" |
+| Journal | "Sync" and "Import" |
+| Preferences | "Appearance", and on a Mac "Keyboard shortcuts" |
+| About | The version that you have, and whether there is a newer one. On a Mac, also "Send update" |
+
+Folders and tags aren't in there, but where you use them: press the pencil next to their names in the filters.
 
 ## Choose how the journal looks
 
-In the settings under Appearance, you choose how the journal looks on the device you are on. A made-up sample there shows every choice at once.
+In Settings > Appearance, you choose how the journal looks on the device you are on. A made-up sample there shows every choice at once.
 
 | Choice | At first | What it does |
 | --- | --- | --- |
@@ -72,10 +91,41 @@ The calendar goes by the search and the filters too, so its dots are only for da
 
 On a Mac, a wide window has the filters, the list and the open entry next to each other. In a smaller one the filters make way for the entry, and are behind the button next to the search. In a narrow one there is either the list or the entry. An entry stays open while you change the size of the window, and what you type in it is saved before another one takes its place.
 
+## Keep folders and tags in order
+
+Press the pencil next to "Folders" or "Tags" in the filters. The page shows all of them, with the number of entries that each one has.
+
+| To | Do this |
+| --- | --- |
+| Make a new one | Press "New folder" or "New tag". You can also add a tag while you write |
+| Change its name, or the color of a folder | Press it. Two folders can't have the same name, and neither can two tags |
+| Delete it | Press the bin next to it. The app first says how many entries it is on. They all stay in your journal, only without it |
+
+If you were looking at only that folder or tag, the list goes back to what the other filters let through.
+
+## Bring in entries from elsewhere
+
+Settings > Import reads a backup or a CSV file from Diaro, or the Supabase project of the old Privatium. If your entries went from Diaro to the old Privatium, start with Diaro, because the old Privatium lost their times.
+
+There are three steps: **Source**, **Review** and **Done**. Nothing is added until you press the button for it at the end of the review. There you see:
+
+- **To add:** what is new, with its first and last day.
+- **Not sure:** what may be in your journal already. Nothing of this is added unless you choose it in the list below. What you leave unchecked is not added, and the review still shows it as "Not sure" after the import, not as skipped.
+- **Repeated in the file:** extra copies of the same row, which are ignored. Each distinct row is checked once.
+- **Skipped:** what is in your journal already, or was imported before.
+- **Left out:** what can't be imported, each with the reason.
+
+You can import the same again later, and only what is new is added. Photos and other files aren't imported, so keep the backup for them.
+
 ## If something goes wrong
 
+What needs you is at the top of the home page, with the most urgent first: changes that aren't saved, then sync, then news and updates. While you search or filter, only what isn't saved stays there, and the rest comes back afterwards.
+
 - **"Your journal is missing":** the app has your key, but the file with your entries is gone or empty. It never makes a new one by itself. Put the file back where it says, such as from a backup, and try again. If you have none, start with an empty journal, and turn on sync in the settings to get back what was in Google Drive.
-- **"Your last changes still aren't saved":** the journal locked while the storage was full or not working. What you had written is kept on the device, encrypted. Free some space, and tap it to try again.
+- **"Your last changes still aren't saved":** the journal locked while the storage was full or not working. What you had written is kept on the device, encrypted. Free some space, and tap it to try again. If it says to leave the app open, there was no room to keep them on the device either, so don't close the app before they are saved.
+- **"Some of your last changes are lost":** what was kept of them is damaged, so nothing can bring them back. What was saved before that is still in your journal.
+- **"Couldn't sync":** tap it to see why, and what to do. Until it works again, what you write stays on that device. If Google Drive can't be reached, there is nothing to do: the app tries again whenever you come back to it.
+- **Another device says that something is damaged:** on the device that still has it, go to Settings > Sync and press "Send everything again", below "If something is wrong". "Stop syncing this device" is there too. It keeps your journal on the device and in Google Drive.
 - **A new version has a mistake in it:** before a version changes the tables that your journal is in, it keeps a copy of the journal on the device for 30 days. If there is no room for that, it changes nothing, and says so. On a Mac, you can go back to the copy yourself, as described below. On a phone, nobody gets to the app's files, so a newer version without the mistake has to put things right. Don't uninstall the app to get rid of a version, as that deletes the journal and the copy.
 
 ### Go back to the copy of your journal
@@ -175,6 +225,8 @@ The app for the Mac is signed without an Apple account, which is enough for the 
 ### Update your phone
 
 Your phone finds the update with its next sync, and says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to. This works from version 1.1.0 on.
+
+"Later" hides the update on the home page for a week, but not in Settings > About. If the download stops halfway, what has arrived is kept. The rest comes after the next sync, or when you press "Resume" on the page of the update if it has only paused. If it stopped because the connection dropped, reconnect and press "Try again" there instead, and it goes on from what has arrived. "Cancel" deletes the part that has arrived, and gives up on it until you press "Update" again.
 
 Google's Play Protect may then ask whether to scan the app, as it has never seen your build before. "Scan app" sends the app to Google, but nothing of your journal. "Install without scanning" is under "More details", and wants your fingerprint or PIN. Answer before you open Privatium again, or it counts as a no, and you have to start the update once more.
 

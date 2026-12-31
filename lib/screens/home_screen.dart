@@ -114,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// if that was so, as they may have seen it fail, or may not have.
   Future<void> _recoverDrafts() async {
     if (_isRecovering) return;
-    _isRecovering = true;
+    setState(() => _isRecovering = true);
     RecoveredDrafts? drafts;
     try {
       drafts = await _vault.recoverDrafts(
@@ -125,9 +125,34 @@ class _HomeScreenState extends State<HomeScreen> {
       debugPrint('${error.runtimeType}\n$stack');
       drafts = (saved: 0, lost: 0, failure: error, isOnlyInMemory: false);
     }
-    _isRecovering = false;
-    if (mounted) setState(() => _drafts = drafts);
+    if (!mounted) return;
+    // What was lost before this try still is, until someone has seen it.
+    final lost = _drafts?.lost ?? 0;
+    if (lost > 0) {
+      drafts = (
+        saved: drafts?.saved ?? 0,
+        lost: lost + (drafts?.lost ?? 0),
+        failure: drafts?.failure,
+        isOnlyInMemory: drafts?.isOnlyInMemory ?? false,
+      );
+    }
+    setState(() {
+      _isRecovering = false;
+      _drafts = drafts;
+    });
   }
+
+  /// Someone has seen one of the notices about [_drafts]. The others stay, above
+  /// all what still isn't saved.
+  void _closeDrafts({bool saved = false, bool lost = false}) => setState(() {
+    final drafts = _drafts!;
+    _drafts = (
+      saved: saved ? 0 : drafts.saved,
+      lost: lost ? 0 : drafts.lost,
+      failure: drafts.failure,
+      isOnlyInMemory: drafts.isOnlyInMemory,
+    );
+  });
 
   @override
   void dispose() {
@@ -1013,6 +1038,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onFindDay: null,
                   openId: _opened?.id,
                   empty: _nothingOn(day),
+                  above: [_urgentNotices],
                 ),
             ],
           ),
@@ -1097,102 +1123,113 @@ class _HomeScreenState extends State<HomeScreen> {
     openId: _opened?.id,
     empty: _empty,
     above: [
-      // Not in the way of what someone is looking for.
-      SliverVisibility(
-        visible: _browser.filter.isEmpty,
-        maintainState: true,
-        sliver: SliverToBoxAdapter(
-          // Tab would still stop at the buttons that are hidden.
-          child: ExcludeFocus(
-            excluding: !_browser.filter.isEmpty,
-            child: InList(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [?title, _notices],
-              ),
-            ),
-          ),
-        ),
-      ),
+      if (title != null) _unlessFiltered(title),
+      _urgentNotices,
+      _unlessFiltered(_notices),
     ],
   );
 
-  /// What has become of [drafts], which weren't saved when the journal locked.
-  List<Widget> _draftNotices(RecoveredDrafts drafts) => [
-    if (drafts.failure case final failure?)
-      NoticeCard.button(
-        title: "Your last changes still aren't saved",
-        isUrgent: true,
-        text: [
-          ?explain(failure),
-          if (drafts.isOnlyInMemory)
-            'Leave the app open until they are, or they are lost.'
-          else
-            'They are kept on this device, encrypted, until they are.',
-          'Tap to try again.',
-        ].join(' '),
-        icon: Icons.refresh,
-        onTap: _recoverDrafts,
-      )
-    else if (drafts.saved > 0)
+  /// Not in the way of what someone is looking for.
+  Widget _unlessFiltered(Widget child) => SliverVisibility(
+    visible: _browser.filter.isEmpty,
+    maintainState: true,
+    sliver: SliverToBoxAdapter(
+      // Tab would still stop at the buttons that are hidden.
+      child: ExcludeFocus(
+        excluding: !_browser.filter.isEmpty,
+        child: InList(child: child),
+      ),
+    ),
+  );
+
+  /// What was written and isn't saved, or is lost. It comes before everything
+  /// else, and is there whatever someone is looking for.
+  Widget get _urgentNotices => SliverToBoxAdapter(
+    child: InList(
+      child: _below([
+        if (_drafts case final drafts?) ...[
+          if (drafts.failure case final failure?)
+            NoticeCard.button(
+              title: "Your last changes still aren't saved",
+              isUrgent: true,
+              isWorking: _isRecovering,
+              text: [
+                ?explain(failure),
+                if (drafts.isOnlyInMemory)
+                  'Leave the app open until they are, or they are lost.'
+                else
+                  'They are kept on this device, encrypted, until they are.',
+                'Tap to try again.',
+              ].join(' '),
+              icon: Icons.refresh,
+              onTap: _recoverDrafts,
+            ),
+          if (drafts.lost > 0)
+            NoticeCard.button(
+              title: 'Some of your last changes are lost',
+              isUrgent: true,
+              text:
+                  "They couldn't be saved when the journal locked, and what "
+                  'was kept of them is damaged. Tap to close this.',
+              icon: Icons.close,
+              onTap: () => _closeDrafts(lost: true),
+            ),
+        ],
+      ]),
+    ),
+  );
+
+  /// All else there is to know or to do, by how much depends on it: what sync
+  /// can't do by itself, then what is new, and then what someone may want to set.
+  Widget get _notices => _below([
+    ListenableBuilder(
+      listenable: _sync,
+      // One at a time. The page about sync has them all.
+      builder: (context, _) => switch (syncNotices(_sync).firstOrNull) {
+        null => const SizedBox.shrink(),
+        final notice => NoticeCard.button(
+          title: notice.title,
+          text: notice.text,
+          picture: Icons.sync_problem,
+          onTap: isFromNewerVersion(notice.about) && _updater.isEnabled
+              ? _openUpdate
+              : _openSync,
+        ),
+      },
+    ),
+    if (_drafts case RecoveredDrafts(failure: null, saved: > 0))
       NoticeCard.button(
         title: 'Your last changes are saved now',
         text: "They couldn't be when the journal locked. Tap to close this.",
+        picture: Icons.check_circle_outline,
         icon: Icons.close,
-        onTap: () => setState(() => _drafts = null),
+        onTap: () => _closeDrafts(saved: true),
       ),
-    if (drafts.lost > 0)
+    NewsCard(updater: _updater),
+    UpdateCard(updater: _updater, onOpen: _openUpdate),
+    if (_vault.unlockedWith == UnlockedWith.recoveryCode)
       NoticeCard.button(
-        title: 'Some of your last changes are lost',
-        isUrgent: true,
+        title: 'Forgot your password?',
         text:
-            "They couldn't be saved when the journal locked, and what was kept "
-            'of them is damaged. Tap to close this.',
-        icon: Icons.close,
-        onTap: () => setState(() => _drafts = null),
+            'You used your recovery code. Choose a new password so you '
+            "don't need the code next time.",
+        picture: Icons.password,
+        onTap: () => openPage(
+          context,
+          ChangePasswordScreen(vault: _vault, forgotten: true),
+        ),
       ),
-  ];
+    BiometricOffer(
+      vault: _vault,
+      onTurnOn: () => openPage(context, TurnOnBiometricsScreen(vault: _vault)),
+    ),
+  ]);
 
-  /// What to do about sync and the vault, if anything.
-  Widget get _notices => Padding(
+  static Widget _below(List<Widget> notices) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_drafts case final drafts?) ..._draftNotices(drafts),
-        ListenableBuilder(
-          listenable: _sync,
-          // One at a time. The page about sync has them all.
-          builder: (context, _) => switch (syncNotices(_sync).firstOrNull) {
-            null => const SizedBox.shrink(),
-            final notice => NoticeCard.button(
-              title: notice.title,
-              text: notice.text,
-              onTap: isFromNewerVersion(notice.about) && _updater.isEnabled
-                  ? _openUpdate
-                  : _openSync,
-            ),
-          },
-        ),
-        NewsCard(updater: _updater),
-        UpdateCard(updater: _updater, onOpen: _openUpdate),
-        if (_vault.unlockedWith == UnlockedWith.recoveryCode)
-          NoticeCard.button(
-            title: 'Forgot your password?',
-            text:
-                'You used your recovery code. Choose a new password so you '
-                "don't need the code next time.",
-            onTap: () => openPage(
-              context,
-              ChangePasswordScreen(vault: _vault, forgotten: true),
-            ),
-          ),
-        BiometricOffer(
-          vault: _vault,
-          onTurnOn: () =>
-              openPage(context, TurnOnBiometricsScreen(vault: _vault)),
-        ),
-      ],
+      children: notices,
     ),
   );
 }

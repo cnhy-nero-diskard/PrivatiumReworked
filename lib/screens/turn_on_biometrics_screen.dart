@@ -37,6 +37,7 @@ class _TurnOnBiometricsScreenState extends State<TurnOnBiometricsScreen>
     canPop: !busy,
     child: NarrowPage(
       appBar: AppBar(title: const Text('Biometric unlock')),
+      picture: const PagePicture(Icons.fingerprint),
       text:
           'Type your password to unlock with $biometricsName from now on. The '
           'password keeps working too.',

@@ -51,6 +51,7 @@ class _BiometricOfferState extends State<BiometricOffer> {
     if (!_offer || widget.vault.biometricsOn) return const SizedBox.shrink();
     return NoticeCard(
       title: 'Unlock with $biometricsName?',
+      picture: Icons.fingerprint,
       margin: EdgeInsets.zero,
       actions: [
         FilledButton.tonal(
@@ -100,6 +101,7 @@ class _BiometricSwitchState extends State<BiometricSwitch> with ActionState {
   Widget build(BuildContext context) {
     final on = widget.vault.biometricsOn;
     return SwitchListTile(
+      secondary: const Icon(Icons.fingerprint),
       title: Text('Unlock with $biometricsName'),
       subtitle: switch (problem) {
         final problem? => ProblemText(problem),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'journal_theme.dart';
 import 'touch_feedback.dart';
 
 /// The colors to choose from for a folder. The journal keeps these, and
@@ -53,7 +54,7 @@ class FolderIcon extends StatelessWidget {
 }
 
 /// A choice from [folderColors], and the [color] there is now if it isn't one
-/// of them.
+/// of them. It says which one is chosen, for whoever can't tell them apart.
 class FolderColorPicker extends StatelessWidget {
   const FolderColorPicker({
     super.key,
@@ -67,25 +68,34 @@ class FolderColorPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Wrap(
+    final choices = {
+      if (!folderColors.containsValue(color)) 'As it was': color,
+      ...folderColors,
+    };
+    final name = choices.entries.firstWhere((each) => each.value == color).key;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: Gap.tiny,
       children: [
-        for (final MapEntry(key: name, value: each) in {
-          if (!folderColors.containsValue(color)) 'Now': color,
-          ...folderColors,
-        }.entries)
-          IconButton(
-            tooltip: name,
-            isSelected: each == color,
-            icon: Icon(Icons.circle, color: folderColorOn(colors, each)),
-            selectedIcon: Icon(
-              Icons.check_circle,
-              color: folderColorOn(colors, each),
-            ),
-            onPressed: () {
-              selectionFeedback(context);
-              onChanged(each);
-            },
-          ),
+        Text('Color: $name', style: Theme.of(context).textTheme.titleSmall),
+        Wrap(
+          children: [
+            for (final MapEntry(key: name, value: each) in choices.entries)
+              IconButton(
+                tooltip: name,
+                isSelected: each == color,
+                icon: Icon(Icons.circle, color: folderColorOn(colors, each)),
+                selectedIcon: Icon(
+                  Icons.check_circle,
+                  color: folderColorOn(colors, each),
+                ),
+                onPressed: () {
+                  selectionFeedback(context);
+                  onChanged(each);
+                },
+              ),
+          ],
+        ),
       ],
     );
   }

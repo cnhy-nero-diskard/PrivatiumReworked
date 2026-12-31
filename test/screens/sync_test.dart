@@ -11,6 +11,8 @@ import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/sync/sync_files.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/progress.dart';
+import 'package:privatium/widgets/status_card.dart';
 import 'package:privatium/widgets/update_status.dart';
 
 import '../support/fake_account.dart';
@@ -20,6 +22,7 @@ import '../support/test_vault.dart';
 import '../support/updates.dart';
 
 const _mac = TargetPlatformVariant({TargetPlatform.macOS});
+const _waitingForBrowser = 'Sign in to Google in your browser, then come back.';
 final _connect = find.widgetWithText(FilledButton, 'Connect Google Drive');
 
 extension on WidgetTester {
@@ -137,6 +140,67 @@ void main() {
       expect(find.textContaining('unknown'), findsNothing);
     });
 
+    testWidgets('it looks different while it syncs, and after that', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      await tester.openSync();
+      Status status() =>
+          tester.widget<StatusCard>(find.byType(StatusCard)).status;
+      final device = find.text('This device · Version 1.1.0 (4)');
+      final again = find.widgetWithText(ListTile, 'Send everything again');
+      expect(status(), Status.done);
+      expect(find.byType(WorkingBar), findsNothing);
+
+      final held = Completer<void>();
+      test.account.wait = () => held.future;
+      final requests = test.account.requests..clear();
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.text('Syncing…'));
+      expect(status(), Status.working);
+      expect(find.byType(WorkingBar), findsOneWidget);
+      expect(device, findsOneWidget);
+      // There is no way to begin another one meanwhile.
+      expect(find.text('Sync now'), findsNothing);
+      expect(tester.widget<ListTile>(again).enabled, isFalse);
+      await tester.tap(find.byType(WorkingIcon), warnIfMissed: false);
+      await tester.tap(again);
+      held.complete();
+      test.account.wait = null;
+      await tester.see(find.text('Sync now'));
+      expect(requests, ['list']);
+      expect(status(), Status.done);
+
+      // Without a connection there is nothing to do about it.
+      test.account.isOffline = true;
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.text("Google Drive can't be reached"));
+      expect(status(), Status.unavailable);
+      expect(find.textContaining('stays on this device'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Synced at ')), findsOneWidget);
+      expect(device, findsOneWidget);
+      test.account.isOffline = false;
+
+      // This one does need someone.
+      test.account.before = (_) =>
+          throw const StorageException(StorageProblem.full);
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.text("Couldn't sync"));
+      expect(status(), Status.failed);
+      expect(find.textContaining('no room left'), findsOneWidget);
+      expect(device, findsOneWidget);
+      test.account.before = null;
+      await tester.scrollAndTap(find.text('Sync now'));
+      await tester.see(find.textContaining(RegExp('^Synced at ')));
+      await tester.until(
+        () => status() == Status.done,
+        reason: 'for it to work again',
+      );
+      expect(find.textContaining('no room left'), findsNothing);
+    });
+
     testWidgets('it says what is wrong with the account', (tester) async {
       final test = await TestVault.withJournal(tester);
       await tester.pumpApp(test);
@@ -186,6 +250,67 @@ void main() {
       await tester.tap(find.byType(BackButton).last);
       await tester.pumpAndSettle();
       expect(test.account.wasCancelled, isTrue);
+    }, variant: _mac);
+
+    testWidgets('a computer opens another journal without the browser', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      // Someone has removed Privatium from their Drive, and started again.
+      test.account.folder.empty();
+      await tester.otherDevice(test);
+      await tester.finish(test.sync.sync);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      await tester.openSync();
+      final answer = Completer<void>();
+      test.account.wait = () => answer.future;
+      final asked = test.account.asked;
+      await tester.tap(find.widgetWithText(FilledButton, 'Open it'));
+      await tester.see(find.textContaining('Opening the journal'));
+      expect(find.textContaining('in your browser'), findsNothing);
+      expect(test.account.asked, asked);
+      await tester.tap(find.text('Cancel'));
+      expect(test.account.wasCancelled, isTrue);
+      answer.complete();
+      await tester.until(
+        () => find.text('Cancel').evaluate().isEmpty,
+        reason: 'for it to be cancelled',
+      );
+      expect(find.textContaining('Opening the journal'), findsNothing);
+      expect(find.text('Your journal is in your Google Drive'), findsNothing);
+    }, variant: _mac);
+
+    testWidgets('a computer waits for the browser to sign in again', (
+      tester,
+    ) async {
+      final test = await TestVault.withJournal(tester);
+      await tester.pumpApp(test);
+      await tester.connect(test);
+      test.account.before = (_) =>
+          throw const StorageException(StorageProblem.signedOut);
+      await tester.finish(test.sync.sync);
+      test.account.before = null;
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      await tester.openSync();
+      final answer = Completer<String?>();
+      test.account.answer = () => answer.future;
+      final asked = test.account.asked;
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tester.see(find.text(_waitingForBrowser));
+      expect(find.textContaining('Opening the journal'), findsNothing);
+      expect(test.account.asked, asked + 1);
+      await tester.tap(find.text('Cancel'));
+      expect(test.account.wasCancelled, isTrue);
+      answer.complete(null);
+      await tester.until(
+        () => find.text('Cancel').evaluate().isEmpty,
+        reason: 'for it to be cancelled',
+      );
+      expect(find.text(_waitingForBrowser), findsNothing);
     }, variant: _mac);
 
     testWidgets('a copy that cannot sign in says so', (tester) async {
@@ -294,6 +419,7 @@ void main() {
       await tester.tap(find.text('Forgot the other password?'));
       await tester.pump();
       expect(find.text('Use the other password'), findsOneWidget);
+      expect(find.textContaining('If that code was replaced'), findsOneWidget);
       await tester.type('Recovery code', other.recoveryCode.words.join(' '));
       await tester.type('Password of this journal', testPassword);
       await tester.testTextInput.receiveAction(TextInputAction.done);

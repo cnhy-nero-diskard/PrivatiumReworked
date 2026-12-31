@@ -28,7 +28,11 @@ class ChangePasswordScreen extends StatelessWidget {
 
     return NarrowPage(
       appBar: AppBar(title: const Text('Change password')),
-      text: 'Your recovery code stays the same.',
+      picture: const PagePicture(Icons.password),
+      text: forgotten
+          ? 'You opened your journal with your recovery code, so the old '
+                'password is not needed. Your recovery code stays the same.'
+          : 'Your recovery code stays the same.',
       children: [
         if (forgotten)
           NewPasswordForm(

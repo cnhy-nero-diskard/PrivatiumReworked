@@ -258,3 +258,68 @@ This found five things that the tests had missed. All are fixed:
 - A real phone. Task 5.1 goes through the pages on both platforms again.
 - TalkBack and VoiceOver. The tests check what the app tells them.
 - An input method for a language such as Japanese in the running app. The tests stand in for one.
+
+## Phase 4: supporting screens
+
+Recorded on 2026-12-31, for tasks 4.1 to 4.8. The names of the files are as short as before, with these in addition:
+
+| Short | File |
+| --- | --- |
+| setup | `test/screens/setup_test.dart` |
+| unlock | `test/screens/unlock_test.dart` |
+| settings | `test/screens/settings_test.dart` |
+| folders and tags | `test/screens/folders_and_tags_test.dart` |
+| import | `test/screens/import_test.dart` |
+| sync | `test/screens/sync_test.dart` |
+| small windows | `test/screens/small_windows_test.dart` |
+
+### The specs that this phase meets
+
+| Scenario | Shown by |
+| --- | --- |
+| Creating a journal | setup: "makes a journal that the password and the code open", "says how far someone is, and what the words are for" and "needs all three words to be right" |
+| Setup times out | setup: "starts over with new words after being left alone" |
+| Switching to recovery | unlock: "opens with the recovery code, then takes a new password" |
+| Locking deliberately | unlock: "leaves someone who pressed Lock alone" |
+| Finding the automatic lock duration | settings: "changes the auto-lock time" |
+| Personalizing the journal | settings: "are in groups, with what this kind of device has" and "every row leads to its page, and back" |
+| Changing a folder on a phone | folders and tags: "folders can be made, changed and deleted", on both platforms |
+| Removing a used tag | folders and tags: "tags can be made, renamed and deleted" and "one that is deleted is no longer filtered by" |
+| Some records may be duplicates | import: "someone decides about rows that may be there" and "nothing is added that was not asked about" |
+| Sync is running | sync: "it looks different while it syncs, and after that" |
+| A download is interrupted | update: "what is left of it can go on later, or not" and "without a connection, it can be tried again" |
+| A recovered draft cannot be saved | update: "what is not saved comes first, then sync, then the rest", and "nothing is, if changes are only in memory" for the warning to leave the app open; drafts: "what is not saved stays in view, whatever someone looks for" |
+| Large text in a small window | small windows, for setup, the locked, missing and damaged journal, folders, sync and sending an update; "large text fits on a small screen" in sync, update and appearance |
+
+### Notices
+
+There can be several at once. They are in this order: what isn't saved or is lost, sync, news about this version, an update, and what someone may want to set up. The first kind also stays during a search and on the page of one day. Closing the notice about lost changes used to hide the one about changes that can still be saved, and another try used to hide what was lost. Both stay now until each is dealt with, which drafts shows in "what is lost and what is not saved are told apart". While a try goes on, the notice says so.
+
+### The checks from the README
+
+| Check | Result |
+| --- | --- |
+| `dart format --output=none --set-exit-if-changed .` | passed |
+| `flutter analyze` | no issues |
+| `flutter test` | 1,580 passed, and 1 skipped as before |
+| `flutter build apk --debug`, for arm64 | built, with the `.debug` id |
+| `flutter build macos --debug` | built, in a copy with an id of its own |
+| `openspec validate --strict` | valid |
+
+The screen tests also passed as on a computer that is 5 and 20 times as slow.
+
+### In the running app
+
+Debug builds with a made-up journal, in an emulator with Android 17 and on macOS, in a copy with an id of its own. Both followed the README:
+
+- **A fresh setup, on both:** a password that is too short, the three steps, back to the words and on again, locking, the recovery code instead of the password, the offer on the home page to choose a new password, the groups of the settings, the pages for sync and import as they are at first, and a folder with a color, with a name that is taken, and deleted again. On Android also the button to save above the real keyboard, Back out of the sheet, and the dark theme with double text size.
+- **An existing journal, on macOS:** the notice about lost changes, also during a search, deleting a folder that the list was filtered by, a journal file that is gone and comes back, and a new recovery code in the smallest window. The dark theme there too.
+
+Nothing was found that the tests had missed. The Android app doesn't allow pictures of its screen, so that was checked by what it tells a screen reader, and nobody looked at it. The macOS copy was never the app in front, and macOS doesn't give the keys of its menu to any other. So ⌘, and ⌘A weren't tried there, only in the tests.
+
+### Not tried
+
+- A real phone. Task 5.1 goes through the pages on both platforms again.
+- Google Drive, and sending and installing a real update. The tests use an account and an installer of their own.
+- Choosing a file to import in the running app. The tests read made-up files.
+- TalkBack and VoiceOver. The tests check what the app tells them.

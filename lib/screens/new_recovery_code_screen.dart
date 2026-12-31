@@ -54,6 +54,7 @@ class _NewRecoveryCodeScreenState extends State<NewRecoveryCodeScreen>
     }
     return NarrowPage(
       appBar: AppBar(title: const Text('New recovery code')),
+      picture: const PagePicture(Icons.format_list_numbered),
       text:
           'You get 24 new words to write down. The old ones stop working once '
           'you have typed three of the new ones back.',

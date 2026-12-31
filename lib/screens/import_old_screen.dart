@@ -9,6 +9,8 @@ import '../widgets/narrow_page.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/progress.dart';
 import '../widgets/screen.dart';
+import '../widgets/status_card.dart';
+import '../widgets/step_bar.dart';
 import 'import_preview_screen.dart';
 
 /// Asks where the journal of the old Privatium is and what opens it, and shows
@@ -77,6 +79,7 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
   @override
   Widget build(BuildContext context) => NarrowPage(
     appBar: AppBar(title: const Text('Import from the old Privatium')),
+    steps: const StepBar(importSteps, current: 0),
     text:
         'This reads your old journal in its Supabase project, and changes '
         'nothing there. The three below are settings of the old app. They are '
@@ -99,16 +102,23 @@ class _ImportOldScreenState extends State<ImportOldScreen> with ActionState {
         onDone: _read,
       ),
       if (problem case final problem?) ProblemText(problem),
-      if (_progress case (:final done, :final all)?) ...[
-        WorkingBar(
-          label: 'Reading your old journal',
-          value: all == 0 ? null : done / all,
+      if (_progress case (:final done, :final all)?)
+        StatusCard(
+          status: Status.working,
+          icon: Icons.cloud_download_outlined,
+          title: 'Reading your old journal',
+          margin: EdgeInsets.zero,
+          children: [
+            WorkingBar(
+              label: 'Reading your old journal',
+              value: all == 0 ? null : done / all,
+            ),
+            Text(
+              'Opened $done of $all texts. This can take a few minutes. Keep '
+              'Privatium open until then.',
+            ),
+          ],
         ),
-        Text(
-          'Opened $done of $all texts. This can take a few minutes. Keep '
-          'Privatium open until then.',
-        ),
-      ],
       ActionButton(label: "See what's there", busy: busy, onPressed: _read),
     ],
   );

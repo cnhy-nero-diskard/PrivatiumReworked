@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../vault/recovery_code.dart';
 import 'action_state.dart';
+import 'callout.dart';
 import 'narrow_page.dart';
 import 'private_text_field.dart';
+import 'step_bar.dart';
 
 /// Shows a new recovery code, then asks for three of its words to make sure it
 /// was written down.
@@ -13,11 +15,15 @@ class RecoveryCodeSteps extends StatefulWidget {
   const RecoveryCodeSteps({
     super.key,
     required this.code,
+    this.isSetup = false,
     required this.onConfirmed,
     required this.onBack,
   });
 
   final RecoveryCode code;
+
+  /// Whether these are the last two of the [setupSteps].
+  final bool isSetup;
   final Future<void> Function() onConfirmed;
 
   /// Leaves without using the code.
@@ -87,11 +93,14 @@ class _RecoveryCodeStepsState extends State<RecoveryCodeSteps>
     },
   );
 
+  Widget? _steps(int current) =>
+      widget.isSetup ? StepBar(setupSteps, current: current) : null;
+
   Widget _words(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     const half = RecoveryCode.wordCount ~/ 2;
     return NarrowPage(
       key: const ValueKey('words'),
+      steps: _steps(1),
       title: 'Write down your recovery code',
       text:
           'These 24 words open your journal if you forget your password. Write '
@@ -122,17 +131,11 @@ class _RecoveryCodeStepsState extends State<RecoveryCodeSteps>
             ),
           ),
         ),
-        Card.filled(
-          margin: EdgeInsets.zero,
-          color: colors.errorContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              'If you lose both your password and these words, nobody can read '
-              'your journal again. Not even you.',
-              style: TextStyle(color: colors.onErrorContainer),
-            ),
-          ),
+        const Callout(
+          'If you lose both your password and these words, nobody can read '
+          'your journal again. Not even you.',
+          icon: Icons.warning_amber,
+          isWarning: true,
         ),
         FilledButton(
           onPressed: _askForWords,
@@ -145,6 +148,7 @@ class _RecoveryCodeStepsState extends State<RecoveryCodeSteps>
 
   Widget _question(Map<int, TextEditingController> asked) => NarrowPage(
     key: const ValueKey('question'),
+    steps: _steps(2),
     title: 'Check your recovery code',
     text: 'Type these three words from what you wrote down.',
     children: [

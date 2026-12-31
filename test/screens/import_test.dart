@@ -19,6 +19,8 @@ import '../support/test_vault.dart';
 
 final _sample = File('test/imports/old_sample.csv').readAsStringSync();
 
+const _assurance = 'None of this is in your journal yet.';
+
 extension on WidgetTester {
   Future<void> openImport(String from) async {
     await choose(find.byTooltip(RegExp('^Settings')));
@@ -78,9 +80,12 @@ void main() {
         ..chosen = FakeFile.text('$_sample\n,No date,,,,,,\n');
       final test = await openJournal(tester);
       await tester.openImport('From Diaro');
+      expect(find.text('Step 1 of 3: Source'), findsOneWidget);
       await tester.chooseFile();
 
+      expect(find.text('Step 2 of 3: Review'), findsOneWidget);
       expect(find.text('Add these entries?'), findsOneWidget);
+      expect(find.text(_assurance), findsOneWidget);
       expect(tester.counts, {'To add': '5', 'Skipped': '0', 'Left out': '1'});
       expect(find.text('From Nov 5, 2024 to Jun 8, 2025'), findsOneWidget);
       expect(tester.leftOut, ['Row 8: It has no date.']);
@@ -88,6 +93,7 @@ void main() {
       expect(await test.rows(tester), isEmpty);
 
       await tester.add('Add 5 entries');
+      expect(find.text('Step 3 of 3: Done'), findsOneWidget);
       expect(tester.counts['Added'], '5');
       expect(tester.leftOut, hasLength(1));
       expect(await test.rows(tester), hasLength(5));
@@ -181,6 +187,47 @@ void main() {
       expect(await test.rows(tester), hasLength(2));
     });
 
+    testWidgets('a change in the journal keeps the warning', (tester) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Text,Folder\n2025-06-08,Gym,A\n2025-06-08,Gym,B\n'
+        '2025-06-09,Walk,\n',
+      );
+      final test = await openJournal(tester, {
+        for (final (id, day, text) in [('gym', 8, 'Gym'), ('walk', 9, 'Walk')])
+          id: EntryContent(
+            kind: EntryKind.entry,
+            day: Day(2025, 6, day),
+            body: plainText(text),
+          ),
+      });
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      final row = find.textContaining('Row 2 · Jun 8, 2025');
+      await tester.scrollUntilVisible(row, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      // Such as by a sync.
+      await tester.finish(() => test.journal.deleteEntry('walk'));
+      await tester.tap(find.text('Add 1 entry'));
+      await tester.see(find.text('Add 2 entries'));
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      final changed = find.textContaining('has changed in the meantime');
+      final twice = find.textContaining('you could get it twice');
+      expect(changed, findsOneWidget);
+      expect(twice, findsOneWidget);
+      expect(find.text(_assurance), findsNothing);
+
+      await tester.scrollUntilVisible(row, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(changed, findsOneWidget);
+      expect(twice, findsNothing);
+      expect(find.text(_assurance), findsNothing);
+    });
+
     testWidgets('someone decides about rows that may be there', (tester) async {
       const top = 'Date,Text,Folder\n';
       final picker = FakeFilePicker(tester)
@@ -201,12 +248,145 @@ void main() {
       expect(find.text('Done'), findsOneWidget);
       final second = find.textContaining('Row 3 · Jun 8, 2025 · B');
       await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      // Why it isn't sure is right there.
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: second,
+            matching: find.byType(CheckboxListTile),
+          ),
+          matching: find.textContaining(RegExp(r'\n.+')),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(second);
       await tester.pump();
+      // How many that makes can be seen before anything is added.
+      expect(find.text('Add 1 entry'), findsOneWidget);
+      await tester.tap(find.textContaining('Row 2 · Jun 8, 2025 · A'));
+      await tester.pump();
+      expect(find.text('Add 2 entries'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(find.text(_assurance), findsNothing);
+      expect(find.textContaining('you could get it twice'), findsOneWidget);
+      await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Row 2 · Jun 8, 2025 · A'));
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(find.text('Add these entries?'), findsOneWidget);
+      expect(tester.counts['To add'], '1');
+      expect(tester.counts['Not sure'], '1');
+      // What was chosen isn't said to be new.
+      expect(find.text(_assurance), findsNothing);
+      expect(find.textContaining('you could get it twice'), findsOneWidget);
+
+      // And with both given up, nothing is to be added, so the assurance
+      // stays away too.
+      await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(second);
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('To add'), -100);
+      expect(find.text('Nothing new'), findsOneWidget);
+      expect(tester.counts['To add'], '0');
+      expect(tester.counts['Not sure'], '2');
+      expect(find.text(_assurance), findsNothing);
+      expect(find.textContaining('you could get it twice'), findsNothing);
+      expect(await test.rows(tester), hasLength(1));
+
+      await tester.scrollUntilVisible(second, 100);
+      await tester.pumpAndSettle();
+      await tester.tap(second);
+      await tester.pump();
+      expect(find.text('Add 1 entry'), findsOneWidget);
+
       await tester.add('Add 1 entry');
       expect(tester.counts['Added'], '1');
-      expect(tester.counts['Skipped'], '1');
+      // The one left unchecked stays "Not sure": it may be there already,
+      // but it was not added and is not said to be in the journal.
+      expect(tester.counts['Not sure'], '1');
+      expect(
+        find.text(
+          'You did not choose these, so they were not added. They may be '
+          'in your journal already.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.counts['Skipped'], '0');
       expect(find.byType(CheckboxListTile), findsNothing);
+      expect(await test.rows(tester), hasLength(2));
+    });
+
+    testWidgets('a row repeated in the file is not in the journal already', (
+      tester,
+    ) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Text,Folder\n2025-06-08,Gym,A\n2025-06-08,Gym,A\n',
+      );
+      final test = await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      final explanation = find.text(
+        'Extra copies of the same row are ignored. Each distinct row is '
+        'checked once.',
+      );
+      expect(tester.counts['To add'], '1');
+      expect(tester.counts['Repeated in the file'], '1');
+      expect(explanation, findsOneWidget);
+      expect(tester.counts['Skipped'], '0');
+
+      await tester.add('Add 1 entry');
+      expect(tester.counts['Added'], '1');
+      expect(tester.counts['Repeated in the file'], '1');
+      expect(tester.counts['Skipped'], '0');
+      expect(await test.rows(tester), hasLength(1));
+
+      // The same file again: nothing is new, and the one row that is checked
+      // is now below, as skipped.
+      await tester.finishImport();
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.counts['To add'], '0');
+      expect(tester.counts['Repeated in the file'], '1');
+      expect(explanation, findsOneWidget);
+      expect(tester.counts['Skipped'], '1');
+      expect(await test.rows(tester), hasLength(1));
+    });
+
+    testWidgets('rows left unchecked are not skipped when the rest is added', (
+      tester,
+    ) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Text,Folder\n'
+        '2025-06-08,Gym,A\n2025-06-08,Gym,B\n2025-06-08,Gym,C\n'
+        '2025-06-09,Walk,\n',
+      );
+      final test = await openJournal(tester, {
+        'mine': EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2025, 6, 8),
+          body: plainText('Gym'),
+        ),
+      });
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.counts['To add'], '1');
+      expect(tester.counts['Not sure'], '3');
+      expect(tester.counts['Skipped'], '0');
+
+      await tester.add('Add 1 entry');
+      expect(tester.counts['Added'], '1');
+      expect(tester.counts['Not sure'], '3');
+      expect(
+        find.text(
+          'You did not choose these, so they were not added. They may be '
+          'in your journal already.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.counts['Skipped'], '0');
       expect(await test.rows(tester), hasLength(2));
     });
 
@@ -374,6 +554,8 @@ void main() {
       await tester.scrollAndTap(look);
       await tester.see(find.textContaining(RegExp(r'^Opened \d+ of 35 texts')));
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('Reading your old journal'), findsOneWidget);
+      expect(find.text('Step 1 of 3: Source'), findsOneWidget);
       expect(screen, [true]);
 
       await tester.see(find.text('Add these entries?'));

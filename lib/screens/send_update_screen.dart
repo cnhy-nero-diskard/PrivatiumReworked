@@ -11,9 +11,10 @@ import '../updates/update_sender.dart';
 import '../updates/updater.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
-import '../widgets/narrow_page.dart';
+import '../widgets/list_page.dart';
 import '../widgets/progress.dart';
 import '../widgets/section.dart';
+import '../widgets/status_card.dart';
 import '../widgets/update_status.dart';
 import '../widgets/versions.dart';
 
@@ -125,24 +126,48 @@ class _SendUpdateScreenState extends State<SendUpdateScreen> with ActionState {
     listenable: widget.sync,
     builder: (context, _) => PopScope(
       canPop: _folder == null,
-      child: NarrowPage(
-        appBar: AppBar(title: const Text('Send update')),
-        title: _title,
-        text: _text,
+      child: ListPage(
+        title: 'Send update',
         children: [
-          if (_file case final file? when _done == null) ..._shown(file.note),
-          if (problem case final problem?) ProblemText(problem),
-          if (_done == null && widget.sync.isOn) ..._buttons,
+          StatusCard(
+            status: _status,
+            icon: _icon,
+            title: _title,
+            actions: _done == null && widget.sync.isOn ? _actions : const [],
+            children: [
+              if (problem case final problem?) ProblemText(problem),
+              Text(_text),
+              if (_folder != null && _file != null) ..._progress(_file!.note),
+            ],
+          ),
+          if (_file?.note.news case final news?
+              when news.isNotEmpty && _done == null)
+            Section(title: "What's new", children: [Text(news)]),
         ],
       ),
     ),
   );
 
-  String? get _title => switch ((_done, _file)) {
+  Status get _status {
+    if (_done != null) return Status.done;
+    if (!widget.sync.isOn) return Status.unavailable;
+    if (_folder != null) return Status.working;
+    return problem == null ? Status.idle : Status.failed;
+  }
+
+  IconData get _icon => switch (_status) {
+    Status.done => Icons.check_circle_outline,
+    Status.unavailable => Icons.sync_disabled,
+    Status.failed => Icons.error_outline,
+    Status.working || Status.idle => Icons.send_outlined,
+  };
+
+  String get _title => switch ((_done, _file)) {
     (final done?, _) =>
       '${versionText(done.version, done.build)} is there for your other devices',
+    _ when !widget.sync.isOn => 'Sync is off',
     (_, final file?) => versionText(file.note.version, file.note.build),
-    _ => null,
+    _ => 'No version chosen yet',
   };
 
   String get _text {
@@ -164,49 +189,47 @@ class _SendUpdateScreenState extends State<SendUpdateScreen> with ActionState {
         'release. Nothing is sent before you have seen what is in it.';
   }
 
-  List<Widget> _shown(UpdateNote note) => [
-    if (note.news.isNotEmpty) ...[
-      const SectionTitle("What's new"),
-      Text(note.news),
-    ],
-  ];
+  /// How much of it is there, while it is being sent.
+  List<Widget> _progress(UpdateNote note) {
+    // From here on, it is only the note, and that is there or it isn't.
+    final hasArrived = _sent >= note.size;
+    return [
+      WorkingBar(
+        label: 'Sending the update',
+        value: _sent == 0 || hasArrived ? null : _sent / note.size,
+      ),
+      Text(
+        hasArrived
+            ? 'Telling your other devices about it'
+            : 'Sent ${sizeText(_sent)} of ${sizeText(note.size)}',
+      ),
+    ];
+  }
 
-  List<Widget> get _buttons {
+  List<Widget> get _actions {
     final file = _file;
     if (file == null) {
       return [
         ActionButton(label: 'Choose an APK', busy: busy, onPressed: _choose),
       ];
     }
-    if (_folder == null) {
+    if (_folder != null) {
       return [
-        ActionButton(
-          label: 'Send to my other devices',
-          busy: busy,
-          onPressed: () => _send(file),
-        ),
         TextButton(
-          onPressed: busy ? null : _choose,
-          child: const Text('Choose another one'),
+          onPressed: _sent >= file.note.size ? null : _cancel,
+          child: const Text('Cancel'),
         ),
       ];
     }
-    final size = file.note.size;
-    // From here on, it is only the note, and that is there or it isn't.
-    final hasArrived = _sent >= size;
     return [
-      WorkingBar(
-        label: 'Sending the update',
-        value: _sent == 0 || hasArrived ? null : _sent / size,
+      ActionButton(
+        label: 'Send to my other devices',
+        busy: busy,
+        onPressed: () => _send(file),
       ),
-      Text(
-        hasArrived
-            ? 'Telling your other devices about it'
-            : 'Sent ${sizeText(_sent)} of ${sizeText(size)}',
-      ),
-      OutlinedButton(
-        onPressed: hasArrived ? null : _cancel,
-        child: const Text('Cancel'),
+      TextButton(
+        onPressed: busy ? null : _choose,
+        child: const Text('Choose another one'),
       ),
     ];
   }
