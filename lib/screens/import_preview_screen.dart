@@ -184,8 +184,14 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
     final imported = widget.imported;
     final added = _added;
     final entries = added ?? [..._plan.missing, ..._chosen];
-    final unsure = added == null ? _plan.unsure.length : 0;
-    final undecided = added == null ? unsure - _chosen.length : 0;
+    final unsure = _plan.unsure.length;
+    final undecided = unsure - _chosen.length;
+    // A file can have the same row twice. Only one of them is ever counted
+    // above, so the others are neither in the journal nor imported before.
+    final counted = {
+      for (final entry in imported.entries) entry.fullRef ?? entry.ref,
+    }.length;
+    final repeated = imported.entries.length - counted;
     final days = [for (final entry in entries) entry.day]..sort();
     final timeless = entries.where((entry) => entry.wasFromDiaro).length;
     return Column(
@@ -224,13 +230,15 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                   : 'From ${shortDayText(context, days.first)} to '
                         '${shortDayText(context, days.last)}',
             ),
-            if (unsure > 0)
+            if (unsure > 0 && (added == null || undecided > 0))
               _Count(
                 undecided,
                 title: 'Not sure',
-                text:
-                    'They may be in your journal already. Choose those below '
-                    'that you want to add.',
+                text: added == null
+                    ? 'They may be in your journal already. Choose those below '
+                          'that you want to add.'
+                    : 'You did not choose these, so they were not added. '
+                          'They may be in your journal already.',
               ),
             if (timeless > 0 && added == null)
               _Count(
@@ -240,8 +248,16 @@ class _ImportPreviewScreenState extends State<ImportPreviewScreen>
                     'They seem to be from Diaro, and the old Privatium lost '
                     'it. If you have a file from there, import that first.',
               ),
+            if (repeated > 0)
+              _Count(
+                repeated,
+                title: 'Repeated in the file',
+                text:
+                    'The same entry appears again, so only one of them is '
+                    'counted above.',
+              ),
             _Count(
-              imported.entries.length - entries.length - undecided,
+              counted - entries.length - undecided,
               title: 'Skipped',
               text: 'In your journal already, or imported before',
             ),

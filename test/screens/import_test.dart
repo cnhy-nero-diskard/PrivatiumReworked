@@ -304,8 +304,80 @@ void main() {
 
       await tester.add('Add 1 entry');
       expect(tester.counts['Added'], '1');
-      expect(tester.counts['Skipped'], '1');
+      // The one left unchecked stays "Not sure": it may be there already,
+      // but it was not added and is not said to be in the journal.
+      expect(tester.counts['Not sure'], '1');
+      expect(
+        find.text(
+          'You did not choose these, so they were not added. They may be '
+          'in your journal already.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.counts['Skipped'], '0');
       expect(find.byType(CheckboxListTile), findsNothing);
+      expect(await test.rows(tester), hasLength(2));
+    });
+
+    testWidgets('a row repeated in the file is not in the journal already', (
+      tester,
+    ) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Text,Folder\n2025-06-08,Gym,A\n2025-06-08,Gym,A\n',
+      );
+      final test = await openJournal(tester);
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.counts['To add'], '1');
+      expect(tester.counts['Repeated in the file'], '1');
+      expect(
+        find.text(
+          'The same entry appears again, so only one of them is counted '
+          'above.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.counts['Skipped'], '0');
+
+      await tester.add('Add 1 entry');
+      expect(tester.counts['Added'], '1');
+      expect(tester.counts['Repeated in the file'], '1');
+      expect(tester.counts['Skipped'], '0');
+      expect(await test.rows(tester), hasLength(1));
+    });
+
+    testWidgets('rows left unchecked are not skipped when the rest is added', (
+      tester,
+    ) async {
+      FakeFilePicker(tester).chosen = FakeFile.text(
+        'Date,Text,Folder\n'
+        '2025-06-08,Gym,A\n2025-06-08,Gym,B\n2025-06-08,Gym,C\n'
+        '2025-06-09,Walk,\n',
+      );
+      final test = await openJournal(tester, {
+        'mine': EntryContent(
+          kind: EntryKind.entry,
+          day: const Day(2025, 6, 8),
+          body: plainText('Gym'),
+        ),
+      });
+      await tester.openImport('From Diaro');
+      await tester.chooseFile();
+      expect(tester.counts['To add'], '1');
+      expect(tester.counts['Not sure'], '3');
+      expect(tester.counts['Skipped'], '0');
+
+      await tester.add('Add 1 entry');
+      expect(tester.counts['Added'], '1');
+      expect(tester.counts['Not sure'], '3');
+      expect(
+        find.text(
+          'You did not choose these, so they were not added. They may be '
+          'in your journal already.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.counts['Skipped'], '0');
       expect(await test.rows(tester), hasLength(2));
     });
 

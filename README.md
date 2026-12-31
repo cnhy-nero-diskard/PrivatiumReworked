@@ -110,7 +110,8 @@ Settings > Import reads a backup or a CSV file from Diaro, or the Supabase proje
 There are three steps: **Source**, **Review** and **Done**. Nothing is added until you press the button for it at the end of the review. There you see:
 
 - **To add:** what is new, with its first and last day.
-- **Not sure:** what may be in your journal already. Nothing of this is added unless you choose it in the list below.
+- **Not sure:** what may be in your journal already. Nothing of this is added unless you choose it in the list below. What you leave unchecked is not added, and the review still shows it as "Not sure" after the import, not as skipped.
+- **Repeated in the file:** the same entry again, so only one of them is counted in the rows above.
 - **Skipped:** what is in your journal already, or was imported before.
 - **Left out:** what can't be imported, each with the reason.
 
