@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,10 +7,18 @@ import 'package:privatium/vault/biometric_seal.dart';
 import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/group.dart';
+import 'package:privatium/widgets/list_page.dart';
 
+import '../support/journal_app.dart';
 import '../support/memory_storage.dart';
 import '../support/test_vault.dart';
 import '../support/updates.dart';
+
+const _phoneAndMac = TargetPlatformVariant({
+  TargetPlatform.android,
+  TargetPlatform.macOS,
+});
 
 void main() {
   Future<TestVault> openSettings(
@@ -19,11 +28,89 @@ void main() {
     final test = await TestVault.withJournal(tester);
     before?.call(test);
     await tester.pumpApp(test);
-    await tester.scrollAndTap(find.byTooltip('Settings'));
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await tester.scrollAndTap(find.byTooltip('Settings'));
+    } else {
+      await tester.command(LogicalKeyboardKey.comma);
+    }
     await tester.see(find.text('Lock automatically'));
     await tester.pump(const Duration(seconds: 1));
     return test;
   }
+
+  /// Every group on the page with the names of its rows, from top to bottom.
+  Map<String, List<String>> groups(WidgetTester tester) => {
+    for (final group in tester.widgetList<Group>(
+      find.byType(Group, skipOffstage: false),
+    ))
+      group.title: [
+        for (final tile in tester.widgetList<ListTile>(
+          find.descendant(
+            of: find.byWidget(group, skipOffstage: false),
+            matching: find.byType(ListTile, skipOffstage: false),
+            skipOffstage: false,
+          ),
+        ))
+          (tile.title! as Text).data!,
+      ],
+  };
+
+  testWidgets('are in groups, with what this kind of device has', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final isPhone = defaultTargetPlatform == TargetPlatform.android;
+    for (final isRelease in [true, false]) {
+      await openSettings(tester, before: (test) => test.isRelease = isRelease);
+      await tester.see(find.text('Version 1.1.0 (4)'));
+      expect(groups(tester), {
+        'Security': [
+          'Lock automatically',
+          isPhone ? 'Unlock with fingerprint or face' : 'Unlock with Touch ID',
+          'Change password',
+          'New recovery code',
+        ],
+        'Journal': ['Sync', 'Import'],
+        'Preferences': ['Appearance', if (!isPhone) 'Keyboard shortcuts'],
+        // Only a release can be updated, and only a Mac can send one.
+        'About': [
+          'Version 1.1.0 (4)',
+          if (isRelease && !isPhone) 'Send update',
+        ],
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  }, variant: _phoneAndMac);
+
+  testWidgets('every row leads to its page, and back', (tester) async {
+    await openSettings(tester, before: (test) => test.isRelease = true);
+    await tester.pumpAndSettle();
+    for (final (row, page) in [
+      ('Change password', 'Change password'),
+      ('New recovery code', 'New recovery code'),
+      ('Sync', 'Sync'),
+      ('Import', 'Import'),
+      ('Appearance', 'Appearance'),
+      ('Keyboard shortcuts', 'Keyboard shortcuts'),
+      ('Version 1.1.0 (4)', 'Update'),
+      ('Send update', 'Send update'),
+    ]) {
+      final list = find.descendant(
+        of: find.byType(ListPage),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(find.text(row), 100, scrollable: list);
+      await tester.tap(find.text(row));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, page), findsOneWidget, reason: row);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   group('the version of the app', () {
     /// Stands in for the native half of this_device.dart.
@@ -129,12 +216,17 @@ void main() {
     SegmentedButton<Duration> choices() =>
         tester.widget(find.byType(SegmentedButton<Duration>));
     expect(choices().selected, {const Duration(minutes: 5)});
+    expect(find.text('After 5 minutes in the background'), findsOneWidget);
 
-    await tester.scrollAndTap(find.text('1 min'));
-    await tester.until(
-      () => choices().selected.single == const Duration(minutes: 1),
-      reason: 'the choice to be written',
-    );
+    for (final (choice, words) in [
+      ('15 min', 'After 15 minutes in the background'),
+      ('5 min', 'After 5 minutes in the background'),
+      ('1 min', 'After 1 minute in the background'),
+    ]) {
+      await tester.scrollAndTap(find.text(choice));
+      await tester.see(find.text(words));
+      expect('${choices().selected.single.inMinutes} min', choice);
+    }
 
     await tester.finish(() async {
       await test.vault.lock();

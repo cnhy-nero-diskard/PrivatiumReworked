@@ -8,6 +8,7 @@ import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/biometrics.dart';
 import '../widgets/choices.dart';
+import '../widgets/group.dart';
 import '../widgets/list_page.dart';
 import '../widgets/page_keys.dart';
 import '../widgets/sync_status.dart';
@@ -48,13 +49,31 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: vault,
+    listenable: Listenable.merge([vault, sync, updater]),
     builder: (context, _) => ListPage(
       title: 'Settings',
       children: [
-        const ListTile(
-          title: Text('Lock automatically'),
-          subtitle: Text('After this long in the background'),
+        Group(title: 'Security', children: _security(context)),
+        Group(title: 'Journal', children: _journal(context)),
+        Group(title: 'Preferences', children: _preferences(context)),
+        // There is nothing to say if the system doesn't know the version.
+        if (_about(context) case final rows when rows.isNotEmpty)
+          Group(title: 'About', children: rows),
+      ],
+    ),
+  );
+
+  List<Widget> _security(BuildContext context) => [
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.lock_clock_outlined),
+          title: const Text('Lock automatically'),
+          subtitle: Text(switch (vault.autoLockAfter.inMinutes) {
+            1 => 'After 1 minute in the background',
+            final minutes => 'After $minutes minutes in the background',
+          }),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -77,83 +96,84 @@ class _SettingsScreenState extends State<SettingsScreen> with ActionState {
             ],
           ),
         ),
-        BiometricSwitch(
-          vault: vault,
-          onTurnOn: () =>
-              openPage(context, TurnOnBiometricsScreen(vault: vault)),
-        ),
-        ListTile(
-          title: const Text('Change password'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => openPage(context, ChangePasswordScreen(vault: vault)),
-        ),
-        ListTile(
-          title: const Text('New recovery code'),
-          subtitle: const Text('Replaces the one you wrote down'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => openPage(context, NewRecoveryCodeScreen(vault: vault)),
-        ),
-        ListenableBuilder(
-          listenable: sync,
-          builder: (context, _) => ListTile(
-            title: const Text('Sync'),
-            subtitle: Text(sync.isOn ? syncStatus(context, sync) : 'Off'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => openPage(
-              context,
-              SyncScreen(vault: vault, sync: sync, updater: updater),
-            ),
-          ),
-        ),
-        ListTile(
-          title: const Text('Import'),
-          subtitle: const Text('From Diaro or the old Privatium'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () =>
-              openPage(context, ImportScreen(journal: Journal(vault.database))),
-        ),
-        ListTile(
-          title: const Text('Appearance'),
-          subtitle: const Text('Theme, font and text size'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => openPage(
-            context,
-            AppearanceScreen(appearance: widget.appearance),
-          ),
-        ),
-        if (!isTouch(context))
-          ListTile(
-            title: const Text('Keyboard shortcuts'),
-            subtitle: const Text('For writing, finding and going around'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => openPage(context, const ShortcutsScreen()),
-          ),
-        ListenableBuilder(
-          listenable: updater,
-          builder: (context, _) => switch (updater.installed) {
-            null => const SizedBox.shrink(),
-            (:final version, :final build) when updater.isEnabled => ListTile(
-              title: Text(versionText(version, build)),
-              subtitle: Text(updateStatus(updater)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openPage(context, UpdateScreen(updater: updater)),
-            ),
-            (:final version, :final build) => ListTile(
-              title: Text(versionText(version, build)),
-            ),
-          },
-        ),
-        if (updater.isEnabled && canSendUpdates)
-          ListTile(
-            title: const Text('Send update'),
-            subtitle: const Text('To your other devices'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => openPage(
-              context,
-              SendUpdateScreen(vault: vault, sync: sync, updater: updater),
-            ),
-          ),
       ],
     ),
-  );
+    BiometricSwitch(
+      vault: vault,
+      onTurnOn: () => openPage(context, TurnOnBiometricsScreen(vault: vault)),
+    ),
+    OpenRow(
+      icon: Icons.password,
+      title: 'Change password',
+      onOpen: () => openPage(context, ChangePasswordScreen(vault: vault)),
+    ),
+    OpenRow(
+      icon: Icons.format_list_numbered,
+      title: 'New recovery code',
+      text: 'Replaces the one you wrote down',
+      onOpen: () => openPage(context, NewRecoveryCodeScreen(vault: vault)),
+    ),
+  ];
+
+  List<Widget> _journal(BuildContext context) => [
+    OpenRow(
+      icon: Icons.sync,
+      title: 'Sync',
+      text: sync.isOn ? syncStatus(context, sync) : 'Off',
+      onOpen: () => openPage(
+        context,
+        SyncScreen(vault: vault, sync: sync, updater: updater),
+      ),
+    ),
+    OpenRow(
+      icon: Icons.file_download_outlined,
+      title: 'Import',
+      text: 'From Diaro or the old Privatium',
+      onOpen: () =>
+          openPage(context, ImportScreen(journal: Journal(vault.database))),
+    ),
+  ];
+
+  List<Widget> _preferences(BuildContext context) => [
+    OpenRow(
+      icon: Icons.palette_outlined,
+      title: 'Appearance',
+      text: 'Theme, font and text size',
+      onOpen: () =>
+          openPage(context, AppearanceScreen(appearance: widget.appearance)),
+    ),
+    if (!isTouch(context))
+      OpenRow(
+        icon: Icons.keyboard_outlined,
+        title: 'Keyboard shortcuts',
+        text: 'For writing, finding and going around',
+        onOpen: () => openPage(context, const ShortcutsScreen()),
+      ),
+  ];
+
+  List<Widget> _about(BuildContext context) => [
+    if (updater.installed case (:final version, :final build))
+      if (updater.isEnabled)
+        OpenRow(
+          icon: Icons.info_outline,
+          title: versionText(version, build),
+          text: updateStatus(updater),
+          onOpen: () => openPage(context, UpdateScreen(updater: updater)),
+        )
+      else
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: Text(versionText(version, build)),
+        ),
+    if (updater.isEnabled && canSendUpdates)
+      OpenRow(
+        icon: Icons.send_outlined,
+        title: 'Send update',
+        text: 'To your other devices',
+        onOpen: () => openPage(
+          context,
+          SendUpdateScreen(vault: vault, sync: sync, updater: updater),
+        ),
+      ),
+  ];
 }

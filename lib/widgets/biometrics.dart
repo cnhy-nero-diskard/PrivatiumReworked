@@ -100,6 +100,7 @@ class _BiometricSwitchState extends State<BiometricSwitch> with ActionState {
   Widget build(BuildContext context) {
     final on = widget.vault.biometricsOn;
     return SwitchListTile(
+      secondary: const Icon(Icons.fingerprint),
       title: Text('Unlock with $biometricsName'),
       subtitle: switch (problem) {
         final problem? => ProblemText(problem),

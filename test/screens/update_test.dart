@@ -1096,7 +1096,7 @@ void main() {
           100,
           scrollable: find.byType(Scrollable).last,
         );
-        await tester.drag(find.byType(ListView), const Offset(0, -1000));
+        await tester.drag(find.byType(Scrollable).last, const Offset(0, -1000));
         await tester.pumpAndSettle();
         expect(find.text('Import'), findsOneWidget);
         expect(find.text('Send update'), findsNothing);
