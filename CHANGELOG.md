@@ -2,6 +2,19 @@
 
 What is new in each version of Privatium, the newest first. This is for whoever uses the app, which shows a section as it is here. So write plain sentences without links or other formatting.
 
+## 1.2.0
+
+- Privatium has a new look, in light and in dark. In Settings > Appearance, each device has its own theme, font and text size.
+- The list goes by day, and quick notes have a card of their own in it.
+- A calendar shows which days have something on them, and takes you to any of them.
+- On a Mac, the filters, the list and the open entry are next to each other if the window is wide enough.
+- An entry starts with its text. The date, folder, mood and tags are at the bottom of the page, with the number of words and characters and the reading time.
+- Focus mode leaves only the title and the text.
+- A quick note opens in front of what you are doing, and can become an entry.
+- A tag that you have typed but not added is kept when you leave.
+- The settings are in groups, and setup and import show their steps.
+- Large text, screen readers and the keyboard work better throughout the app. On a Mac, ⌘/ shows all keys.
+
 ## 1.1.1
 
 - This is the first version that can reach your phone as an update from inside the app.
