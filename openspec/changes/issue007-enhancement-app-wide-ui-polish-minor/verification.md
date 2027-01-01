@@ -137,7 +137,7 @@ Recorded on 2026-12-30, for tasks 2.1 to 2.8. The names of the files are as shor
 | Moving through search results by keyboard | panes: "go from the search to an entry and back to its row", in all three layouts, "never get to what is hidden", "go to the nearest row when one is gone" and "go from row to row, and each can be seen" |
 | First sync | empty: "one that is on its way is not called empty" and "nor is one that did not get here" |
 | No search results | empty: "a search without a result leads back to everything" |
-| Reading the list fails | empty: "what cannot be read is no empty journal, and quotes nothing"; browse: "tries again when asked, if it could not be read" |
+| Reading the list fails | empty: "what cannot be read is no empty journal, and quotes nothing"; browse: "tries again when asked, if it could not be read" and "does not say there are none when entries cannot be read"; calendar: "a failed read on a chosen day is not called empty" |
 
 What changes quickly is covered by calendar data: "ends up with the last of what is asked in a hurry", and by panes: "only the last of what is asked in a hurry is opened". An entry that can't be saved is covered by panes: "what cannot be saved stays, unless someone gives up on it".
 

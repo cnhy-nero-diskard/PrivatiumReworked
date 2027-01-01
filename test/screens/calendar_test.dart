@@ -163,6 +163,20 @@ void main() {
     expect(_bar, findsOneWidget);
   });
 
+  testWidgets('a failed read on a chosen day is not called empty', (
+    tester,
+  ) async {
+    final test = await _openFew(tester);
+    await tester.choose(_findDay.first);
+    await tester.finish(
+      () => test.database.customStatement('UPDATE entries SET mood = 9'),
+    );
+    await tester.pickDate(const Day(2026, 9, 1));
+    await tester.see(find.text("Your entries can't be read right now"));
+    expect(find.text('No entries'), findsNothing);
+    expect(find.text('0 entries'), findsNothing);
+  }, variant: _computers);
+
   testWidgets('a day with nothing on it says so, and leads back', (
     tester,
   ) async {

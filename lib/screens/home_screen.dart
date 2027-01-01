@@ -665,9 +665,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     FilledButton(
                       onPressed: Navigator.of(context).pop,
-                      child: Text(
-                        'Show ${numberOfEntries(_results.total, _browser.filter.kind)}',
-                      ),
+                      child: Text(_showEntriesLabel),
                     ),
                   ],
                 ),
@@ -990,9 +988,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
   bool get _hasSummary => !_browser.filter.isEmpty || _calendar.day != null;
 
+  int? get _resultsTotal {
+    final results = _results;
+    final months = results.months;
+    if (months == null || (results.failure != null && months.isEmpty)) {
+      return null;
+    }
+    return results.total;
+  }
+
+  String get _showEntriesLabel {
+    final total = _resultsTotal;
+    return total == null
+        ? 'Show entries'
+        : 'Show ${numberOfEntries(total, _browser.filter.kind)}';
+  }
+
   Widget get _summary => FilterSummary(
     browser: _browser,
-    total: _results.months == null ? null : _results.total,
+    total: _resultsTotal,
     onClear: _clearFilters,
   );
 

@@ -612,6 +612,24 @@ void main() {
       expect(find.byType(InputChip), findsNothing);
     });
 
+    testWidgets('does not say there are none when entries cannot be read', (
+      tester,
+    ) async {
+      final test = await openFew(tester);
+      await tester.finish(
+        () => test.database.customStatement('UPDATE entries SET mood = 9'),
+      );
+      await tester.choose(find.byTooltip('Filter'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Entries'));
+      await tester.see(find.text('Show entries'));
+      expect(find.text('Show 0 entries'), findsNothing);
+      await tester.choose(find.text('Show entries'));
+
+      await tester.see(find.text("Your entries can't be read right now"));
+      expect(find.text('No entries'), findsNothing);
+      expect(find.text('0 entries'), findsNothing);
+    });
+
     testWidgets('take a first and a last day, never the wrong way around', (
       tester,
     ) async {
