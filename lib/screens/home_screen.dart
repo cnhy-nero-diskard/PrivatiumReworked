@@ -319,8 +319,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<bool> _closeOpened() => _replaceOpened(null);
 
+  /// Whether the filter drawer is in front of what is behind it. The
+  /// Scaffold is asked, so this is also true while it is still opening or
+  /// closing.
+  bool get _isDrawerOpen => _scaffold.currentState?.isDrawerOpen ?? false;
+
+  /// Closes the filter drawer if it is in front, and says whether it was.
+  /// What is in front goes first, so ⌘[ (and Escape, if it gets here) does
+  /// that and nothing else, rather than acting on what is behind it.
+  bool _closeDrawerIfOpen() {
+    if (!_isDrawerOpen) return false;
+    _scaffold.currentState?.closeDrawer();
+    return true;
+  }
+
   /// Focus mode is the first to go, and then the entry.
-  void _leaveOpened() => _isFocusMode ? _setFocusMode(false) : _closeOpened();
+  void _leaveOpened() {
+    if (_closeDrawerIfOpen()) return;
+    _isFocusMode ? _setFocusMode(false) : _closeOpened();
+  }
+
+  /// Leaves a day, unless the filter drawer is in front of it.
+  void _leaveDay() {
+    if (_closeDrawerIfOpen()) return;
+    _calendar.leaveDay();
+  }
 
   void _setFocusMode(bool isOn) => setState(() => _isFocusMode = isOn);
 
@@ -394,6 +417,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Leaves what is on top of the list: first the search that is being typed, then
   /// a day and its calendar, and at last the entry next to it.
   void _goBack() {
+    // The Scaffold closes an open drawer itself on Escape, and this is the
+    // same guard in case Escape reaches here instead: the drawer is in front.
+    if (_closeDrawerIfOpen()) return;
     if (_isFocusMode) {
       _setFocusMode(false);
     } else if (_words.text.isNotEmpty || _searching || _wordsFocus.hasFocus) {
@@ -445,7 +471,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_opened != null)
         backKeys: _leaveOpened
       else if (_calendar.day != null)
-        backKeys: _calendar.leaveDay,
+        backKeys: _leaveDay,
     },
     onEscape: _goBack,
     focus: _pageFocus,
@@ -665,11 +691,25 @@ class _HomeScreenState extends State<HomeScreen> {
       // What is hidden keeps the width that it would have, so that it is still
       // the same when it comes back.
       final listWidth = panes.list == 0 ? panes.rest : panes.list;
+      final hasDrawer = !panes.hasRoomForSidebar && !_isFocusMode;
+      if (!hasDrawer && _isDrawerOpen) {
+        // The drawer is making way for the sidebar, or for focus mode, so it
+        // counts as closed from here on. It can't just be left out: the
+        // Scaffold would still count it as open then (and closeDrawer would
+        // do nothing), and it would be back as soon as there is room again.
+        // So its place is kept, empty and without a scrim, until it is shut.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scaffold.currentState?.closeDrawer();
+        });
+      }
       return Scaffold(
         key: _scaffold,
-        drawer: panes.hasRoomForSidebar || _isFocusMode
-            ? null
-            : Drawer(child: _sidebar(context, isInDrawer: true)),
+        drawerScrimColor: hasDrawer ? null : Colors.transparent,
+        drawerBarrierDismissible: hasDrawer,
+        drawerEnableOpenDragGesture: hasDrawer,
+        drawer: hasDrawer
+            ? Drawer(child: _sidebar(context, isInDrawer: true))
+            : const SizedBox.shrink(),
         body: SafeArea(
           // All of them stay the same while the window changes.
           child: Stack(

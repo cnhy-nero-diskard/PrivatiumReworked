@@ -530,6 +530,64 @@ void main() {
       await tester.enterText(_title.first, 'Written too');
     }, variant: _computers);
 
+    testWidgets('⌘[ closes the filter drawer, not what is behind it', (
+      tester,
+    ) async {
+      await _open(tester, _medium);
+      await tester.openRow('Entry 0');
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      expect(_filters, findsNothing);
+      expect(tester.openTitle, 'Entry 0');
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.seeNothingOpen();
+
+      // The same over a day, in a narrow window.
+      await tester.resizeTo(_narrow);
+      await tester.choose(
+        find.byTooltip('Find a day in September 2026').hitTestable().first,
+      );
+      // The strip starts at the month's first week, so go on to Entry 0's.
+      final monday = find.bySemanticsLabel(RegExp('September 28, 2026'));
+      for (var week = 0; week < 5 && monday.evaluate().isEmpty; week++) {
+        await tester.choose(find.byTooltip('Week after'));
+      }
+      await tester.choose(monday);
+      expect(find.text('Back to all entries'), findsOneWidget);
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      expect(_filters, findsNothing);
+      expect(find.text('Back to all entries'), findsOneWidget);
+
+      // And once the drawer is gone, ⌘[ is for the day again.
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      expect(find.text('Back to all entries'), findsNothing);
+    }, variant: _computers);
+
+    testWidgets('the drawer is not back when the window narrows again', (
+      tester,
+    ) async {
+      await _open(tester, _medium);
+      await tester.openRow('Entry 0');
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+
+      // As wide as the sidebar takes the drawer's place.
+      await tester.resizeTo(_wide);
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.keyN);
+      await tester.seeOpen('');
+
+      // Narrow again: the drawer stayed shut where it made way.
+      await tester.resizeTo(_medium);
+      expect(_filters, findsNothing);
+      expect(tester.openTitle, '');
+      await tester.enterText(_title.first, 'Written now');
+      expect(tester.openTitle, 'Written now');
+    }, variant: _computers);
+
     testWidgets('go to the nearest row when one is gone', (tester) async {
       final test = await _open(tester, _wide);
       await tester.openRow('Entry 1');

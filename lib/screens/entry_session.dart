@@ -113,6 +113,10 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     if (hasTypedTag == _hadTypedTag) return;
     _hadTypedTag = hasTypedTag;
     if (mounted) setState(() {});
+    // While a tag was typed, a change from another device had to wait, and
+    // nothing looked for it again. Now that the field is blank, it may show:
+    // [_follow] itself waits if anything else is unsaved here.
+    if (!hasTypedTag) unawaited(_follow());
   }
 
   /// Whether there is something to delete. A new entry that says nothing isn't

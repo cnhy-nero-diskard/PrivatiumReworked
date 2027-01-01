@@ -329,6 +329,70 @@ void main() {
       expect(tags.single.name, 'travel');
     });
 
+    testWidgets('shows it once a typed tag is taken back', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await tester.enterText(field('Add a tag'), 'tra');
+      await test.getFromElsewhere(
+        tester,
+        'sea',
+        title: 'By the lake',
+        text: 'We rowed.',
+      );
+      // Long enough for the page to take in what another device did.
+      await tester.wait(const Duration(seconds: 1));
+      expect(find.text('By the sea'), findsOneWidget);
+
+      // Taking the typed tag back lets the other version in.
+      await tester.enterText(field('Add a tag'), '');
+      await tester.see(find.text('By the lake'));
+      expect(find.text('We rowed.', findRichText: true), findsOneWidget);
+
+      // Writing on makes no copy of what the other device wrote.
+      await tester.write(' And fished.');
+      await tester.goBack();
+      final rows = await test.rows(tester);
+      expect(
+        [for (final row in rows) (row.title, row.bodyText, row.tagIds.length)],
+        [('By the lake', 'We rowed. And fished.', 0)],
+      );
+    });
+
+    testWidgets('shows it once a tag that is there is entered', (tester) async {
+      final test = await openJournal(tester, const {}, (journal) async {
+        await journal.saveEntry(
+          'sea',
+          sea.copyWith(tagIds: [await journal.tagNamed('travel')]),
+        );
+      }, 1);
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await tester.enterText(field('Add a tag'), 'travel');
+      await test.getFromElsewhere(
+        tester,
+        'sea',
+        title: 'By the lake',
+        text: 'We rowed.',
+      );
+      await tester.wait(const Duration(seconds: 1));
+      expect(find.text('By the sea'), findsOneWidget);
+
+      // Entering a tag the entry already has adds nothing, and lets the
+      // other version in too.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.see(find.text('By the lake'));
+      expect(find.text('We rowed.', findRichText: true), findsOneWidget);
+
+      await tester.write(' And fished.');
+      await tester.goBack();
+      final rows = await test.rows(tester);
+      expect(
+        [for (final row in rows) (row.title, row.bodyText, row.tagIds.length)],
+        [('By the lake', 'We rowed. And fished.', 1)],
+      );
+    });
+
     testWidgets('shows every change, also if it was made on this page', (
       tester,
     ) async {
