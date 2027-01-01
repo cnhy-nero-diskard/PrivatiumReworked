@@ -53,6 +53,9 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   /// The text of [opened], as it is being edited.
   RichTextController get body;
 
+  /// The names of the tags there are, by their id.
+  Map<String, String> get knownTagNames;
+
   /// Called with what another device has made of the entry, or with null if it
   /// was deleted there. That is only while nobody is changing it here.
   void showElsewhere(EntryVersion? version);
@@ -69,6 +72,12 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   final newTags = <String, String>{};
   late final title = TextEditingController(text: opened.title);
   late String _lastTitle;
+
+  /// What was typed for a tag, but not added yet. It is kept here, with the
+  /// title, so that it is still there when the editor is built again in
+  /// another place, and so that [addTypedTag] can add it before the page is
+  /// left.
+  late final tagText = TextEditingController();
 
   late final AppLifecycleListener _lifecycle;
   late final StreamSubscription<Object?> _bodyChanges;
@@ -142,6 +151,7 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     _bodyChanges.cancel();
     _versions.cancel();
     title.dispose();
+    tagText.dispose();
     super.dispose();
   }
 
@@ -172,6 +182,7 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   /// Like [save], for when the page is about to go. It says whether everything
   /// is in the journal, and takes as long as that needs.
   Future<bool> _saveAndClose() async {
+    addTypedTag();
     _saveSoon?.cancel();
     _saveSoon = null;
     final wanted = _wanted;
@@ -204,6 +215,33 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     final id = known.firstOrNull?.key ?? newRecordId();
     if (known.isEmpty) newTags[id] = name;
     change((now) => now.copyWith(tagIds: [...now.tagIds, id]));
+  }
+
+  /// Adds the tag that was typed in [tagText], as Enter does: the tag there is
+  /// by that name, however it was typed, or a new one. Nothing if it is blank,
+  /// or the entry has it already. Called before the page is left and before a
+  /// note becomes an entry, so that what was typed is not lost by going away.
+  void addTypedTag() {
+    final typed = tagText.text.trim();
+    if (typed.isEmpty) return;
+    tagText.clear();
+    final names = knownTagNames;
+    final name =
+        names.values
+            .where((tag) => tag.toLowerCase() == typed.toLowerCase())
+            .firstOrNull ??
+        typed;
+    if (_rest.tagIds.any((id) => names[id] == name)) return;
+    if (!mounted) {
+      // The page is already going, such as after Back popped it. What will be
+      // saved is still changed, without rebuilding anything.
+      final known = names.entries.where((tag) => tag.value == name);
+      final id = known.firstOrNull?.key ?? newRecordId();
+      if (known.isEmpty) newTags[id] = name;
+      _rest = _rest.copyWith(tagIds: [..._rest.tagIds, id]);
+      return;
+    }
+    addTag(name, names: names);
   }
 
   void _changed() {
@@ -315,6 +353,7 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
       _leaving ??= _finish().whenComplete(() => _leaving = null);
 
   Future<bool> _finish() async {
+    addTypedTag();
     final problem = await saveNow();
     if (problem == null || !mounted) return true;
     return confirm(

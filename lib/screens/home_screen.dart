@@ -942,7 +942,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget get _summary => FilterSummary(
     browser: _browser,
-    total: _results.total,
+    total: _results.months == null ? null : _results.total,
     onClear: _clearFilters,
   );
 

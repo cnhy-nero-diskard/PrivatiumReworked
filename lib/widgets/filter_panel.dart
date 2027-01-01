@@ -260,58 +260,72 @@ class FilterSummary extends StatelessWidget {
 
   final EntryBrowser browser;
 
-  /// How many entries are in view.
-  final int total;
+  /// How many entries are in view. Null while that isn't known yet, so that
+  /// nothing is said that isn't so.
+  final int? total;
   final VoidCallback onClear;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: browser,
-    builder: (context, _) => Container(
-      // As high with a search only as it is with something to press.
-      constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: LayoutBuilder(
-        builder: (context, space) => Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        countOfEntries(total, browser.filter.kind),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    ..._parts(context),
-                  ],
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    // How high the count is, for the room it takes while it isn't known.
+    final countHeight =
+        MediaQuery.textScalerOf(context).scale(style!.fontSize!) *
+        (style.height ?? 1.4);
+    return ListenableBuilder(
+      listenable: browser,
+      builder: (context, _) => Container(
+        // As high with a search only as it is with something to press.
+        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: LayoutBuilder(
+          builder: (context, space) => Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      if (total case final total?)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            countOfEntries(total, browser.filter.kind),
+                            style: style,
+                          ),
+                        )
+                      else
+                        // The room the count takes, so that nothing jumps when
+                        // it is there.
+                        SizedBox(height: countHeight),
+                      const SizedBox(width: 4),
+                      ..._parts(context),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            if (browser.filter.count > 0)
-              // The words would leave no room for what they are about.
-              if (space.maxWidth < MediaQuery.textScalerOf(context).scale(300))
-                IconButton(
-                  tooltip: 'Clear filters',
-                  icon: const Icon(Icons.filter_alt_off_outlined),
-                  onPressed: onClear,
-                )
-              else
-                TextButton(
-                  onPressed: onClear,
-                  child: const Text('Clear filters'),
-                ),
-          ],
+              if (browser.filter.count > 0)
+                // The words would leave no room for what they are about.
+                if (space.maxWidth <
+                    MediaQuery.textScalerOf(context).scale(300))
+                  IconButton(
+                    tooltip: 'Clear filters',
+                    icon: const Icon(Icons.filter_alt_off_outlined),
+                    onPressed: onClear,
+                  )
+                else
+                  TextButton(
+                    onPressed: onClear,
+                    child: const Text('Clear filters'),
+                  ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   List<Widget> _parts(BuildContext context) {
     final filter = browser.filter;

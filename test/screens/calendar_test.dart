@@ -131,6 +131,9 @@ void main() {
     await _openFew(tester);
     await tester.choose(_findDay.first);
     await tester.chooseDay('Tuesday, September 1, 2026, 2 entries');
+    // Until the day is read, no count is said.
+    expect(find.text('No entries'), findsNothing);
+    expect(find.text('2 entries'), findsNothing);
     await tester.seeTitles(['Call home', 'Harbour']);
     expect(find.text('Tuesday, September 1, 2026'), findsOneWidget);
     expect(find.text('2 entries'), findsOneWidget);
@@ -142,6 +145,10 @@ void main() {
     expect(find.text('September 2026'), findsNothing);
 
     await tester.chooseDay('Monday, August 31, 2026, 1 entry');
+    // Again, until Monday is read: nothing is said, not even Tuesday's.
+    expect(find.text('No entries'), findsNothing);
+    expect(find.text('1 entry'), findsNothing);
+    expect(find.text('2 entries'), findsNothing);
     await tester.seeTitles(['Harvest']);
     // An entry is opened from here like from anywhere else.
     await tester.openEntry('Harvest');

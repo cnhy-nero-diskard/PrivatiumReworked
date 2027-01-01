@@ -14,6 +14,7 @@ import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/note_in_front.dart';
 import 'package:privatium/widgets/entry_list.dart';
 import 'package:privatium/widgets/entry_tile.dart';
+import 'package:privatium/widgets/tag_field.dart';
 
 import '../support/journal_app.dart';
 import '../support/rich_text.dart';
@@ -37,6 +38,26 @@ Finder get _inFront =>
     find.ancestor(of: _done, matching: find.byType(EntryScreen));
 Finder get _done => find.widgetWithText(FilledButton, 'Done');
 Finder get _turnInto => find.byTooltip('Turn into an entry');
+
+/// The field for a tag, once the details are open.
+Finder get _tagField => find.descendant(
+  of: find.byType(TagField),
+  matching: find.byType(TextField),
+);
+
+/// The names of the tags [row] has.
+Future<List<String>> _tagNames(
+  TestVault test,
+  WidgetTester tester,
+  EntryRow row,
+) async {
+  final tags = await tester.finish(
+    () => test.database.select(test.database.tags).get(),
+  );
+  return [
+    for (final id in row.tagIds) tags.singleWhere((t) => t.id == id).name,
+  ];
+}
 
 final _sea = EntryContent(
   kind: EntryKind.entry,
@@ -142,6 +163,63 @@ void main() {
           for (final row in await test.rows(tester)) row.title,
         ], unorderedEquals(ways.take(place + 1)));
       }
+    }, variant: _phoneAndMac);
+
+    testWidgets(
+      'keeps a tag that was typed but not added, however it is left',
+      (tester) async {
+        final test = await openJournal(tester);
+        // Enter is left out: it is for the thought, and in the tag field it
+        // adds the tag itself, which is tested with the details.
+        final ways = [
+          for (final way in tester.waysOut.keys)
+            if (way != 'Enter') way,
+        ];
+        for (final (place, way) in ways.indexed) {
+          await tester.createNote();
+          await tester.writeTitle('Note $place');
+          await tester.openDetails();
+          await tester.enterText(_tagField, 'trip$place');
+          await tester.pump();
+          // The thought is saved, so only the tag is still just typed.
+          await tester.see(find.text('Saved'));
+          await tester.waysOut[way]!();
+          await tester.pump();
+          if (_inFront.evaluate().isNotEmpty) {
+            // The suggestions can be in the way of the first try, such as
+            // over Done. Then the way out is taken again.
+            await tester.waysOut[way]!();
+          }
+          await tester.seeClosed();
+          final row = (await test.rows(tester))
+              .singleWhere((row) => row.title == 'Note $place');
+          expect(await _tagNames(test, tester, row), [
+            'trip$place',
+          ], reason: way);
+        }
+      },
+      variant: _phoneAndMac,
+    );
+
+    testWidgets('adds no tag for a blank tag field when it is left', (
+      tester,
+    ) async {
+      final test = await openJournal(tester);
+      await tester.createNote();
+      await tester.writeTitle('No tag');
+      await tester.openDetails();
+      await tester.enterText(_tagField, '  ');
+      await tester.pump();
+      await tester.choose(_done);
+      await tester.seeClosed();
+      final row = await test.row(tester);
+      expect(row.tagIds, isEmpty);
+      expect(
+        await tester.finish(
+          () => test.database.select(test.database.tags).get(),
+        ),
+        isEmpty,
+      );
     }, variant: _phoneAndMac);
 
     testWidgets('leaves nothing if it says nothing', (tester) async {
@@ -427,6 +505,25 @@ void main() {
         expect(find.text('Errands'), findsWidgets);
       }, variant: _phoneAndMac);
     }
+
+    testWidgets(
+      'keeps a tag that was typed but not added, when it becomes an entry',
+      (tester) async {
+        final test = await openJournal(tester);
+        await tester.createNote();
+        await tester.writeTitle('In the hills');
+        await tester.openDetails();
+        await tester.enterText(_tagField, 'travel');
+        await tester.pump();
+        await tester.choose(_turnInto);
+        await tester.seeClosed();
+        await tester.see(find.text('Saved'));
+        final row = await test.row(tester);
+        expect(row.kind, EntryKind.entry);
+        expect(await _tagNames(test, tester, row), ['travel']);
+      },
+      variant: _phoneAndMac,
+    );
 
     testWidgets('while it is still being written', (tester) async {
       final test = await openJournal(tester, {'sea': _sea});

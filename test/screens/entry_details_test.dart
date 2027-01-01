@@ -211,6 +211,32 @@ void main() {
     expect(find.text('#Lake'), findsNothing);
   });
 
+  testWidgets('a tag typed but not added is added when the entry is left', (
+    tester,
+  ) async {
+    final test = await openJournal(tester, {'sea': sea}, (journal) async {
+      await journal.tagNamed('work');
+    });
+    await tester.openEntry('By the sea');
+    await tester.openDetails();
+    await tester.enterText(find.byType(TextField).last, ' WORK ');
+    await tester.pump();
+    await tester.goBack();
+
+    // The tag there is, however it was typed, and not a second one like it.
+    final tags = await tester.finish(
+      () => test.database.select(test.database.tags).get(),
+    );
+    expect(tags, hasLength(1));
+    expect(
+      [
+        for (final id in (await test.row(tester)).tagIds)
+          tags.singleWhere((tag) => tag.id == id).name,
+      ],
+      ['work'],
+    );
+  });
+
   testWidgets('has one of five moods, or none', (tester) async {
     final test = await openJournal(tester, {'sea': sea});
     await tester.openEntry('By the sea');

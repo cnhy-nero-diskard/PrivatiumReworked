@@ -11,11 +11,17 @@ import 'private_text_field.dart';
 class TagField extends StatefulWidget {
   const TagField({
     super.key,
+    required this.controller,
     required this.names,
     required this.known,
     required this.onAdd,
     required this.onRemove,
   });
+
+  /// What was typed for a tag, but not added yet. Kept by the caller, so that
+  /// it is still there when the field is built again in another place, and so
+  /// that the caller can add it before leaving.
+  final TextEditingController controller;
 
   /// The tags the entry has.
   final List<String> names;
@@ -34,12 +40,10 @@ class TagField extends StatefulWidget {
 }
 
 class _TagFieldState extends State<TagField> {
-  final _controller = TextEditingController();
   final _focus = FocusNode();
 
   @override
   void dispose() {
-    _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -68,7 +72,7 @@ class _TagFieldState extends State<TagField> {
   void _add(String name) {
     // Not right now: RawAutocomplete doesn't notice changes while it is telling
     // about a choice, and would suggest the same again later.
-    scheduleMicrotask(_controller.clear);
+    scheduleMicrotask(widget.controller.clear);
     _focus.requestFocus();
     if (!widget.names.contains(name)) widget.onAdd(name);
   }
@@ -90,7 +94,7 @@ class _TagFieldState extends State<TagField> {
         ),
       EscapeToPage(
         child: RawAutocomplete<String>(
-          textEditingController: _controller,
+          textEditingController: widget.controller,
           focusNode: _focus,
           optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
           optionsBuilder: _suggestions,

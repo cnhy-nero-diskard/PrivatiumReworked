@@ -19,6 +19,7 @@ class EntryDetails extends StatefulWidget {
     required this.content,
     required this.folders,
     required this.tagNames,
+    required this.tagText,
     required this.isOpen,
     required this.onOpen,
     required this.onChange,
@@ -27,6 +28,9 @@ class EntryDetails extends StatefulWidget {
     this.isAtBottom = false,
     this.isShort = false,
   });
+
+  /// What was typed for a tag, but not added yet.
+  final TextEditingController tagText;
 
   final EntryContent content;
 
@@ -265,6 +269,7 @@ class _EntryDetailsState extends State<EntryDetails> {
   Widget _tags() {
     final shown = _tagIds;
     return TagField(
+      controller: widget.tagText,
       names: [for (final id in shown) widget.tagNames[id]!],
       known: [...widget.tagNames.values],
       onAdd: widget.onAddTag,

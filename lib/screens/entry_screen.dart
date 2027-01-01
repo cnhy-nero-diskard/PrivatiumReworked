@@ -366,6 +366,8 @@ class _EntryEditorState extends State<_EntryEditor>
   @override
   RichTextController get body => widget.body;
   @override
+  Map<String, String> get knownTagNames => tagNames(widget.tags);
+  @override
   void showElsewhere(EntryVersion? version) =>
       widget.onChangedElsewhere(version);
 
@@ -395,6 +397,7 @@ class _EntryEditorState extends State<_EntryEditor>
 
   void _turnIntoEntry() {
     if (!isNote) return;
+    addTypedTag();
     change((now) => now.copyWith(kind: EntryKind.entry));
     save();
     if (_bodyFocus.hasFocus) return;
@@ -455,6 +458,7 @@ class _EntryEditorState extends State<_EntryEditor>
       onPopInvokedWithResult: (popped, _) {
         if (popped) {
           // For what was typed after canPop was last looked at.
+          addTypedTag();
           save();
         } else if (_isFocusMode) {
           _setFocusMode(false);
@@ -737,11 +741,12 @@ class _EntryEditorState extends State<_EntryEditor>
   );
 
   Widget _details({bool isAtBottom = false, bool isShort = false}) {
-    final names = tagNames(widget.tags);
+    final names = knownTagNames;
     return EntryDetails(
       content: content,
       folders: widget.folders,
       tagNames: names,
+      tagText: tagText,
       isOpen: widget.hasDetails,
       onOpen: widget.onDetails,
       onChange: change,
