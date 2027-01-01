@@ -48,6 +48,6 @@
 
 - [x] 5.1 Review the complete unlock, browse, search, write, capture, settings and lock journey with fictional content on Android and Mac in both themes. Record visual differences from the design and verify fixes on the affected surfaces.
 - [x] 5.2 Check one-handed phone use, landscape with keyboard, 320 by 568 phone and 360 by 400 Mac at double text size, plus live resizing across pane boundaries. Record that all actions remain reachable without clipped content or lost drafts.
-- [x] 5.3 Walk the same journey with TalkBack, VoiceOver, keyboard only, reduced motion and haptics disabled. Confirm focus order, contrast, spoken dates, error announcements and immediate lock concealment across overlays.
+- [x] 5.3 Walk the same journey with TalkBack, keyboard only, reduced motion and haptics disabled. Confirm focus order, contrast, spoken dates, error announcements and immediate lock concealment across overlays. VoiceOver was planned too but not tried, which the owner accepted on 2027-01-01.
 - [x] 5.4 Exercise an existing encrypted test journal offline and after sync, including a formatted legacy note and an interrupted draft. Verify unchanged content, local-only preferences and matching results against the 5,000-entry search baseline.
 - [x] 5.5 Run the README checks including formatting, analysis, the full Flutter test suite and Android and macOS debug builds. Verify debug identities if native projects changed and record results before completion.

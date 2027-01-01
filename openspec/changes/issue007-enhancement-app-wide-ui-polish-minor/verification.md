@@ -404,7 +404,40 @@ No files of the Android or macOS project changed in this phase. The screen tests
 
 ### Not tried
 
-- A real phone, and one with another keyboard than Google's.
-- VoiceOver, as it talks and takes over the keyboard of the Mac it runs on. The tests check what the app tells it.
+- A phone with another keyboard than Google's. A real phone was tried after the review, see below.
+- VoiceOver, as it talks and takes over the keyboard of the Mac it runs on. The tests check what the app tells it. The owner accepted this gap on 2027-01-01.
 - Google Drive, and installing a real update.
 - Release builds. They need the key for signing.
+
+## After the review of the whole change
+
+Recorded on 2027-01-01 at commit `8235e25`. The review of the pull request into `main` (#27) led to five more commits, from `3190981` to `8235e25`. They change what happens to a tag that is typed but not added, how a page is left while another device's change is waiting, what ⌘N and ⌘[ do with the filter drawer and the calendar in front, and the count of entries that aren't read yet or can't be.
+
+### The checks from the README
+
+| Check | Result |
+| --- | --- |
+| `dart format`, `flutter analyze` and `flutter test` | passed on GitHub. 1,638 tests passed, and 1 skipped as before |
+| `flutter build apk --debug` and `flutter build macos --debug` | built on GitHub, with the right ids |
+
+### In the running app
+
+A script drove debug builds with a made-up journal, in an emulator with Android 17 and on macOS, in a copy with an id of its own. It pressed the real Back key on Android, and sent real key events to a window that really changed its size on macOS. A change from another device was put in as sync does it, without a second device.
+
+| Tried | Android | macOS |
+| --- | --- | --- |
+| A tag that is only typed is kept when a note is left | "Done", outside, Back | "Done", outside, ⌘↵, Escape, ⌘[ |
+| The same when a note becomes an entry, and when the app locks with the entry open | Yes | Yes, with ⌘L |
+| One press leaves an entry and a note with a change from another device waiting, and makes no copy | Back and "Done" | ⌘[ for both |
+| Taking a typed tag back shows the other device's version | Yes | Yes |
+| With a full disk, leaving asks first, and staying loses nothing | Yes | Yes |
+| ⌘N closes the filter drawer, and the new entry can be used | | Yes |
+| ⌘[ closes the drawer first, and then the calendar | | Yes |
+| The drawer makes way for the sidebar in a wide window, and stays shut after that | | Yes |
+| No frame says "No entries" for a day that isn't read yet or can't be | Yes | Yes |
+
+If the keyboard is open on Android, the first Back closes that, as in every app. With a tag typed, Escape on macOS and a tap outside on Android took two presses.
+
+### On a real phone
+
+The owner did the two device checks of #27 with the debug build of `8235e25`, about the colors and sizes in both themes and the touch feedback, and said that they look good.
