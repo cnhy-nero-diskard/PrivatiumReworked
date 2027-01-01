@@ -345,6 +345,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _calendar.leaveDay();
   }
 
+  /// Closes the calendar over the list, unless the filter drawer is in front.
+  void _closeCalendar() {
+    if (_closeDrawerIfOpen()) return;
+    _calendar.close();
+  }
+
   void _setFocusMode(bool isOn) => setState(() => _isFocusMode = isOn);
 
   void _openFolders() => _open(FoldersScreen(journal: _journal));
@@ -471,7 +477,9 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_opened != null)
         backKeys: _leaveOpened
       else if (_calendar.day != null)
-        backKeys: _leaveDay,
+        backKeys: _leaveDay
+      else
+        backKeys: _closeCalendar,
     },
     onEscape: _goBack,
     focus: _pageFocus,

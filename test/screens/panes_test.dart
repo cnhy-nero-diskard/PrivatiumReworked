@@ -566,6 +566,38 @@ void main() {
       expect(find.text('Back to all entries'), findsNothing);
     }, variant: _computers);
 
+    testWidgets('⌘[ closes the filter drawer over the plain list', (
+      tester,
+    ) async {
+      await _open(tester, _narrow);
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      expect(_filters, findsNothing);
+      // Nothing behind the drawer was left either.
+      await tester.openRow('Entry 0');
+      await tester.seeOpen('Entry 0');
+    }, variant: _computers);
+
+    testWidgets('⌘[ closes the calendar if no day is chosen', (tester) async {
+      await _open(tester, _narrow);
+      final week = find.byTooltip('Week after');
+      await tester.choose(
+        find.byTooltip('Find a day in September 2026').hitTestable().first,
+      );
+      expect(week, findsOneWidget);
+
+      // The drawer is in front of it, so that goes first.
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      expect(_filters, findsNothing);
+      expect(week, findsOneWidget);
+
+      await tester.command(LogicalKeyboardKey.bracketLeft);
+      expect(week, findsNothing);
+    }, variant: _computers);
+
     testWidgets('the drawer is not back when the window narrows again', (
       tester,
     ) async {

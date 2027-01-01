@@ -386,6 +386,44 @@ void main() {
       expect(find.byType(EntryScreen), findsNothing);
     });
 
+    testWidgets('one Done leaves, with a tag typed that is already there and a '
+        'change from elsewhere waiting', (tester) async {
+      final test = await openJournal(tester, const {}, (journal) async {
+        await journal.saveEntry(
+          'stamps',
+          _stamps.copyWith(tagIds: [await journal.tagNamed('post')]),
+        );
+      }, 1);
+      await tester.openEntry('Buy stamps');
+      await tester.openDetails();
+      // A tag the note already has: typing it adds nothing when leaving,
+      // but emptying the field lets the other version in, if it may show
+      // while the note is being finished.
+      await tester.enterText(_tagField, 'post');
+      await tester.pump();
+      await test.getFromElsewhere(tester, 'stamps', title: 'Buy green stamps');
+      // Long enough for the note to take in what another device did: it
+      // must wait while the tag is only typed.
+      await tester.wait(const Duration(seconds: 1));
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: entryTitle,
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        'Buy stamps',
+      );
+
+      await tester.choose(_done);
+      await tester.seeClosed();
+      final row = await test.row(tester);
+      expect((row.title, row.tagIds.length), ('Buy green stamps', 1));
+    });
+
     testWidgets('has a whole page if it says more, and stays as it is', (
       tester,
     ) async {
@@ -594,6 +632,7 @@ void main() {
       ]) {
         await tester.resize(width, height);
         await tester.command(LogicalKeyboardKey.keyN, shift: true);
+        await tester.see(_done);
         await tester.writeTitle(_thought);
         await tester.openDetails();
         final window = Offset.zero & Size(width, height);

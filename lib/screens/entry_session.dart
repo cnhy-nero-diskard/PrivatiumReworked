@@ -358,11 +358,15 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
 
   /// Shows what another device has made of the entry, if it has changed. If
   /// something is being changed here too, that goes on, and saving it keeps what
-  /// the other one says as a copy.
+  /// the other one says as a copy. While the page is leaving, it does not show
+  /// either: leaving empties the tag field first, and that looks for a change
+  /// from elsewhere right away. Showing it then would put a new editor in the
+  /// old one's place, and the close that follows would find nothing to close.
   Future<void> _follow() async {
     bool isBusy() =>
         !mounted ||
         _askingToDelete ||
+        _leaving != null ||
         _writes > 0 ||
         _wanted != _stored ||
         hasTypedTag;

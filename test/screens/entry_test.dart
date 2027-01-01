@@ -393,6 +393,39 @@ void main() {
       );
     });
 
+    testWidgets('one Back leaves, with a tag typed that is already there and a '
+        'change from elsewhere waiting', (tester) async {
+      final test = await openJournal(tester, const {}, (journal) async {
+        await journal.saveEntry(
+          'sea',
+          sea.copyWith(tagIds: [await journal.tagNamed('travel')]),
+        );
+      }, 1);
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      // A tag the entry already has: typing it adds nothing when leaving,
+      // but emptying the field lets the other version in, if it may show
+      // while the page is leaving.
+      await tester.enterText(field('Add a tag'), 'travel');
+      await test.getFromElsewhere(
+        tester,
+        'sea',
+        title: 'By the lake',
+        text: 'We rowed.',
+      );
+      // Long enough for the page to take in what another device did: it
+      // must wait while the tag is only typed.
+      await tester.wait(const Duration(seconds: 1));
+      expect(find.text('By the sea'), findsOneWidget);
+
+      await tester.goBack();
+      final rows = await test.rows(tester);
+      expect(
+        [for (final row in rows) (row.title, row.bodyText, row.tagIds.length)],
+        [('By the lake', 'We rowed.', 1)],
+      );
+    });
+
     testWidgets('shows every change, also if it was made on this page', (
       tester,
     ) async {
