@@ -406,8 +406,7 @@ No files of the Android or macOS project changed in this phase. The screen tests
 
 - A phone with another keyboard than Google's. A real phone was tried after the review, see below.
 - VoiceOver, as it talks and takes over the keyboard of the Mac it runs on. The tests check what the app tells it. The owner accepted this gap on 2027-01-01.
-- Google Drive, and installing a real update.
-- Release builds. They need the key for signing.
+- Google Drive. An update and release builds were rehearsed after the review, see below.
 
 ## After the review of the whole change
 
@@ -441,3 +440,9 @@ If the keyboard is open on Android, the first Back closes that, as in every app.
 ### On a real phone
 
 The owner did the two device checks of #27 with the debug build of `8235e25`, about the colors and sizes in both themes and the touch feedback, and said that they look good.
+
+### An update from 1.1.1
+
+Rehearsed on 2027-01-01 in an emulator with Android 17, with release builds of 1.1.1 and of this change as 1.2.0, a made-up key, and a folder in place of Google Drive. Both had a package name of their own. Version 1.1.1 wrote a journal with 300 entries, 60 of them quick notes, and synced it. It then found the update, downloaded it and had Android install it. Leaving Android's question counted as a no the first time, as the README says: the journal was locked, nothing was lost, and another try worked.
+
+Version 1.2.0 opened that journal with the same password. All 300 entries and 60 quick notes were there, and the entry that was opened had its text, folder, mood and tag. It said once what is new, synced, and called itself up to date. The app for the Mac wasn't tried as a release build, as that one opens the real journal.
