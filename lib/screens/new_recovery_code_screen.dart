@@ -4,6 +4,7 @@ import '../vault/recovery_code.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
 import '../widgets/narrow_page.dart';
+import '../widgets/one_line.dart';
 import '../widgets/private_text_field.dart';
 import '../widgets/recovery_code_steps.dart';
 
@@ -53,7 +54,8 @@ class _NewRecoveryCodeScreenState extends State<NewRecoveryCodeScreen>
       );
     }
     return NarrowPage(
-      appBar: AppBar(title: const Text('New recovery code')),
+      appBar: AppBar(title: const OneLine('New recovery code')),
+      picture: const PagePicture(Icons.format_list_numbered),
       text:
           'You get 24 new words to write down. The old ones stop working once '
           'you have typed three of the new ones back.',

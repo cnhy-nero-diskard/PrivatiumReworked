@@ -24,32 +24,79 @@ SingleActivator command(LogicalKeyboardKey key, {bool shift = false}) =>
 /// These lock the journal from every page and dialog.
 SingleActivator get lockKeys => command(LogicalKeyboardKey.keyL);
 
-/// The tooltip of a button that [keys] do the same as, such as "Search (⌘F)".
-/// Without the keys where there is nothing to press them on.
-String withKeys(BuildContext context, String label, SingleActivator keys) {
-  if (isTouch(context)) return label;
-  final key = keys.trigger.keyLabel;
-  return _isMac
-      ? '$label (${keys.shift ? '⇧' : ''}⌘$key)'
-      : '$label (Ctrl+${keys.shift ? 'Shift+' : ''}$key)';
+/// These go back from any page, like Escape.
+SingleActivator get backKeys => command(LogicalKeyboardKey.bracketLeft);
+
+SingleActivator get searchKeys => command(LogicalKeyboardKey.keyF);
+SingleActivator get entryKeys => command(LogicalKeyboardKey.keyN);
+SingleActivator get noteKeys => command(LogicalKeyboardKey.keyN, shift: true);
+
+/// These put a quick note in the journal, like Enter.
+SingleActivator get doneKeys => command(LogicalKeyboardKey.enter);
+
+/// These leave the text of an entry for what comes after it, as in other apps.
+/// Tab alone writes something in there.
+const leaveKeys = SingleActivator(LogicalKeyboardKey.tab, control: true);
+
+/// These go into focus mode and out of it.
+SingleActivator get focusKeys => command(LogicalKeyboardKey.keyF, shift: true);
+SingleActivator get settingsKeys => command(LogicalKeyboardKey.comma);
+SingleActivator get syncKeys => command(LogicalKeyboardKey.keyR);
+
+/// These show what all the others are.
+SingleActivator get shortcutsKeys => command(LogicalKeyboardKey.slash);
+
+/// [keys] the way the system writes them, such as "⇧⌘N" or "Ctrl+Shift+N".
+String keysText(SingleActivator keys) {
+  final key = keys.trigger;
+  if (!_isMac) {
+    return [
+      if (keys.control) 'Ctrl',
+      if (keys.shift) 'Shift',
+      _arrows[key] ?? key.keyLabel,
+    ].join('+');
+  }
+  final name = switch (key) {
+    // Not ↩, which a Mac shows as a colored picture.
+    LogicalKeyboardKey.enter => '↵',
+    LogicalKeyboardKey.escape => 'Esc',
+    _ => _arrows[key] ?? key.keyLabel,
+  };
+  return [
+    if (keys.control) '⌃',
+    if (keys.shift) '⇧',
+    if (keys.meta) '⌘',
+    name,
+  ].join();
 }
 
-/// Opens [page] in front of this one. Escape goes back from it, like the arrow
-/// at its top.
-Future<void> openPage(BuildContext context, Widget page) =>
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) {
-          // This asks the page first, which may have something to save.
-          void goBack() => Navigator.of(context).maybePop();
-          return PageKeys(
-            keys: {command(LogicalKeyboardKey.bracketLeft): goBack},
-            onEscape: goBack,
-            child: page,
-          );
-        },
-      ),
-    );
+final _arrows = {
+  LogicalKeyboardKey.arrowUp: '↑',
+  LogicalKeyboardKey.arrowDown: '↓',
+};
+
+/// The tooltip of a button that [keys] do the same as, such as "Search (⌘F)".
+/// Without the keys where there is nothing to press them on.
+String withKeys(BuildContext context, String label, SingleActivator keys) =>
+    isTouch(context) ? label : '$label (${keysText(keys)})';
+
+/// Opens [page] in front of this one, or in its place if it [replaces] that.
+/// Escape goes back from it, like the arrow at its top.
+Future<void> openPage(
+  BuildContext context,
+  Widget page, {
+  bool replaces = false,
+}) {
+  final route = MaterialPageRoute<void>(
+    builder: (context) {
+      // This asks the page first, which may have something to save.
+      void goBack() => Navigator.of(context).maybePop();
+      return PageKeys(keys: {backKeys: goBack}, onEscape: goBack, child: page);
+    },
+  );
+  final navigator = Navigator.of(context);
+  return replaces ? navigator.pushReplacement(route) : navigator.push(route);
+}
 
 /// The [keys] that work anywhere on a page, whatever has the focus.
 class PageKeys extends StatelessWidget {
@@ -109,8 +156,12 @@ class PageKeys extends StatelessWidget {
 /// Goes around what gets Escape first and may pass it on, such as a text field.
 /// If nothing else wants it then, it is for the [PageKeys].
 class EscapeToPage extends StatelessWidget {
-  const EscapeToPage({super.key, required this.child});
+  const EscapeToPage({super.key, this.endLetter, required this.child});
 
+  /// Ends a letter that is only half typed, such as the accent of an é, and says
+  /// whether there was one. Escape was for that then: a Mac passes it on all the
+  /// same.
+  final bool Function()? endLetter;
   final Widget child;
 
   @override
@@ -118,6 +169,7 @@ class EscapeToPage extends StatelessWidget {
     actions: {
       DismissIntent: CallbackAction<DismissIntent>(
         onInvoke: (intent) {
+          if (_isMac && (endLetter?.call() ?? false)) return null;
           if (PageKeys._isWanted(context)) {
             return Actions.invoke(context, intent);
           }

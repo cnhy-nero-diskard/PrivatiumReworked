@@ -13,12 +13,14 @@ import 'package:privatium/data/journal.dart';
 import 'package:privatium/screens/entry_screen.dart';
 import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/updates/app_installer.dart';
+import 'package:privatium/sync/storage.dart';
 import 'package:privatium/updates/changelog.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
 import 'package:privatium/widgets/page_keys.dart';
 import 'package:privatium/widgets/private_text_field.dart';
+import 'package:privatium/widgets/status_card.dart';
 import 'package:privatium/widgets/update_status.dart';
 
 import '../support/import_app.dart';
@@ -295,6 +297,63 @@ void main() {
     expect(test.updater.isWanted, isFalse);
   }, variant: _mac);
 
+  testWidgets('what is not saved comes first, then sync, then the rest', (
+    tester,
+  ) async {
+    final test = await tester.openApp(seen: '1.0.1');
+    await tester.send(test);
+    await tester.openEntry('An entry');
+    await fillDisk(tester, test);
+    await tester.enterText(find.byType(EditableText).first, 'Another title');
+    await tester.see(find.text('Not saved'));
+    await tester.finish(test.vault.lock);
+    // The next version again, as an update that was put off is not offered.
+    await tester.finish(() async {
+      await test.vault.unlockWithRecoveryCode(test.recoveryCode);
+      await test.database.writeMeta('update.seen', '1.0.1');
+      await test.vault.lock();
+    });
+    test.account.before = (_) =>
+        throw const StorageException(StorageProblem.full);
+    await tester.finish(
+      () => test.vault.unlockWithRecoveryCode(test.recoveryCode),
+    );
+    const titles = [
+      "Your last changes still aren't saved",
+      "Couldn't sync",
+      'Privatium is now version 1.1.0',
+      'Version 1.2.0 is available',
+      'Forgot your password?',
+      'Unlock with fingerprint or face?',
+    ];
+    for (final title in titles) {
+      await tester.see(find.text(title, skipOffstage: false));
+    }
+    await tester.pumpAndSettle();
+    final places = [
+      for (final title in titles)
+        tester.getTopLeft(find.text(title, skipOffstage: false)).dy,
+    ];
+    expect(places, [...places]..sort());
+    // None of them is in front of the page.
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(newEntry, findsOneWidget);
+
+    // Each can be dealt with, and the others stay.
+    await tester.scrollAndTap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(find.text(titles[3], skipOffstage: false), findsNothing);
+    await tester.scrollAndTap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text(titles[2], skipOffstage: false), findsNothing);
+    expect(find.text(titles[0], skipOffstage: false), findsOneWidget);
+    await emptyDisk(tester, test);
+    await tester.scrollAndTap(find.text(titles[0]));
+    await tester.see(find.text('Your last changes are saved now'));
+    expect(find.text("Couldn't sync"), findsOneWidget);
+  });
+
   group('after an update', () {
     testWidgets('the home page says once what is new', (tester) async {
       final test = await tester.openApp(seen: '1.0.1');
@@ -458,6 +517,45 @@ void main() {
       ]);
     });
 
+    testWidgets('what is left of it can go on later, or not', (tester) async {
+      final test = await tester.openApp();
+      await tester.send(test);
+      // The journal locks, and then there is no connection for a while.
+      await tester.begin(test);
+      test.account.isOffline = true;
+      await tester.lockAndUnlock(test);
+      test.account.beforePart = null;
+      const incomplete = "Version 1.2.0 isn't all here yet";
+      expect(
+        find.descendant(of: _card, matching: find.text(incomplete)),
+        findsOneWidget,
+      );
+      await tester.choose(find.text('Show'));
+      Status status() =>
+          tester.widget<StatusCard>(find.byType(StatusCard)).status;
+      expect(find.text(incomplete), findsOneWidget);
+      expect(find.textContaining('What has arrived is kept'), findsOneWidget);
+      expect(status(), Status.idle);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(_update, findsNothing);
+
+      await tester.tap(find.text('Resume'));
+      await tester.see(find.textContaining("Google Drive can't be reached"));
+      await tester.pumpAndSettle();
+      expect(status(), Status.failed);
+      expect(find.text(incomplete), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.see(_update);
+      await tester.pumpAndSettle();
+      expect(status(), Status.idle);
+      expect(_offer, findsOneWidget);
+      expect(find.text('Resume'), findsNothing);
+      expect(test.updater.isWanted, isFalse);
+      expect(test.installer.calls, isEmpty);
+    });
+
     testWidgets('it does not begin if this Android is too old', (tester) async {
       final test = await tester.openApp();
       test.account.folder.putUpdate(test.vault.sealer, android: 37);
@@ -557,7 +655,11 @@ void main() {
       final held = await tester.begin(test);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       held.complete();
-      await tester.until(() => test.updater.isReady, reason: 'for all of it');
+      // It is ready a moment before the download has ended.
+      await tester.until(
+        () => test.updater.isReady && !test.updater.isDownloading,
+        reason: 'for all of it',
+      );
       await tester.wait(const Duration(seconds: 1));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.wait(const Duration(seconds: 1));
@@ -579,9 +681,9 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(test.installer.calls, ['prepare 5']);
       release();
-      await tester.finish(() => holding);
+      await tester.finish(() => holding, step: Duration.zero);
 
-      final left = await tester.left(test);
+      final left = await tester.left(test, step: Duration.zero);
       expect(test.installer.calls, ['prepare 5', 'commit 1']);
       expect(test.account.folder.ops.length, greaterThan(sent));
       await tester.runAsync(() async {
@@ -622,6 +724,34 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Try again'), findsOneWidget);
+    });
+
+    testWidgets('nothing is, until an entry and a note in front of it are '
+        'saved', (tester) async {
+      final test = await openReady(tester);
+      await write(tester);
+      await tester.choose(newNote);
+      await tester.writeTitle('Buy stamps');
+      await fillDisk(tester, test, alsoForNew: true);
+      await tester.finish(test.updater.install);
+      await tester.pumpAndSettle();
+      expect(test.installer.calls, ['prepare 5', 'give up']);
+      expect(test.vault.status, VaultStatus.unlocked);
+      expect(find.byType(EntryScreen), findsNWidgets(2));
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Not saved'), findsNWidgets(2));
+
+      await emptyDisk(tester, test);
+      unawaited(test.updater.install());
+      final left = await tester.left(test);
+      expect(test.installer.calls.last, startsWith('commit'));
+      final titles = await tester.runAsync(() async {
+        await left.unlockWithPassword(testPassword);
+        final rows = await left.database.select(left.database.entries).get();
+        await left.lock();
+        return [for (final row in rows) row.title];
+      });
+      expect(titles, unorderedEquals(['Another title', 'Buy stamps']));
     });
 
     testWidgets('it stays locked for who has pressed the keys', (tester) async {
@@ -923,6 +1053,10 @@ void main() {
       };
       await tester.tap(send());
       await tester.see(find.text('Sent 0.0 MB of 0.0 MB'));
+      expect(
+        tester.widget<StatusCard>(find.byType(StatusCard)).status,
+        Status.working,
+      );
       // Nobody leaves by mistake.
       await tester.tap(find.byType(BackButton));
       await tester.pump(const Duration(seconds: 1));
@@ -945,6 +1079,10 @@ void main() {
       test.account.beforePart = (_, at) => test.account.isOffline = at == 5000;
       await tester.tap(send());
       await tester.see(find.textContaining("Google Drive can't be reached"));
+      expect(
+        tester.widget<StatusCard>(find.byType(StatusCard)).status,
+        Status.failed,
+      );
       expect(updates(test), isEmpty);
       test.account
         ..beforePart = null
@@ -1068,7 +1206,7 @@ void main() {
           100,
           scrollable: find.byType(Scrollable).last,
         );
-        await tester.drag(find.byType(ListView), const Offset(0, -1000));
+        await tester.drag(find.byType(Scrollable).last, const Offset(0, -1000));
         await tester.pumpAndSettle();
         expect(find.text('Import'), findsOneWidget);
         expect(find.text('Send update'), findsNothing);

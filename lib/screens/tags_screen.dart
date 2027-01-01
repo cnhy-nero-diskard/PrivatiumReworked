@@ -20,21 +20,17 @@ class TagsScreen extends StatefulWidget {
 class _TagsScreenState extends State<TagsScreen> with ActionState {
   late final _tags = widget.journal.watchTags();
 
-  Future<void> _add() => showDialog<void>(
-    context: context,
-    builder: (_) => NameDialog(
-      title: 'New tag',
-      onSave: (name, _) => widget.journal.tagNamed(name),
-    ),
+  Future<void> _add() => askForName(
+    context,
+    title: 'New tag',
+    onSave: (name, _) => widget.journal.tagNamed(name),
   );
 
-  Future<void> _rename(TagRow tag) => showDialog<void>(
-    context: context,
-    builder: (_) => NameDialog(
-      title: 'Rename tag',
-      name: tag.name,
-      onSave: (name, _) => widget.journal.renameTag(tag.id, name),
-    ),
+  Future<void> _rename(TagRow tag) => askForName(
+    context,
+    title: 'Rename tag',
+    name: tag.name,
+    onSave: (name, _) => widget.journal.renameTag(tag.id, name),
   );
 
   Future<void> _delete(TagWithCount item) async {
@@ -42,10 +38,11 @@ class _TagsScreenState extends State<TagsScreen> with ActionState {
       context,
       title: 'Delete the tag “${item.tag.name}”?',
       text: item.entryCount == 0
-          ? null
-          : 'It will be taken off ${countOfEntries(item.entryCount)}, which stay in '
-                'your journal.',
+          ? 'No entry has it.'
+          : 'It will be taken off ${countOfEntries(item.entryCount)}, which '
+                '${item.entryCount == 1 ? 'stays' : 'stay'} in your journal.',
       yes: 'Delete',
+      isDestructive: true,
     );
     if (sure) await run(() => widget.journal.deleteTag(item.tag.id));
   }
@@ -59,7 +56,9 @@ class _TagsScreenState extends State<TagsScreen> with ActionState {
     child: Watched(
       _tags,
       builder: (context, tags) => NamedList(
-        empty: 'No tags yet. You can also add them while you write.',
+        icon: const Icon(Icons.label_outline),
+        empty: 'No tags yet',
+        purpose: 'You can also add them while you write.',
         children: [
           for (final item in tags)
             NamedTile(

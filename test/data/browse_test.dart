@@ -79,6 +79,9 @@ void main() {
     for (final entry in await list(filter, limit: limit)) _marked(entry.title),
   ];
 
+  Future<Map<Day, int>> days(EntryFilter filter, Day first, Day last) =>
+      journal.watchDays(filter, first: first, last: last).first;
+
   /// The titles that [words] find, without what is marked in them.
   Future<List<String>> found(String words) async => [
     for (final title in await titles(EntryFilter(words: words)))
@@ -252,6 +255,7 @@ void main() {
       }
 
       var found = 0;
+      var foundDays = 0;
       for (var tries = 0; tries < 500; tries++) {
         final filter = EntryFilter(
           words: maybe(() => one(['s', 'sea', 'wi te', 'salt tea se'])) ?? '',
@@ -290,8 +294,112 @@ void main() {
           ],
         );
         found += listed.length;
+
+        // The calendar goes by the same rules, for the days that it shows.
+        final [first, last] = [someDay(), someDay()]..sort();
+        final sizes = <Day, int>{};
+        for (final (_, EntryContent(:day)) in expected) {
+          if (day.compareTo(first) < 0 || day.compareTo(last) > 0) continue;
+          sizes[day] = (sizes[day] ?? 0) + 1;
+        }
+        expect(await days(filter, first, last), sizes);
+        foundDays += sizes.length;
       }
       expect(found, greaterThan(500), reason: 'most of them find something');
+      expect(foundDays, greaterThan(500));
+    });
+  });
+
+  group('the days with something on them', () {
+    test('are found by the very same rules as the list', () {
+      final queries = File('lib/data/journal.drift').readAsStringSync();
+      String rules(String after, String before) {
+        final start = queries.indexOf(after) + after.length;
+        return queries
+            .substring(start, queries.indexOf(before, start))
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+      }
+
+      final list = rules('FROM entries AS entry\n  WHERE', '),\nmonths AS');
+      expect(list, startsWith('entry.deleted_hlc IS NULL AND'));
+      expect(
+        rules('BETWEEN :from AND :until\n  AND', 'GROUP BY entry.entry_date;'),
+        list,
+      );
+    });
+
+    test('are as many as asked for, however far down the list', () async {
+      await fillJournal(database, count: 400);
+      final all = await list(const EntryFilter(), limit: 1000);
+      for (final filter in [
+        const EntryFilter(),
+        const EntryFilter(kind: EntryKind.quickNote),
+        const EntryFilter(words: 't', folderId: 'folder1'),
+        const EntryFilter(tagIds: {'tag1'}),
+      ]) {
+        final matching = await list(filter, limit: 1000);
+        // Past the first 100, which is all that the list reads by itself.
+        for (final first in [all[150].entryDate, all.last.entryDate]) {
+          final last = Day.of(
+            DateTime(first.year, first.month, first.day + 27),
+          );
+          final sizes = <Day, int>{};
+          for (final EntryListItem(entryDate: day) in matching) {
+            if (day.compareTo(first) < 0 || day.compareTo(last) > 0) continue;
+            sizes[day] = (sizes[day] ?? 0) + 1;
+          }
+          expect(await days(filter, first, last), sizes, reason: '$first');
+        }
+      }
+    });
+
+    test(
+      'include the first and the last, and only what is not deleted',
+      () async {
+        final days = [
+          for (final day in [30, 31]) Day(2026, 8, day),
+          const Day(2026, 9, 1),
+        ];
+        for (final day in days) {
+          await save(_entry('$day', day: day));
+        }
+        await journal.deleteEntry(await save(_entry('gone', day: days.first)));
+        Future<Map<Day, int>> between(Day first, Day last) => journal
+            .watchDays(const EntryFilter(), first: first, last: last)
+            .first;
+
+        expect(await between(days.first, days.last), {
+          for (final day in days) day: 1,
+        });
+        expect(await between(days[1], days[1]), {days[1]: 1});
+        expect(await between(days.last.next, days.last.next), isEmpty);
+      },
+    );
+
+    test('follow every change', () async {
+      final seen = <Map<Day, int>>[];
+      final watching = journal
+          .watchDays(
+            const EntryFilter(words: 'tea'),
+            first: _today,
+            last: _today.next,
+          )
+          .listen(seen.add);
+      addTearDown(watching.cancel);
+      await pumpEventQueue();
+      final id = await save(_entry('Tea'));
+      await pumpEventQueue();
+      await journal.saveEntry(id, _entry('Tea', day: _today.next));
+      await pumpEventQueue();
+      await journal.saveEntry(id, _entry('Rum', day: _today.next));
+      await pumpEventQueue();
+      expect(seen, [
+        <Day, int>{},
+        {_today: 1},
+        {_today.next: 1},
+        <Day, int>{},
+      ]);
     });
   });
 
@@ -527,6 +635,36 @@ void main() {
       );
       expect(await journal.watchEntries(filter, limit: 100).first, isNotEmpty);
       expect(await time(filter), lessThan(limit));
+    });
+
+    test('so do the days of the calendar', () async {
+      for (final filter in [
+        const EntryFilter(),
+        const EntryFilter(words: 's'),
+        EntryFilter(
+          words: 's t',
+          kind: EntryKind.entry,
+          folderId: 'folder1',
+          tagIds: const {'tag1'},
+          moods: {...Mood.values},
+          firstDay: const Day(2000, 1, 1),
+          lastDay: const Day(2027, 1, 1),
+        ),
+      ]) {
+        final times = <Duration>[];
+        for (var tries = 0; tries < 5; tries++) {
+          final watch = Stopwatch()..start();
+          await journal
+              .watchDays(
+                filter,
+                first: Day(2020 - tries, 3, 1),
+                last: Day(2020 - tries, 3, 7),
+              )
+              .first;
+          times.add(watch.elapsed);
+        }
+        expect((times..sort()).first, lessThan(limit), reason: filter.words);
+      }
     });
 
     test('so does the list without a search, however far down', () async {

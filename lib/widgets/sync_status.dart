@@ -7,6 +7,7 @@ import '../sync/sync.dart';
 import '../sync/sync_engine.dart';
 import 'action_state.dart';
 import 'dates.dart';
+import 'progress.dart';
 
 /// What sync is doing, or how the last one went, in a few words.
 String syncStatus(BuildContext context, Sync sync) {
@@ -17,10 +18,7 @@ String syncStatus(BuildContext context, Sync sync) {
         : 'Getting changes: $percent%';
   }
   if (sync.isRunning) return 'Syncing…';
-  final last = switch (sync.lastDone) {
-    null => 'Not synced yet',
-    final time => 'Synced ${_timeText(context, time.toLocal())}',
-  };
+  final last = lastSync(context, sync);
   return switch (sync.failure) {
     null => last,
     final failure when _isOffline(failure) =>
@@ -28,6 +26,12 @@ String syncStatus(BuildContext context, Sync sync) {
     _ => "Couldn't sync. $last",
   };
 }
+
+/// When everything was the same on this device and in the shared folder.
+String lastSync(BuildContext context, Sync sync) => switch (sync.lastDone) {
+  null => 'Not synced yet',
+  final time => 'Synced ${_timeText(context, time.toLocal())}',
+};
 
 /// Such as "at 10:12 AM", with the day in front if that isn't today.
 String _timeText(BuildContext context, DateTime time) {
@@ -116,15 +120,9 @@ class SyncIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => sync.isRunning
-      ? const SizedBox.square(
-          dimension: 24,
-          child: Padding(
-            padding: EdgeInsets.all(2),
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              semanticsLabel: 'Syncing',
-            ),
-          ),
+      ? const Padding(
+          padding: EdgeInsets.all(2),
+          child: WorkingIcon(label: 'Syncing'),
         )
       : Icon(sync.failure == null ? Icons.sync : Icons.sync_problem);
 }

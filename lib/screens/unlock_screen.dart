@@ -7,7 +7,9 @@ import '../updates/updater.dart';
 import '../vault/recovery_code.dart';
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
+import '../widgets/app_mark.dart';
 import '../widgets/biometrics.dart';
+import '../widgets/callout.dart';
 import '../widgets/narrow_page.dart';
 import '../widgets/password_or_code.dart';
 import '../widgets/update_status.dart';
@@ -82,16 +84,19 @@ class _UnlockScreenState extends State<UnlockScreen>
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.updater,
     builder: (context, _) => NarrowPage(
+      picture: const AppMark(),
       title: 'Your journal is locked',
       text: forgotPassword
-          ? 'Type the 24 words of your recovery code, in order.'
+          ? 'Type the 24 words of your recovery code, in order. If you have '
+                'replaced the code, use the last one you confirmed. Once your '
+                'journal is open, you can choose a new password.'
           : null,
       children: [
         ..._aboutUpdate,
         secretField(autofocus: !_promptAtOnce),
         if (problem case final problem?) ...[
           ProblemText(problem),
-          if (_isTooNew) Text(updateByHand),
+          if (_isTooNew) Callout(updateByHand),
         ],
         ActionButton(label: 'Unlock', busy: busy, onPressed: open),
         if (widget.vault.biometricsOn)
@@ -112,10 +117,11 @@ class _UnlockScreenState extends State<UnlockScreen>
       return [
         // Android takes its question away if someone goes elsewhere meanwhile,
         // and doesn't say so.
-        Text(
+        Callout(
           'Android asks whether to install version $version. When that is done, '
           'open Privatium again. If the question is gone, or you have changed '
           'your mind, just unlock your journal. Then nothing is installed.',
+          icon: Icons.system_update,
         ),
       ];
     }
@@ -123,7 +129,7 @@ class _UnlockScreenState extends State<UnlockScreen>
     if (problem == null) return const [];
     return [
       ProblemText(updateProblem(problem)!),
-      if (isUpToHand(problem)) Text(updateByHand),
+      if (isUpToHand(problem)) Callout(updateByHand),
     ];
   }
 }

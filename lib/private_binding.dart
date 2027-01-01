@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'widgets/motion.dart';
+
 /// Connects the app to the platform. On the way, it asks the keyboard not to
 /// learn from anything that is typed, and keeps that out of the device's log.
 ///
@@ -23,6 +25,11 @@ class PrivateBinding extends WidgetsFlutterBinding {
       return true;
     };
   }
+
+  /// Also what macOS says about it, which Flutter doesn't ask.
+  @override
+  bool get disableAnimations =>
+      super.disableAnimations || macReducesMotion.value;
 
   static void _log(Object error, StackTrace? stack) =>
       debugPrint('${error.runtimeType}\n${stack ?? ''}');

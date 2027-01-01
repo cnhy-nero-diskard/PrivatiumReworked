@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../vault/vault.dart';
 import 'action_state.dart';
+import 'notice_card.dart';
 
 /// What people call it on this kind of device.
 String get biometricsName => defaultTargetPlatform == TargetPlatform.macOS
@@ -48,32 +49,18 @@ class _BiometricOfferState extends State<BiometricOffer> {
   @override
   Widget build(BuildContext context) {
     if (!_offer || widget.vault.biometricsOn) return const SizedBox.shrink();
-    return Card.outlined(
+    return NoticeCard(
+      title: 'Unlock with $biometricsName?',
+      picture: Icons.fingerprint,
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Text(
-              'Unlock with $biometricsName?',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const Text('Your password keeps working too.'),
-            OverflowBar(
-              spacing: 8,
-              children: [
-                FilledButton.tonal(
-                  onPressed: widget.onTurnOn,
-                  child: const Text('Turn on'),
-                ),
-                TextButton(onPressed: _decline, child: const Text('Not now')),
-              ],
-            ),
-          ],
+      actions: [
+        FilledButton.tonal(
+          onPressed: widget.onTurnOn,
+          child: const Text('Turn on'),
         ),
-      ),
+        TextButton(onPressed: _decline, child: const Text('Not now')),
+      ],
+      children: const [Text('Your password keeps working too.')],
     );
   }
 }
@@ -114,6 +101,7 @@ class _BiometricSwitchState extends State<BiometricSwitch> with ActionState {
   Widget build(BuildContext context) {
     final on = widget.vault.biometricsOn;
     return SwitchListTile(
+      secondary: const Icon(Icons.fingerprint),
       title: Text('Unlock with $biometricsName'),
       subtitle: switch (problem) {
         final problem? => ProblemText(problem),

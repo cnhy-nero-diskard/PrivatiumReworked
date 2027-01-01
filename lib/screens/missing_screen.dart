@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../vault/vault.dart';
 import '../widgets/action_state.dart';
+import '../widgets/callout.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/narrow_page.dart';
 
@@ -33,13 +34,14 @@ class _MissingScreenState extends State<MissingScreen> with ActionState {
 
   @override
   Widget build(BuildContext context) => NarrowPage(
+    picture: const PagePicture(Icons.search_off, isProblem: true),
     title: 'Your journal is missing',
     text:
         'The file with your entries is gone from this device, or there is '
         'nothing in it. Nothing has been put in its place. If you have a copy '
         'of the file, such as in a backup, put it here and try again:',
     children: [
-      Text(widget.vault.journalPath),
+      Callout(widget.vault.journalPath, icon: Icons.folder_outlined),
       if (problem case final problem?) ProblemText(problem),
       ActionButton(
         label: 'Try again',

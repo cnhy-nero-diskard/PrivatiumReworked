@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../updates/updater.dart';
 import '../widgets/action_state.dart';
 import '../widgets/dialogs.dart';
-import '../widgets/narrow_page.dart';
+import '../widgets/list_page.dart';
+import '../widgets/progress.dart';
 import '../widgets/quit_guard.dart';
 import '../widgets/screen.dart';
+import '../widgets/section.dart';
+import '../widgets/status_card.dart';
 import '../widgets/update_status.dart';
 
 /// What there is to know about a newer version of the app, and how to get it.
@@ -94,7 +97,8 @@ class _UpdateScreenState extends State<UpdateScreen> {
           'versions of itself, and Android still asks before each one.';
     }
     if (_updater.isWanted) {
-      return 'The rest comes after the next sync, or when you try again.';
+      return 'What has arrived is kept. The rest comes after the next sync, or '
+          'when you go on with it here.';
     }
     if (_updater.isReady) {
       return 'Android asks before it installs the update. Your journal is saved '
@@ -106,64 +110,105 @@ class _UpdateScreenState extends State<UpdateScreen> {
     ].join(' ');
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final heading = Theme.of(context).textTheme.titleMedium;
-    return ListenableBuilder(
-      listenable: _updater,
-      builder: (context, _) => NarrowPage(
-        appBar: AppBar(title: const Text('Update')),
-        title: updateStatus(_updater),
-        text: _text,
-        children: [
-          if (canGetUpdates && _updater.update != null) ..._steps,
-          if (_updater.update case final update?
-              when update.news.isNotEmpty) ...[
-            Text("What's new", style: heading),
-            Text(update.news),
-          ],
-          Text('How to update by hand', style: heading),
-          Text(updateByHand),
-        ],
-      ),
-    );
+  /// Why the update isn't here yet or wasn't installed. While something goes on,
+  /// that is old news.
+  String? get _problem =>
+      _updater.update == null ||
+          _updater.installing != null ||
+          _updater.isDownloading ||
+          _updater.needsPermission
+      ? null
+      : switch (_updater.problem) {
+          final error? => updateProblem(error),
+          null => null,
+        };
+
+  (Status, IconData) get _status {
+    if (!_updater.isConnected) return (Status.unavailable, Icons.sync_disabled);
+    if (_updater.installing != null) {
+      return (Status.working, Icons.system_update);
+    }
+    if (_updater.update == null) {
+      if (_updater.isUnreadable) return (Status.failed, Icons.error_outline);
+      return _updater.isBehind
+          ? (Status.idle, Icons.new_releases_outlined)
+          : (Status.done, Icons.check_circle_outline);
+    }
+    if (_updater.isDownloading) return (Status.working, Icons.downloading);
+    if (_problem != null) return (Status.failed, Icons.error_outline);
+    if (_updater.isReady) return (Status.done, Icons.download_done);
+    if (_updater.isWanted) return (Status.idle, Icons.pause_circle_outline);
+    return (Status.idle, Icons.new_releases_outlined);
   }
 
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _updater,
+    builder: (context, _) {
+      final (status, icon) = _status;
+      final hasSteps = canGetUpdates && _updater.update != null;
+      return ListPage(
+        title: 'Update',
+        children: [
+          StatusCard(
+            status: status,
+            icon: icon,
+            title: updateStatus(_updater),
+            actions: hasSteps ? _actions : const [],
+            children: [
+              if (_problem case final problem? when hasSteps)
+                ProblemText(problem),
+              Text(_text),
+              if (hasSteps && _updater.installing != null)
+                const WorkingBar(label: 'Installing')
+              else if (hasSteps && _updater.isDownloading)
+                UpdateProgress(
+                  update: _updater.update!,
+                  arrived: _updater.arrived,
+                ),
+              if (_unsaved case final problem?
+                  when hasSteps && _updater.needsPermission)
+                ProblemText(problem),
+            ],
+          ),
+          if (_updater.update case final update? when update.news.isNotEmpty)
+            Section(title: "What's new", children: [Text(update.news)]),
+          Section(
+            title: 'How to update by hand',
+            children: [Text(updateByHand)],
+          ),
+        ],
+      );
+    },
+  );
+
   /// What there is to press.
-  List<Widget> get _steps {
-    if (_updater.installing != null) return const [LinearProgressIndicator()];
-    if (_updater.isDownloading) {
-      return [
-        UpdateProgress(update: _updater.update!, arrived: _updater.arrived),
-        OutlinedButton(onPressed: _updater.cancel, child: const Text('Cancel')),
-      ];
-    }
+  List<Widget> get _actions {
+    if (_updater.installing != null) return const [];
+    final cancel = TextButton(
+      onPressed: _updater.cancel,
+      child: const Text('Cancel'),
+    );
+    if (_updater.isDownloading) return [cancel];
     if (_updater.needsPermission) {
       return [
-        if (_unsaved case final problem?) ProblemText(problem),
         FilledButton(
           onPressed: _openSetting,
           child: const Text('Open the setting'),
         ),
       ];
     }
-    final problem = switch (_updater.problem) {
-      final error? => updateProblem(error),
-      null => null,
-    };
     return [
-      if (problem != null) ProblemText(problem),
       FilledButton(
         onPressed: _updater.isReady ? _updater.install : _updater.download,
         child: Text(switch (_updater) {
-          _ when problem != null => 'Try again',
+          _ when _problem != null => 'Try again',
           Updater(isReady: true) => 'Install',
-          Updater(isWanted: true) => 'Try again',
+          Updater(isWanted: true) => 'Resume',
           _ => 'Update',
         }),
       ),
-      if (_updater.isWanted)
-        TextButton(onPressed: _updater.cancel, child: const Text('Cancel')),
+      if (_updater.isWanted) cancel,
     ];
   }
 }

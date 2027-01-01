@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/vault/recovery_code.dart';
 import 'package:privatium/vault/vault.dart';
+import 'package:privatium/widgets/app_mark.dart';
 
 import '../support/test_vault.dart';
 
@@ -43,6 +44,38 @@ void main() {
       );
     });
     expect(test.vault.status, VaultStatus.unlocked);
+  });
+
+  testWidgets('says how far someone is, and what the words are for', (
+    tester,
+  ) async {
+    await tester.pumpApp(await TestVault.empty(tester));
+    expect(find.text('Step 1 of 3: Password'), findsOneWidget);
+    expect(find.byType(AppMark), findsOneWidget);
+
+    await tester.type('New password', testPassword);
+    await tester.type('Repeat new password', testPassword);
+    await tester.scrollAndTap(find.text('Continue'));
+    await tester.see(find.text('Step 2 of 3: Recovery code'));
+    // In two columns, from the top to the bottom.
+    final places = [
+      for (var number = 1; number <= 24; number++)
+        tester.getTopLeft(find.textContaining(RegExp('^$number\\. '))),
+    ];
+    for (final (place, at) in places.indexed.skip(1)) {
+      final before = places[place - 1];
+      expect(place == 12 ? at.dx > before.dx : at.dy > before.dy, isTrue);
+    }
+    // The warning comes before the button to go on.
+    expect(
+      tester.getTopLeft(find.textContaining('nobody can read')).dy,
+      lessThan(tester.getTopLeft(find.text("I've written them down")).dy),
+    );
+
+    await tester.scrollAndTap(find.text("I've written them down"));
+    await tester.see(find.text('Step 3 of 3: Three words'));
+    await tester.scrollAndTap(find.text('Show the words again'));
+    await tester.see(find.text('Step 2 of 3: Recovery code'));
   });
 
   testWidgets('refuses a short password and one that was mistyped', (
@@ -122,6 +155,8 @@ void main() {
     // This is what auto-lock does.
     await tester.finish(test.vault.lock);
     await tester.see(find.textContaining('you were away for a while'));
+    expect(find.textContaining('throw them away'), findsOneWidget);
+    expect(find.text('Step 1 of 3: Password'), findsOneWidget);
     expect(tester.shownWords, isEmpty);
     expect(test.folder.listSync(), isEmpty);
 

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/data/columns.dart';
@@ -7,9 +9,13 @@ import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/data/journal.dart';
 import 'package:privatium/data/journal_database.dart';
+import 'package:privatium/screens/entry_screen.dart';
+import 'package:privatium/screens/unlock_screen.dart';
 import 'package:privatium/vault/auto_lock.dart';
+import 'package:privatium/vault/drafts.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/vault/vault_crypto.dart';
+import 'package:privatium/widgets/progress.dart';
 
 import '../support/fake_biometric_seal.dart';
 import '../support/journal_app.dart';
@@ -77,9 +83,6 @@ void main() {
     await tester.finish(() => test.vault.unlockWithPassword(testPassword));
     await tester.pump();
   }
-
-  Future<void> emptyDisk(WidgetTester tester, TestVault test) =>
-      tester.finish(() => test.database.customStatement('DROP TRIGGER full'));
 
   testWidgets('it locks on time, and says after that what is not saved', (
     tester,
@@ -191,8 +194,8 @@ void main() {
       ),
     );
     await tester.create();
-    tester.testTextInput.enterText('In the hills');
-    await tester.pump();
+    await tester.writeTitle('In the hills');
+    await tester.openDetails();
     await tester.type('Add a tag', 'Lake');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.see(find.text('Not saved'));
@@ -208,6 +211,34 @@ void main() {
     expect(row.title, 'In the hills');
     expect(row.tagIds, hasLength(1));
   });
+
+  testWidgets(
+    'a tag that is only typed, when it locks by itself with a full disk',
+    (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await fillDisk(tester, test);
+      await tester.enterText(field('Add a tag'), 'travel');
+      await tester.pump();
+
+      await tester.finish(test.vault.lock);
+      expect(draftsOf(test), hasLength(1));
+      await unlock(tester, test);
+      await tester.see(find.text(notSaved));
+      expect((await test.row(tester)).tagIds, isEmpty);
+
+      await emptyDisk(tester, test);
+      await tester.tap(find.text(notSaved));
+      await tester.see(find.text(saved));
+      expect((await test.row(tester)).tagIds, hasLength(1));
+      final tags = await tester.finish(
+        () => test.database.select(test.database.tags).get(),
+      );
+      expect(tags.single.name, 'travel');
+      expect(draftsOf(test), isEmpty);
+    },
+  );
 
   testWidgets('what the entry says by then is kept as a copy', (tester) async {
     final test = await writing(tester);
@@ -238,5 +269,229 @@ void main() {
     await tester.see(find.text('Some of your last changes are lost'));
     expect((await test.row(tester)).bodyText, 'We swam.');
     expect(draftsOf(test), isEmpty);
+  });
+
+  testWidgets('what is lost and what is not saved are told apart', (
+    tester,
+  ) async {
+    final test = await writing(tester);
+    await tester.finish(test.vault.lock);
+    final good = draftsOf(test).single;
+    File('${test.folder.path}/${DraftFiles.newName()}')
+        .writeAsBytesSync(good.readAsBytesSync()..[100] ^= 1);
+    const lost = 'Some of your last changes are lost';
+    await unlock(tester, test);
+    await tester.see(find.text(notSaved));
+    // What can still be saved comes first.
+    expect(
+      tester.getTopLeft(find.text(notSaved)).dy,
+      lessThan(tester.getTopLeft(find.text(lost)).dy),
+    );
+
+    // Another try doesn't make anyone miss that something is lost.
+    await tester.tap(find.text(notSaved));
+    await tester.see(find.byType(WorkingIcon));
+    await tester.until(
+      () => find.byType(WorkingIcon).evaluate().isEmpty,
+      reason: 'for that try to end',
+    );
+    expect(find.text(notSaved), findsOneWidget);
+    expect(find.text(lost), findsOneWidget);
+
+    // And closing that leaves the way to try again.
+    await tester.tap(find.text(lost));
+    await tester.pump();
+    expect(find.text(lost), findsNothing);
+    expect(find.text(notSaved), findsOneWidget);
+    await emptyDisk(tester, test);
+    await tester.tap(find.text(notSaved));
+    await tester.see(find.text(saved));
+    expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+  });
+
+  testWidgets('what is not saved stays in view, whatever someone looks for', (
+    tester,
+  ) async {
+    final test = await writing(tester);
+    await tester.finish(test.vault.lock);
+    await unlock(tester, test);
+    await tester.see(find.text(notSaved));
+    await tester.see(find.text('Not now'));
+    await tester.pumpAndSettle();
+    await tester.pressIcon('Search');
+    tester.testTextInput.enterText('nothing like this');
+    await tester.see(find.text('Show everything'));
+    await tester.pumpAndSettle();
+    expect(find.text(notSaved).hitTestable(), findsOneWidget);
+    // What can wait is out of the way.
+    expect(find.text('Not now').hitTestable(), findsNothing);
+    await tester.pressIcon('Close search');
+    await tester.pumpAndSettle();
+
+    // On the page of one day too.
+    final findDay = find.byTooltip('Find a day in June 2026');
+    await tester.see(findDay);
+    await tester.pumpAndSettle();
+    await tester.choose(findDay);
+    final day = find.bySemanticsLabel('Monday, June 8, 2026, 1 entry');
+    await tester.see(day);
+    await tester.choose(day);
+    await tester.see(find.text('Back to all entries'));
+    await tester.pumpAndSettle();
+    expect(find.text(notSaved).hitTestable(), findsOneWidget);
+    expect(find.text('Not now').hitTestable(), findsNothing);
+
+    await emptyDisk(tester, test);
+    await tester.tap(find.text(notSaved).hitTestable());
+    await tester.until(
+      () => find.text(notSaved).evaluate().isEmpty,
+      reason: 'for it to be saved',
+    );
+    expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
+    await tester.choose(find.text('Back to all entries'));
+    await tester.see(find.text(saved));
+  });
+
+  group('with a quick note in front of an entry, and neither saved,', () {
+    const variant = TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    });
+
+    Future<TestVault> writingBoth(WidgetTester tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        await tester.resize(1280, 760);
+      }
+      await tester.openEntry('By the sea');
+      await tester.write(' It was cold.');
+      await tester.choose(newNote);
+      await tester.writeTitle('Buy stamps');
+      await fillDisk(tester, test, alsoForNew: true);
+      await tester.until(
+        () => find.text('Not saved').evaluate().length == 2,
+        reason: 'for both to fail',
+      );
+      return test;
+    }
+
+    void expectNothingToSee() {
+      expect(find.byType(EntryScreen), findsNothing);
+      for (final secret in ['cold', 'swam', 'By the sea', 'stamps']) {
+        expect(
+          find.textContaining(secret, findRichText: true),
+          findsNothing,
+          reason: secret,
+        );
+      }
+    }
+
+    Future<void> expectBoth(WidgetTester tester, TestVault test) async =>
+        expect(
+          [
+            for (final row in await test.rows(tester))
+              (row.kind, row.title, row.bodyText),
+          ],
+          unorderedEquals([
+            (EntryKind.entry, 'By the sea', 'We swam. It was cold.'),
+            (EntryKind.quickNote, 'Buy stamps', ''),
+          ]),
+        );
+
+    testWidgets('both are hidden at once and come back', (tester) async {
+      final test = await writingBoth(tester);
+      final locking = test.vault.lock();
+      expect(test.vault.status, VaultStatus.locked);
+      await tester.pump();
+      expectNothingToSee();
+      expect(find.byType(UnlockScreen), findsOneWidget);
+      await tester.finish(() => locking);
+      expect(draftsOf(test), hasLength(2));
+      for (final file in draftsOf(test)) {
+        final written = String.fromCharCodes(file.readAsBytesSync());
+        expect(written, isNot(contains('stamps')));
+        expect(written, isNot(contains('cold')));
+      }
+
+      await unlock(tester, test);
+      await tester.see(find.text(notSaved));
+      expect(draftsOf(test), hasLength(2));
+      await emptyDisk(tester, test);
+      await tester.tap(find.text(notSaved));
+      await tester.see(find.text(saved));
+      expect(draftsOf(test), isEmpty);
+      await expectBoth(tester, test);
+    }, variant: variant);
+
+    testWidgets('one comes back even if the other still cannot', (
+      tester,
+    ) async {
+      final test = await writingBoth(tester);
+      await tester.finish(test.vault.lock);
+      await tester.behindTheApp(
+        test,
+        (database) => database.customStatement('DROP TRIGGER full_for_new'),
+      );
+      await unlock(tester, test);
+      await tester.see(find.text(notSaved));
+      expect(draftsOf(test), hasLength(1));
+      final rows = await test.rows(tester);
+      expect(rows, hasLength(2));
+      expect(rows.firstWhere((row) => row.id == 'sea').bodyText, 'We swam.');
+      await emptyDisk(tester, test);
+      await tester.tap(find.text(notSaved));
+      await tester.see(find.text(saved));
+      await expectBoth(tester, test);
+    }, variant: variant);
+
+    testWidgets('the keys to lock hide both, and ask', (tester) async {
+      final test = await writingBoth(tester);
+      await tester.command(LogicalKeyboardKey.keyL);
+      expectNothingToSee();
+      await tester.see(find.text('Lock without saving?'));
+      await tester.pumpAndSettle();
+      expectNothingToSee();
+      await tester.choose(find.text('Stay'));
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.byType(EntryScreen), findsNWidgets(2));
+      expect(tester.isInTitle, isTrue);
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.text('Lock without saving?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lock'));
+      await tester.see(find.byType(UnlockScreen));
+      await tester.until(
+        () => draftsOf(test).isEmpty,
+        reason: 'as someone gave up on them',
+      );
+      await unlock(tester, test);
+      await tester.seeList();
+      expect(find.text(notSaved), findsNothing);
+      expect((await test.row(tester)).bodyText, 'We swam.');
+    }, variant: variant);
+
+    testWidgets('quitting asks once, and saves both if it can', (tester) async {
+      final test = await writingBoth(tester);
+      await tester.askToQuit();
+      await tester.see(find.text('Quit without saving?'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expectNothingToSee();
+      await tester.pumpAndSettle();
+      await tester.choose(find.text('Stay'));
+      expect(test.ended, isFalse);
+      await emptyDisk(tester, test);
+      final left = await tester.quit(test);
+      final rows = (await tester.runAsync(() async {
+        await left.unlockWithPassword(testPassword);
+        final rows = await left.database.select(left.database.entries).get();
+        await left.lock();
+        return rows;
+      }))!;
+      expect(
+        [for (final row in rows) '${row.title}: ${row.bodyText}'],
+        unorderedEquals(['By the sea: We swam. It was cold.', 'Buy stamps: ']),
+      );
+    }, variant: variant);
   });
 }

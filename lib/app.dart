@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse, AppExitType;
 
-import 'package:flutter/services.dart' show ServicesBinding;
+import 'package:flutter/services.dart'
+    show ServicesBinding, SystemUiOverlayStyle;
 import 'package:flutter_quill/flutter_quill.dart'
     show FlutterQuillLocalizations;
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance/appearance.dart';
+import 'appearance/appearance_settings.dart';
 import 'screens/damaged_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/joining_screen.dart';
@@ -16,11 +19,11 @@ import 'sync/sync.dart';
 import 'updates/app_installer.dart';
 import 'updates/updater.dart';
 import 'vault/vault.dart';
+import 'widgets/journal_theme.dart';
 import 'widgets/lock_cover.dart';
+import 'widgets/motion.dart';
 import 'widgets/page_keys.dart';
 import 'widgets/quit_guard.dart';
-
-const _seedColor = Color(0xFF3B6A62);
 
 /// The root of the app: its name, its themes, and the screen that goes with the
 /// state of the vault.
@@ -30,12 +33,14 @@ class PrivatiumApp extends StatefulWidget {
     required this.vault,
     required this.sync,
     required this.updater,
+    required this.appearance,
     this.end = _end,
   });
 
   final Vault vault;
   final Sync sync;
   final Updater updater;
+  final AppearanceSettings appearance;
 
   /// Ends the app without asking anyone. A test does something else here.
   final Future<void> Function() end;
@@ -192,9 +197,19 @@ class _PrivatiumAppState extends State<PrivatiumApp>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {lockKeys: _lock},
+    child: ListenableBuilder(
+      listenable: widget.appearance,
+      builder: (context, _) => _app(widget.appearance.value),
+    ),
+  );
+
+  Widget _app(Appearance appearance) {
     final vault = widget.vault;
-    final app = ListenableBuilder(
+    final light = journalTheme(Brightness.light, appearance);
+    final dark = journalTheme(Brightness.dark, appearance);
+    return ListenableBuilder(
       listenable: vault,
       builder: (context, _) => MaterialApp(
         // A new key throws away every open page and dialog, so nothing that
@@ -202,19 +217,38 @@ class _PrivatiumAppState extends State<PrivatiumApp>
         key: ValueKey(vault.status),
         title: 'Privatium',
         debugShowCheckedModeBanner: false,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
+        theme: light,
+        darkTheme: dark,
+        themeMode: appearance.theme,
         localizationsDelegates: const [FlutterQuillLocalizations.delegate],
-        // flutter_quill still uses the Material widgets inside Flutter, which
-        // get their colors and words from this. It is around every page, as
-        // the menus of the editor open above the page that it is on.
-        // ignore: deprecated_member_use
-        builder: (_, page) => MaterialUiCompatibilityBridge(
-          child: LockCover(
-            leaving: _leaving,
-            onStay: _stay,
-            onLeave: _finish,
-            child: page!,
+        builder: (context, page) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: systemBars(Theme.of(context)),
+          // flutter_quill still uses the Material widgets inside Flutter, which
+          // get their colors and words from this. It is around every page, as
+          // the menus of the editor open above the page that it is on.
+          // ignore: deprecated_member_use
+          child: MaterialUiCompatibilityBridge(
+            // It also gives every icon the black or white of those.
+            child: IconTheme(
+              data: Theme.of(context).iconTheme,
+              child: ValueListenableBuilder(
+                valueListenable: macReducesMotion,
+                builder: (context, reducesMotion, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    disableAnimations:
+                        reducesMotion ||
+                        MediaQuery.disableAnimationsOf(context),
+                  ),
+                  child: child!,
+                ),
+                child: LockCover(
+                  leaving: _leaving,
+                  onStay: _stay,
+                  onLeave: _finish,
+                  child: page!,
+                ),
+              ),
+            ),
           ),
         ),
         home: switch (vault.status) {
@@ -231,6 +265,7 @@ class _PrivatiumAppState extends State<PrivatiumApp>
             vault: vault,
             sync: widget.sync,
             updater: widget.updater,
+            appearance: widget.appearance,
             onLock: _lock,
           ),
           VaultStatus.joining => const JoiningScreen(),
@@ -239,26 +274,5 @@ class _PrivatiumAppState extends State<PrivatiumApp>
         },
       ),
     );
-    return CallbackShortcuts(bindings: {lockKeys: _lock}, child: app);
   }
-}
-
-ThemeData _theme(Brightness brightness) {
-  final colors = ColorScheme.fromSeed(
-    seedColor: _seedColor,
-    brightness: brightness,
-  );
-  return ThemeData(
-    colorScheme: colors,
-    // Without this, a button that is on only has a slightly different color.
-    iconButtonTheme: IconButtonThemeData(
-      style: ButtonStyle(
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? colors.secondaryContainer
-              : null,
-        ),
-      ),
-    ),
-  );
 }

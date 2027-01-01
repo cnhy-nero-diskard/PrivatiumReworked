@@ -11,21 +11,10 @@ import 'journal_database.dart';
 /// it, and [size] is how many there are in all.
 typedef EntryMonth = ({Day day, int size, List<EntryListItem> entries});
 
-/// What someone is looking at in the journal: the entries that get through a
-/// filter, as far down as they have scrolled, and the folders and tags there are
-/// to filter by. It follows every change.
-class EntryBrowser extends ChangeNotifier {
-  EntryBrowser(this._journal) {
-    _choices = [
-      _journal.watchFolders().listen((folders) {
-        _folders = folders;
-        _forgetDeleted();
-      }, onError: _fail),
-      _journal.watchTags().listen((tags) {
-        _tags = tags;
-        _forgetDeleted();
-      }, onError: _fail),
-    ];
+/// The entries that get through a filter, as far down as someone has scrolled. It
+/// follows every change.
+class EntryResults extends ChangeNotifier {
+  EntryResults(this._journal, {this._filter = const EntryFilter()}) {
     _read();
   }
 
@@ -33,7 +22,6 @@ class EntryBrowser extends ChangeNotifier {
   static const _firstFew = 100;
 
   final Journal _journal;
-  late final List<StreamSubscription<Object?>> _choices;
   StreamSubscription<Object?>? _entries;
 
   /// How many entries to read at most, and how many that gave.
@@ -41,7 +29,7 @@ class EntryBrowser extends ChangeNotifier {
   int _count = 0;
 
   EntryFilter get filter => _filter;
-  EntryFilter _filter = const EntryFilter();
+  EntryFilter _filter;
   set filter(EntryFilter filter) {
     if (filter == _filter) return;
     _filter = filter;
@@ -53,7 +41,7 @@ class EntryBrowser extends ChangeNotifier {
   /// The filter that [months] and [total] go with. When [filter] changes, this
   /// follows a few milliseconds later, once the entries are read.
   EntryFilter get shown => _shown;
-  EntryFilter _shown = const EntryFilter();
+  late EntryFilter _shown = _filter;
 
   /// What gets through, the newest first. Null until it is read.
   List<EntryMonth>? get months => _months;
@@ -67,11 +55,9 @@ class EntryBrowser extends ChangeNotifier {
   (Object, StackTrace)? get failure => _failure;
   (Object, StackTrace)? _failure;
 
-  List<FolderWithCount> get folders => _folders ?? const [];
-  List<FolderWithCount>? _folders;
-
-  List<TagWithCount> get tags => _tags ?? const [];
-  List<TagWithCount>? _tags;
+  /// All of [months] in one list.
+  Iterable<EntryListItem> get entries =>
+      (_months ?? const []).expand((month) => month.entries);
 
   /// Reads on, for someone who gets near the end. Each time there are twice as
   /// many, so that even the end of a long journal is only a few times away.
@@ -118,18 +104,6 @@ class EntryBrowser extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Takes a folder or tag that is gone out of the filter. It can't be chosen
-  /// any more, so nobody would know why there is nothing to see.
-  void _forgetDeleted() {
-    final folders = _folders?.map((each) => each.folder.id);
-    final tags = _tags?.map((each) => each.tag.id).toSet();
-    filter = _filter.copyWith(
-      folderId: folders?.contains(_filter.folderId) ?? true ? null : () => null,
-      tagIds: tags == null ? null : _filter.tagIds.intersection(tags),
-    );
-    notifyListeners();
-  }
-
   static List<EntryMonth> _byMonth(List<EntryListItem> entries) {
     final months = <EntryMonth>[];
     for (final entry in entries) {
@@ -146,6 +120,48 @@ class EntryBrowser extends ChangeNotifier {
   @override
   void dispose() {
     _entries?.cancel();
+    super.dispose();
+  }
+}
+
+/// What someone is looking at in the journal, and the folders and tags there are
+/// to filter it by.
+class EntryBrowser extends EntryResults {
+  EntryBrowser(super._journal) {
+    _choices = [
+      _journal.watchFolders().listen((folders) {
+        _folders = folders;
+        _forgetDeleted();
+      }, onError: _fail),
+      _journal.watchTags().listen((tags) {
+        _tags = tags;
+        _forgetDeleted();
+      }, onError: _fail),
+    ];
+  }
+
+  late final List<StreamSubscription<Object?>> _choices;
+
+  List<FolderWithCount> get folders => _folders ?? const [];
+  List<FolderWithCount>? _folders;
+
+  List<TagWithCount> get tags => _tags ?? const [];
+  List<TagWithCount>? _tags;
+
+  /// Takes a folder or tag that is gone out of the filter. It can't be chosen
+  /// any more, so nobody would know why there is nothing to see.
+  void _forgetDeleted() {
+    final folders = _folders?.map((each) => each.folder.id);
+    final tags = _tags?.map((each) => each.tag.id).toSet();
+    filter = _filter.copyWith(
+      folderId: folders?.contains(_filter.folderId) ?? true ? null : () => null,
+      tagIds: tags == null ? null : _filter.tagIds.intersection(tags),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
     for (final list in _choices) {
       list.cancel();
     }

@@ -13,12 +13,14 @@ const patience = Duration(seconds: 15);
 mixin QuitGuard<T extends StatefulWidget> on State<T> {
   static final _open = <QuitGuard<StatefulWidget>>{};
 
-  /// Saves everything on the open pages. Returns why that failed, or null.
+  /// Saves everything on the open pages. Returns why that failed, or null. All of
+  /// them start right away, so that one that can't be saved doesn't keep the
+  /// others from it.
   static Future<String?> saveAll() async {
-    for (final page in [..._open]) {
-      if (await page.saveNow() case final problem?) return problem;
-    }
-    return null;
+    final problems = await Future.wait([
+      for (final page in _open) page.saveNow(),
+    ]);
+    return problems.nonNulls.firstOrNull;
   }
 
   /// Saves everything on this page. Returns why that failed, or null.
