@@ -454,7 +454,7 @@ class _EntryEditorState extends State<_EntryEditor>
     // It isn't a route to go back from.
     if (place?.onClose != null) return page;
     return PopScope(
-      canPop: !isUnsaved && !_isFocusMode,
+      canPop: !isUnsaved && !hasTypedTag && !_isFocusMode,
       onPopInvokedWithResult: (popped, _) {
         if (popped) {
           // For what was typed after canPop was last looked at.

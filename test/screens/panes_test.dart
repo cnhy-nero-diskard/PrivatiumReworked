@@ -506,6 +506,30 @@ void main() {
       expect(await test.rows(tester), hasLength(5));
     }, variant: _computers);
 
+    testWidgets('a new entry closes the filter drawer first', (tester) async {
+      await _open(tester, _narrow);
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.keyN);
+      await tester.seeOpen('');
+      expect(_filters, findsNothing);
+      expect(tester.isInEntry, isTrue);
+      await tester.enterText(_title.first, 'Written now');
+
+      // Also with an entry already open, in a middle window.
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      await tester.seeNothingOpen();
+      await tester.resizeTo(_medium);
+      await tester.openRow('Entry 0');
+      await tester.choose(find.byTooltip('Filter'));
+      expect(_filters, findsOneWidget);
+      await tester.command(LogicalKeyboardKey.keyN);
+      await tester.seeOpen('');
+      expect(_filters, findsNothing);
+      expect(tester.isInEntry, isTrue);
+      await tester.enterText(_title.first, 'Written too');
+    }, variant: _computers);
+
     testWidgets('go to the nearest row when one is gone', (tester) async {
       final test = await _open(tester, _wide);
       await tester.openRow('Entry 1');

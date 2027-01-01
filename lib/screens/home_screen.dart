@@ -290,6 +290,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<bool> _replaceOpened(OpenEntry? next, {bool toList = true}) async {
     final turn = ++_turn;
     final opened = _opened;
+    // The drawer is in front of the entry that is about to open.
+    if (next != null) _scaffold.currentState?.closeDrawer();
     final isNoteGone = await _closeNote(goesBack: false);
     final mayGo =
         isNoteGone && (await opened?.page.currentState?.leave() ?? true);

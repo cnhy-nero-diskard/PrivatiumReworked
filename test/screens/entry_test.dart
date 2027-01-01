@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:privatium/data/columns.dart';
 import 'package:privatium/data/day.dart';
 import 'package:privatium/data/entry.dart';
 import 'package:privatium/screens/unlock_screen.dart';
+import 'package:privatium/widgets/private_text_field.dart';
 
 import '../support/journal_app.dart';
 import '../support/rich_text.dart';
@@ -288,6 +290,45 @@ void main() {
       expect(await test.rows(tester), hasLength(2));
     });
 
+    testWidgets('keeps a tag that is only typed, and that as a copy', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await tester.enterText(field('Add a tag'), 'travel');
+      await tester.pump();
+      await test.getFromElsewhere(
+        tester,
+        'sea',
+        title: 'By the lake',
+        text: 'We rowed.',
+      );
+      // Long enough for the page to take in what another device did.
+      await tester.wait(const Duration(seconds: 1));
+      // Nothing here has changed, and the tag is still only typed.
+      expect(find.text('By the sea'), findsOneWidget);
+      expect(find.text('We swam.', findRichText: true), findsOneWidget);
+      expect(
+        tester.widget<PrivateTextField>(field('Add a tag')).controller.text,
+        'travel',
+      );
+
+      await tester.goBack();
+      final rows = await test.rows(tester);
+      expect(
+        [for (final row in rows) (row.title, row.bodyText, row.tagIds.length)],
+        unorderedEquals([
+          ('By the sea', 'We swam.', 1),
+          ('By the lake (conflict copy)', 'We rowed.', 0),
+        ]),
+      );
+      final tags = await tester.finish(
+        () => test.database.select(test.database.tags).get(),
+      );
+      expect(tags.single.name, 'travel');
+    });
+
     testWidgets('shows every change, also if it was made on this page', (
       tester,
     ) async {
@@ -518,6 +559,79 @@ void main() {
       await tester.goBack();
       expect((await test.row(tester)).bodyText, 'We swam. It was cold.');
     });
+
+    testWidgets('a tag that is only typed, when leaving cannot be saved', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await tester.see(find.text('Saved'));
+      await fillDisk(tester, test);
+      await tester.enterText(field('Add a tag'), 'travel');
+      await tester.pump();
+
+      await tester.pressIcon('Back');
+      await tester.see(find.text('Leave without saving?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stay'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuillEditor), findsOneWidget);
+
+      await emptyDisk(tester, test);
+      await tester.goBack();
+      expect((await test.row(tester)).tagIds, hasLength(1));
+      final tags = await tester.finish(
+        () => test.database.select(test.database.tags).get(),
+      );
+      expect(tags.single.name, 'travel');
+    });
+
+    testWidgets('a blank tag field is nothing when leaving', (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await fillDisk(tester, test);
+      await tester.enterText(field('Add a tag'), '  ');
+      await tester.pump();
+      // There is nothing to ask about, and no tag is made of spaces.
+      await tester.goBack();
+      expect((await test.row(tester)).tagIds, isEmpty);
+      expect(
+        await tester.finish(
+          () => test.database.select(test.database.tags).get(),
+        ),
+        isEmpty,
+      );
+    });
+
+    testWidgets('a tag that is only typed, when locking cannot be saved', (
+      tester,
+    ) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.resize(1280, 760);
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await fillDisk(tester, test);
+      await tester.enterText(field('Add a tag'), 'travel');
+      await tester.pump();
+
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.text('Lock without saving?'));
+      await tester.pumpAndSettle();
+      await tester.choose(find.text('Stay'));
+      expect(find.byType(QuillEditor), findsOneWidget);
+
+      await emptyDisk(tester, test);
+      await tester.command(LogicalKeyboardKey.keyL);
+      await tester.see(find.byType(UnlockScreen));
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      expect((await test.row(tester)).tagIds, hasLength(1));
+      final tags = await tester.finish(
+        () => test.database.select(test.database.tags).get(),
+      );
+      expect(tags.single.name, 'travel');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('unless someone leaves it behind', (tester) async {
       final test = await writing(tester);

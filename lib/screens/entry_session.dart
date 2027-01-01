@@ -102,6 +102,19 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   bool get isNote => _rest.kind == EntryKind.quickNote;
   bool get isUnsaved => _unsaved;
 
+  /// Whether a tag was typed, but not added yet. A blank field is nothing.
+  bool get hasTypedTag => tagText.text.trim().isNotEmpty;
+
+  /// Whether [hasTypedTag] last changed, so that only that rebuilds the page:
+  /// what is in the field itself needs no frame.
+  bool _hadTypedTag = false;
+
+  void _onTagText() {
+    if (hasTypedTag == _hadTypedTag) return;
+    _hadTypedTag = hasTypedTag;
+    if (mounted) setState(() {});
+  }
+
   /// Whether there is something to delete. A new entry that says nothing isn't
   /// there.
   bool get isThere => _stored != null || _unsaved;
@@ -125,6 +138,7 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     super.initState();
     if (!isNew) _stored = _wanted;
     _lastTitle = title.text;
+    tagText.addListener(_onTagText);
     title.addListener(() {
       // It also calls when only the cursor moves.
       if (title.text == _lastTitle) return;
@@ -151,19 +165,30 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     _bodyChanges.cancel();
     _versions.cancel();
     title.dispose();
+    tagText.removeListener(_onTagText);
     tagText.dispose();
     super.dispose();
   }
 
   @override
   Map<String, Object?>? get draft {
+    final typedTag = _typedTag;
     final wanted = _wanted;
+    // A tag only typed counts too, although it isn't in [_rest] yet. A new
+    // entry that says nothing else then has that tag, and nothing else.
+    final base = wanted ?? _rest.copyWith(title: title.text, body: body.body);
+    final content = typedTag == null
+        ? wanted
+        : base.copyWith(tagIds: [...base.tagIds, typedTag.id]);
     // What is being saved right now may still fail.
-    if (_writes == 0 && wanted == _stored) return null;
+    if (_writes == 0 && content == _stored) return null;
     return EntryDraft(
       id: id,
-      content: wanted,
-      newTags: newTags,
+      content: content,
+      newTags: {
+        ...newTags,
+        if (typedTag case final tag? when tag.isNewTag) tag.id: tag.name,
+      },
       madeFrom: _stamp,
     ).toJson();
   }
@@ -217,31 +242,41 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
     change((now) => now.copyWith(tagIds: [...now.tagIds, id]));
   }
 
-  /// Adds the tag that was typed in [tagText], as Enter does: the tag there is
-  /// by that name, however it was typed, or a new one. Nothing if it is blank,
-  /// or the entry has it already. Called before the page is left and before a
-  /// note becomes an entry, so that what was typed is not lost by going away.
-  void addTypedTag() {
+  /// The tag typed in [tagText], as Enter would add it: the tag there is by
+  /// that name, however it was typed, or a new one. Null if it is blank, if
+  /// the entry has it already, or if it is being deleted. Saying what it is
+  /// changes nothing, so that [draft] can keep it too.
+  ({String id, String name, bool isNewTag})? get _typedTag {
     final typed = tagText.text.trim();
-    if (typed.isEmpty) return;
-    tagText.clear();
+    if (typed.isEmpty || _deleted) return null;
     final names = knownTagNames;
     final name =
         names.values
             .where((tag) => tag.toLowerCase() == typed.toLowerCase())
             .firstOrNull ??
         typed;
-    if (_rest.tagIds.any((id) => names[id] == name)) return;
+    if (_rest.tagIds.any((id) => names[id] == name)) return null;
+    final known = names.entries.where((tag) => tag.value == name);
+    final id = known.firstOrNull?.key;
+    return (id: id ?? newRecordId(), name: name, isNewTag: id == null);
+  }
+
+  /// Adds the tag that was typed in [tagText], as Enter does. Nothing if it is
+  /// blank, or the entry has it already. Called before the page is left and
+  /// before a note becomes an entry, so that what was typed is not lost by
+  /// going away.
+  void addTypedTag() {
+    final tag = _typedTag;
+    tagText.clear();
+    if (tag == null) return;
+    if (tag.isNewTag) newTags[tag.id] = tag.name;
     if (!mounted) {
       // The page is already going, such as after Back popped it. What will be
       // saved is still changed, without rebuilding anything.
-      final known = names.entries.where((tag) => tag.value == name);
-      final id = known.firstOrNull?.key ?? newRecordId();
-      if (known.isEmpty) newTags[id] = name;
-      _rest = _rest.copyWith(tagIds: [..._rest.tagIds, id]);
+      _rest = _rest.copyWith(tagIds: [..._rest.tagIds, tag.id]);
       return;
     }
-    addTag(name, names: names);
+    change((now) => now.copyWith(tagIds: [...now.tagIds, tag.id]));
   }
 
   void _changed() {
@@ -322,7 +357,11 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
   /// the other one says as a copy.
   Future<void> _follow() async {
     bool isBusy() =>
-        !mounted || _askingToDelete || _writes > 0 || _wanted != _stored;
+        !mounted ||
+        _askingToDelete ||
+        _writes > 0 ||
+        _wanted != _stored ||
+        hasTypedTag;
     if (isBusy()) return;
     final EntryVersion? version;
     try {
@@ -337,11 +376,13 @@ mixin EntrySession<T extends StatefulWidget> on ActionState<T>, QuitGuard<T>
 
   @override
   Future<String?> saveNow() async {
-    // Again if more was typed while it was being saved.
+    // Again if more was typed while it was being saved. A tag still in its
+    // field is typed too, and is added first: it is part of what is saved.
     do {
+      addTypedTag();
       await save();
-    } while (mounted && _unsaved && problem == null);
-    return mounted && _unsaved ? problem : null;
+    } while (mounted && (_unsaved || hasTypedTag) && problem == null);
+    return mounted && (_unsaved || hasTypedTag) ? problem : null;
   }
 
   /// Going on right now, however often it is asked for meanwhile.

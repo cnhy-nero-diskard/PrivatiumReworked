@@ -212,6 +212,34 @@ void main() {
     expect(row.tagIds, hasLength(1));
   });
 
+  testWidgets(
+    'a tag that is only typed, when it locks by itself with a full disk',
+    (tester) async {
+      final test = await openJournal(tester, {'sea': sea});
+      await tester.openEntry('By the sea');
+      await tester.openDetails();
+      await fillDisk(tester, test);
+      await tester.enterText(field('Add a tag'), 'travel');
+      await tester.pump();
+
+      await tester.finish(test.vault.lock);
+      expect(draftsOf(test), hasLength(1));
+      await unlock(tester, test);
+      await tester.see(find.text(notSaved));
+      expect((await test.row(tester)).tagIds, isEmpty);
+
+      await emptyDisk(tester, test);
+      await tester.tap(find.text(notSaved));
+      await tester.see(find.text(saved));
+      expect((await test.row(tester)).tagIds, hasLength(1));
+      final tags = await tester.finish(
+        () => test.database.select(test.database.tags).get(),
+      );
+      expect(tags.single.name, 'travel');
+      expect(draftsOf(test), isEmpty);
+    },
+  );
+
   testWidgets('what the entry says by then is kept as a copy', (tester) async {
     final test = await writing(tester);
     await tester.finish(test.vault.lock);
