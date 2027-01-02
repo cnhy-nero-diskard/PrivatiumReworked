@@ -74,6 +74,9 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether someone has signed in. Never while the journal is locked.
   bool get isOn => _session?.storage != null;
 
+  /// Whether the journal has said if it syncs. Until then, [isOn] can be wrong.
+  bool get isRead => _session?.isRead ?? false;
+
   bool get isRunning => _session?.running != null;
 
   /// How far it is, if it is getting or sending files right now.
@@ -139,13 +142,15 @@ final class Sync extends ChangeNotifier with WidgetsBindingObserver {
         ..lastDone = await journal.lastDone()
         ..clocks = await journal.wrongClocks()
         ..devices = await _devicesOf(journal)
-        ..update = await journal.update();
+        ..update = await journal.update()
+        ..isRead = true;
       if (session.isClosed) return;
       if (signIn != null && !isOn && isAvailable) {
         _open(session, signIn);
         unawaited(sync());
       }
     } catch (error, stack) {
+      session.isRead = true;
       _fail(session, error, stack);
     }
     _changed(session);
@@ -549,6 +554,7 @@ final class _Session {
   bool sendsAll = false;
 
   // To show
+  bool isRead = false;
   DateTime? lastDone;
   Object? failure;
   List<SyncProblem> stuck = const [];

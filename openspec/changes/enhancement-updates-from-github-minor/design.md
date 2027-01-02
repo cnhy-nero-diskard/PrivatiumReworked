@@ -106,6 +106,8 @@ Neither starts with `sync.`, so they stay when sync is turned off, and aren't se
 
 The updater looks when a journal is open, its rows are read, the switch is on, and the last answer isn't from the last 24 hours. An answer from the future counts as none, as for "Later". A download that was wanted from GitHub goes on after an unlock, without looking first.
 
+Two things keep a download from Google Drive safe from a release on GitHub that is older. The updater compares nothing before sync has read from the journal whether it is on, and what it knows. That takes a small getter in `Sync`. And while sync is off, a part from Google Drive stays, as before, unless GitHub has an update too.
+
 On a Mac and in a debug build there is no source for GitHub at all, as `main.dart` only makes one if there is an installer and the build takes part.
 
 ### 6. What the page says

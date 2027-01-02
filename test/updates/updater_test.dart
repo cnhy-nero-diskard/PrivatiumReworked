@@ -16,6 +16,7 @@ import 'package:privatium/vault/keyring.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/update_status.dart';
 
+import '../support/fake_github.dart';
 import '../support/import_files.dart';
 import '../support/installed_app.dart';
 import '../support/memory_storage.dart';
@@ -782,6 +783,682 @@ void main() {
       expect(phone.installer.calls, ['prepare 5', 'commit 1', 'give up']);
       expect(phone.vault.status, VaultStatus.locked);
       expect(phone.updater.installing, isNull);
+    });
+  });
+
+  group('on GitHub,', () {
+    late FakeGitHub gitHub;
+
+    setUp(() => gitHub = FakeGitHub());
+
+    /// Waits until nothing is going on any more.
+    Future<void> quiet() async {
+      await phone.idle();
+      await phone.until(() => !phone.updater.isLooking);
+      await phone.idle();
+    }
+
+    /// Locks the journal and opens it again, [after] some time.
+    Future<void> reopen({Duration after = Duration.zero}) async {
+      await phone.vault.lock();
+      phone.ahead += after;
+      await phone.vault.unlockWithPassword(testPassword);
+      await quiet();
+    }
+
+    /// Starts an app that looks there, and opens its journal.
+    Future<void> start({bool syncs = false}) async {
+      if (!syncs) await phone.sync.turnOff();
+      phone.gitHub = gitHub;
+      await phone.kill();
+      await phone.vault.unlockWithPassword(testPassword);
+      await quiet();
+    }
+
+    /// What is on the device, and how much of it.
+    Map<String, int> kept() => {
+      if (phone.updates.existsSync())
+        for (final file in phone.updates.listSync().whereType<File>())
+          file.uri.pathSegments.last.split('.').last: file.lengthSync(),
+    };
+
+    Future<void> ready() => phone.until(() => phone.updater.isReady);
+
+    /// Downloads until [bytes] are here, and then waits until what this returns
+    /// is completed.
+    Future<Completer<void>> begin({int bytes = 4000}) async {
+      final held = Completer<void>();
+      gitHub.beforePart = (at) => at == bytes ? held.future : null;
+      unawaited(phone.updater.download());
+      await phone.until(() => phone.updater.arrived == bytes);
+      gitHub.beforePart = null;
+      return held;
+    }
+
+    /// Downloads until the connection is lost after 4,000 bytes.
+    Future<void> lose() async {
+      gitHub.beforePart = (at) =>
+          at == 4000 ? throw const SocketException('Lost') : null;
+      await phone.updater.download();
+      gitHub.beforePart = null;
+      expect(kept(), {'part': 4000});
+    }
+
+    Iterable<String> driveDownloads() => phone.account.requests
+        .where((request) => request.startsWith('download'))
+        .map((request) => request.split(' ').last);
+
+    tearDown(() => expect(gitHub.open, 0, reason: 'all is closed again'));
+
+    test('a newer release is found without sync', () async {
+      final note = gitHub.release();
+      await start();
+      expect(phone.sync.isOn, isFalse);
+      expect(phone.updater.isConnected, isTrue);
+      expect(phone.updater.update, note);
+      expect(phone.updater.isFromGitHub, isTrue);
+      expect(phone.updater.isOffered, isTrue);
+      expect(status(), 'Version 1.2.0 is available');
+      expect(gitHub.looks, 1);
+
+      // Nothing else happens before someone wants it.
+      expect(gitHub.asksForApk, isEmpty);
+      expect(kept(), isEmpty);
+      await phone.updater.download();
+      expect(status(), 'Version 1.2.0 is ready to install');
+      expect(kept(), {'apk': note.size});
+      await phone.updater.install();
+      expect(phone.installer.calls, ['prepare 5', 'commit 1']);
+    });
+
+    test('it is found the next day, and asked no more than that', () async {
+      gitHub.release(version: '1.1.0', build: 4);
+      await start();
+      expect(gitHub.looks, 1);
+      expect(phone.updater.update, isNull);
+      expect(phone.updater.hasAnswer, isTrue);
+      expect(status(), 'Up to date');
+
+      final note = gitHub.release();
+      await reopen(after: const Duration(hours: 1));
+      await phone.kill();
+      await reopen(after: const Duration(hours: 22, minutes: 59));
+      expect(gitHub.looks, 1);
+      expect(phone.updater.update, isNull);
+      await reopen(after: const Duration(minutes: 1));
+      expect(gitHub.looks, 2);
+      expect(phone.updater.update, note);
+
+      // That is still known without asking again, also after another start.
+      gitHub.isOffline = true;
+      final asked = gitHub.requests.length;
+      await reopen(after: const Duration(hours: 1));
+      expect(phone.updater.update, note);
+      await phone.kill();
+      await reopen();
+      expect(phone.updater.update, note);
+      expect(gitHub.requests, hasLength(asked));
+      // Until it is that version itself.
+      phone.installed = (version: '1.2.0', build: 5);
+      await phone.kill();
+      await reopen();
+      expect(phone.updater.update, isNull);
+      expect(status(), 'Up to date');
+    });
+
+    test('without a connection, the next unlock tries again', () async {
+      gitHub
+        ..release()
+        ..isOffline = true;
+      await start(syncs: true);
+      expect(phone.updater.update, isNull);
+      expect(phone.updater.lookProblem, isNull, reason: 'nobody has asked');
+      // Sync doesn't mind.
+      await phone.write('one');
+      await phone.syncNow();
+      expect(shared.ops, isNotEmpty);
+
+      gitHub.isOffline = false;
+      await phone.syncNow();
+      expect(gitHub.looks, 0);
+      await reopen(after: const Duration(minutes: 1));
+      expect(gitHub.looks, 1);
+      expect(phone.updater.update, isNotNull);
+    });
+
+    test('a clock that was wrong does not stop it for years', () async {
+      phone.ahead = const Duration(days: 900);
+      await start();
+      gitHub.release();
+      await reopen();
+      expect(gitHub.looks, 2, reason: 'there was no answer the first time');
+      phone.ahead = Duration.zero;
+      await reopen();
+      expect(gitHub.looks, 3);
+      await reopen();
+      expect(gitHub.looks, 3);
+    });
+
+    test('nothing is asked while the journal is locked', () async {
+      gitHub.release();
+      await phone.sync.turnOff();
+      phone.gitHub = gitHub;
+      await phone.kill();
+      await phone.idle();
+      expect(gitHub.requests, isEmpty);
+      await phone.updater.lookNow();
+      await phone.updater.lookOnGitHub(true);
+      expect(gitHub.requests, isEmpty);
+
+      // And what was asked is over when it locks.
+      final held = Completer<void>();
+      gitHub.beforePart = (_) => held.future;
+      await phone.vault.unlockWithPassword(testPassword);
+      await phone.until(() => phone.updater.isLooking);
+      await phone.vault.lock();
+      expect(gitHub.open, 0);
+      held.complete();
+      await phone.idle();
+      expect(phone.updater.isLooking, isFalse);
+      gitHub.beforePart = null;
+      await reopen();
+      expect(phone.updater.update, isNotNull);
+    });
+
+    test('a bad answer leaves what was known', () async {
+      final note = gitHub.release();
+      await start();
+      for (final change in [
+        () => gitHub.say('not a note'),
+        () => gitHub.say({...note.toJson(), 'news': 'a' * 70000}),
+        () => gitHub.say({...note.toJson(), 'build': -6}),
+        () => gitHub.files.remove('v1.2.0/update.json'),
+        () => gitHub.before = (_) => FakeGitHub.answer(429),
+        () => gitHub.before = (_) => throw StateError('Made up'),
+        () =>
+            gitHub.before = (_) =>
+                FakeGitHub.sendOn('https://example.com/note'),
+      ]) {
+        change();
+        final looks = gitHub.looks;
+        await reopen(after: const Duration(days: 1));
+        // It counts as none, so the next time isn't a day away.
+        await reopen();
+        expect(gitHub.looks, looks + 2);
+        expect(phone.updater.update, note);
+        expect(status(), 'Version 1.2.0 is available');
+      }
+    });
+
+    test('nor does it matter if the journal has nonsense about it', () async {
+      final note = gitHub.release();
+      await start();
+      for (final row in ['', '[]', '{"note": {}, "at": "then"}']) {
+        await phone.database.writeMeta('update.github', row);
+        final looks = gitHub.looks;
+        await reopen();
+        expect(gitHub.looks, looks + 1);
+        expect(phone.updater.update, note);
+      }
+    });
+
+    test('someone can look at any time', () async {
+      gitHub.release(version: '1.1.0', build: 4);
+      await start();
+      final note = gitHub.release();
+      final looking = phone.updater.lookNow();
+      expect(phone.updater.isLooking, isTrue);
+      // Twice is once.
+      await phone.updater.lookNow();
+      await looking;
+      expect(phone.updater.isLooking, isFalse);
+      expect(gitHub.looks, 2);
+      expect(phone.updater.update, note);
+      expect(phone.updater.lookedAt, phone.now());
+
+      // That counts for the day, too.
+      await reopen(after: const Duration(hours: 23));
+      expect(gitHub.looks, 2);
+    });
+
+    test('and hears if that did not work', () async {
+      gitHub.isOffline = true;
+      await start();
+      expect(phone.updater.hasAnswer, isFalse);
+      await phone.updater.lookNow();
+      expect(phone.updater.lookProblem, isA<StorageException>());
+      expect(phone.updater.hasAnswer, isFalse);
+      expect(phone.updater.lookedAt, isNull);
+
+      gitHub
+        ..isOffline = false
+        ..release();
+      await phone.updater.lookNow();
+      expect(phone.updater.lookProblem, isNull);
+      expect(phone.updater.update, isNotNull);
+
+      // Only until the journal locks.
+      gitHub.isOffline = true;
+      await phone.updater.lookNow();
+      expect(phone.updater.lookProblem, isNotNull);
+      await reopen();
+      expect(phone.updater.lookProblem, isNull);
+    });
+
+    group('together with Google Drive,', () {
+      test('the higher build number counts', () async {
+        final sent = shared.putUpdate(phone.vault.sealer);
+        final released = gitHub.release(version: '1.3.0', build: 6);
+        await start(syncs: true);
+        expect(phone.updater.update, released);
+        expect(phone.updater.isFromGitHub, isTrue);
+        await phone.updater.download();
+        expect(gitHub.asksForApk, [0]);
+        expect(driveDownloads(), isEmpty);
+        expect(kept(), {'apk': released.size});
+
+        // The other way around, and back to the first one.
+        final next = shared.putUpdate(
+          phone.vault.sealer,
+          version: '1.4.0',
+          build: 7,
+        );
+        await phone.syncNow();
+        expect(phone.updater.update, next);
+        expect(phone.updater.isFromGitHub, isFalse);
+        expect(phone.updater.isReady, isFalse);
+        await phone.until(() => kept().isEmpty);
+        await phone.updater.download();
+        expect(driveDownloads(), ['0']);
+        expect(gitHub.asksForApk, [0]);
+
+        gitHub.takeDown('1.3.0');
+        shared.removeUpdates();
+        shared.putUpdate(phone.vault.sealer);
+        await phone.syncNow();
+        expect(phone.updater.update, released, reason: 'as GitHub said last');
+        await phone.updater.lookOnGitHub(false);
+        expect(phone.updater.update, sent);
+      });
+
+      test('the one from Google Drive does if they are the same', () async {
+        gitHub.release();
+        final sent = shared.putUpdate(phone.vault.sealer);
+        await start(syncs: true);
+        expect(phone.updater.update, sent);
+        expect(phone.updater.isFromGitHub, isFalse);
+        await phone.updater.download();
+        expect(status(), 'Version 1.2.0 is ready to install');
+        expect(driveDownloads(), ['0']);
+        expect(gitHub.asksForApk, isEmpty);
+      });
+
+      test('"Later" is about both', () async {
+        gitHub.release();
+        await start(syncs: true);
+        await phone.updater.later();
+        expect(phone.updater.isOffered, isFalse);
+        final sent = shared.putUpdate(
+          phone.vault.sealer,
+          news: '• Said in another way.',
+        );
+        await phone.syncNow();
+        expect(phone.updater.update, sent);
+        expect(phone.updater.isOffered, isFalse);
+
+        gitHub.release(version: '1.3.0', build: 6);
+        await phone.updater.lookNow();
+        expect(phone.updater.isOffered, isTrue);
+      });
+
+      test('the rest of a download can come from there', () async {
+        final note = gitHub.release();
+        await start(syncs: true);
+        await lose();
+        shared.putUpdate(phone.vault.sealer, news: '• In other words.');
+        await phone.syncNow();
+        await ready();
+        expect(gitHub.asksForApk, [0]);
+        expect(driveDownloads(), ['4000']);
+        expect(kept(), {'apk': note.size});
+        expect(phone.updater.problem, isNull);
+      });
+
+      test('also if it is still going on', () async {
+        final note = gitHub.release();
+        await start(syncs: true);
+        await begin();
+        shared.putUpdate(phone.vault.sealer);
+        await phone.syncNow();
+        await ready();
+        expect(gitHub.open, 0);
+        expect(gitHub.asksForApk, [0]);
+        expect(driveDownloads(), ['4000']);
+        expect(kept(), {'apk': note.size});
+      });
+
+      test('a download from there is not lost to an older release', () async {
+        gitHub.release();
+        shared.putUpdate(phone.vault.sealer, version: '1.3.0', build: 6);
+        await start(syncs: true);
+        phone.account.beforePart = (_, at) => at == 4000
+            ? throw const StorageException(StorageProblem.offline)
+            : null;
+        await phone.updater.download();
+        expect(kept(), {'part': 4000});
+
+        // GitHub's is known first, each time that the journal is opened.
+        phone.account
+          ..beforePart = null
+          ..isOffline = true;
+        for (final again in [reopen, phone.kill, reopen]) {
+          await again();
+        }
+        expect(kept(), {'part': 4000});
+        expect(phone.updater.isWanted, isTrue);
+        phone.account.isOffline = false;
+        await phone.syncNow();
+        await ready();
+        expect(driveDownloads(), ['0', '4000']);
+        expect(gitHub.asksForApk, isEmpty);
+      });
+
+      test('nor because sync is off for a while', () async {
+        gitHub.release(version: '1.1.0', build: 4);
+        shared.putUpdate(phone.vault.sealer);
+        await start(syncs: true);
+        phone.account.beforePart = (_, at) => at == 4000
+            ? throw const StorageException(StorageProblem.offline)
+            : null;
+        await phone.updater.download();
+        phone.account.beforePart = null;
+        await phone.sync.turnOff();
+        expect(status(), 'Up to date');
+        await reopen();
+        expect(kept(), {'part': 4000});
+        await phone.sync.connect();
+        await phone.synced();
+        await ready();
+        expect(driveDownloads(), ['0', '4000']);
+      });
+    });
+
+    group('a download', () {
+      late UpdateNote note;
+
+      setUp(() async {
+        note = gitHub.release();
+        await start();
+      });
+
+      test('goes on after the next unlock, without looking first', () async {
+        await begin();
+        await phone.vault.lock();
+        expect(gitHub.open, 0);
+        await reopen();
+        await ready();
+        expect(gitHub.asksForApk, [0, 4000]);
+        expect(gitHub.looks, 1);
+        expect(kept(), {'apk': note.size});
+
+        // So it does if the app has ended.
+        await phone.updater.cancel();
+        await begin();
+        await phone.kill();
+        await reopen();
+        await ready();
+        expect(gitHub.asksForApk, [0, 4000, 0, 4000]);
+        expect(phone.updater.isWanted, isFalse);
+      });
+
+      test('goes on when someone tries again, and not before', () async {
+        await lose();
+        expect(phone.updater.problem, isA<StorageException>());
+        expect(phone.updater.isProblemFromGitHub, isTrue);
+        expect(status(), "Version 1.2.0 isn't all here yet");
+        await phone.updater.lookNow();
+        await phone.idle();
+        expect(gitHub.asksForApk, [0]);
+        await phone.updater.download();
+        expect(gitHub.asksForApk, [0, 4000]);
+        expect(phone.updater.isReady, isTrue);
+        expect(phone.updater.problem, isNull);
+      });
+
+      test('of a release that is gone asks for another one', () async {
+        final older = gitHub.release(version: '1.2.1', build: 6);
+        gitHub.release(version: '1.3.0', build: 7);
+        await phone.updater.lookNow();
+        gitHub.takeDown('1.3.0', before: '1.2.1');
+        final looks = gitHub.looks;
+        await phone.updater.download();
+        await quiet();
+        expect(gitHub.looks, looks + 1);
+        expect(phone.updater.update, older);
+        expect(phone.updater.isWanted, isFalse);
+        expect(phone.updater.problem, isNull);
+
+        // If there is none, it says so, and doesn't ask all the time.
+        gitHub.takeDown('1.2.1');
+        await phone.updater.download();
+        await quiet();
+        expect(gitHub.looks, looks + 2);
+        expect(
+          phone.updater.problem,
+          isA<StorageException>().having(
+            (it) => it.problem,
+            'problem',
+            StorageProblem.missing,
+          ),
+        );
+        expect(phone.updater.update, older);
+      });
+
+      test('ends if there is an even newer release', () async {
+        await begin();
+        final newer = gitHub.release(version: '1.3.0', build: 6);
+        await phone.updater.lookNow();
+        expect(phone.updater.update, newer);
+        expect(phone.updater.isDownloading, isFalse);
+        expect(phone.updater.isWanted, isFalse);
+        await phone.until(() => kept().isEmpty);
+      });
+
+      test('of something else is deleted, and can be tried again', () async {
+        const name = 'v1.2.0/Privatium-1.2.0+5.apk';
+        final apk = gitHub.files[name]!;
+        gitHub.files[name] = Uint8List.fromList(apk)..[100] ^= 1;
+        await phone.updater.download();
+        expect(phone.updater.problem, isA<UpdateDamaged>());
+        expect(phone.updater.isProblemFromGitHub, isTrue);
+        expect(kept(), isEmpty);
+        await reopen();
+        expect(gitHub.asksForApk, [0]);
+        gitHub.files[name] = apk;
+        await phone.updater.download();
+        expect(phone.updater.isReady, isTrue);
+      });
+
+      test('with another key is deleted before Android sees it', () async {
+        await phone.updater.download();
+        phone.installer.onPrepare = (_) =>
+            throw const NotInstalled(InstallProblem.otherKey);
+        await phone.updater.install();
+        expect(phone.installer.calls, isNot(contains(startsWith('commit'))));
+        expect(phone.updater.problem, isA<NotInstalled>());
+        expect(phone.updater.isProblemFromGitHub, isTrue);
+        expect(phone.updater.isReady, isFalse);
+        await phone.until(() => kept().isEmpty);
+      });
+
+      test('waits for the setting of Android, also if it restarts', () async {
+        phone.installer.allows = false;
+        await phone.updater.download();
+        expect(phone.updater.needsPermission, isTrue);
+        expect(gitHub.asksForApk, isEmpty);
+        phone.installer.inSetting = () => Completer<void>().future;
+        unawaited(phone.updater.askToAllow());
+        await phone.until(() => phone.installer.calls.isNotEmpty);
+        await phone.kill();
+        phone.installer.allows = true;
+        await reopen();
+        await ready();
+        expect(gitHub.asksForApk, [0]);
+      });
+
+      test('does not begin while the setting is open', () async {
+        phone.installer.allows = false;
+        await phone.updater.download();
+        phone.installer.inSetting = () async {
+          // Now the same is in Google Drive.
+          await phone.sync.connect();
+          shared.putUpdate(phone.vault.sealer);
+          await phone.syncNow();
+          expect(phone.updater.isFromGitHub, isFalse);
+          expect(phone.updater.isDownloading, isFalse);
+          expect(driveDownloads(), isEmpty);
+        };
+        await phone.updater.askToAllow();
+        expect(phone.updater.isWanted, isFalse);
+        await phone.syncNow();
+        expect(driveDownloads(), isEmpty);
+      });
+    });
+
+    group('if that is turned off,', () {
+      test('nothing connects to it on any later day', () async {
+        gitHub.release();
+        await start(syncs: true);
+        expect(phone.updater.looksOnGitHub, isTrue);
+        await phone.updater.lookOnGitHub(false);
+        expect(phone.updater.looksOnGitHub, isFalse);
+        expect(phone.updater.update, isNull);
+        final asked = gitHub.requests.length;
+
+        for (var day = 0; day < 3; day++) {
+          await reopen(after: const Duration(days: 1));
+          await phone.updater.lookNow();
+          await phone.updater.download();
+          await phone.kill();
+        }
+        await reopen();
+        expect(gitHub.requests, hasLength(asked));
+        expect(phone.updater.looksOnGitHub, isFalse);
+
+        // The Mac can still send one.
+        final sent = shared.putUpdate(phone.vault.sealer);
+        await phone.syncNow();
+        expect(phone.updater.update, sent);
+        await phone.updater.download();
+        expect(phone.updater.isReady, isTrue);
+        expect(gitHub.requests, hasLength(asked));
+      });
+
+      test('a download from there ends, and leaves nothing', () async {
+        gitHub.release();
+        await start();
+        await begin();
+        await phone.updater.lookOnGitHub(false);
+        expect(gitHub.open, 0);
+        expect(phone.updater.update, isNull);
+        expect(phone.updater.isOffered, isFalse);
+        expect(phone.updater.isDownloading, isFalse);
+        expect(phone.updater.isConnected, isFalse);
+        await phone.until(() => kept().isEmpty);
+
+        // Nor does it come back by itself when it is on again.
+        await phone.updater.lookOnGitHub(true);
+        await quiet();
+        expect(phone.updater.isWanted, isFalse);
+        expect(status(), 'Version 1.2.0 is available');
+        expect(gitHub.asksForApk, [0]);
+        expect(gitHub.looks, 1, reason: 'the answer is from today');
+
+        // The same goes for one that is complete.
+        await phone.updater.download();
+        expect(kept(), contains('apk'));
+        await phone.updater.lookOnGitHub(false);
+        expect(phone.updater.isReady, isFalse);
+        await phone.until(() => kept().isEmpty);
+        await phone.updater.install();
+        expect(phone.installer.calls, isEmpty);
+      });
+
+      test('what is being asked is over', () async {
+        gitHub.release();
+        final held = Completer<void>();
+        gitHub.beforePart = (_) => held.future;
+        await phone.sync.turnOff();
+        phone.gitHub = gitHub;
+        await phone.kill();
+        await phone.vault.unlockWithPassword(testPassword);
+        await phone.until(() => phone.updater.isLooking);
+        await phone.updater.lookOnGitHub(false);
+        expect(phone.updater.isLooking, isFalse);
+        expect(gitHub.open, 0);
+        held.complete();
+        await phone.idle();
+        expect(phone.updater.update, isNull);
+
+        // And someone who turns it on again wants to know.
+        gitHub.beforePart = null;
+        await phone.updater.lookOnGitHub(true);
+        expect(phone.updater.update, isNotNull);
+      });
+
+      test('a download from Google Drive goes on', () async {
+        gitHub.release();
+        shared.putUpdate(phone.vault.sealer);
+        await start(syncs: true);
+        final held = Completer<void>();
+        phone.account.beforePart = (_, at) => at == 4000 ? held.future : null;
+        unawaited(phone.updater.download());
+        await phone.until(() => phone.updater.arrived == 4000);
+        await phone.updater.lookOnGitHub(false);
+        held.complete();
+        await ready();
+        expect(driveDownloads(), ['0']);
+      });
+
+      test('it is so on this device only', () async {
+        await start(syncs: true);
+        await phone.updater.lookOnGitHub(false);
+        await phone.syncNow();
+        final other = await InstalledApp.on('Another phone', shared);
+        other.gitHub = gitHub;
+        await other.kill();
+        final found = await other.sync.connect();
+        await other.sync.joinWithPassword(found!, testPassword);
+        await other.synced();
+        await other.until(() => !other.updater.isLooking);
+        expect(other.updater.looksOnGitHub, isTrue);
+        // Nor does this one forget it without sync.
+        await phone.sync.turnOff();
+        await reopen();
+        expect(phone.updater.looksOnGitHub, isFalse);
+      });
+    });
+
+    test('a Mac and a debug build never connect to it', () async {
+      gitHub.release();
+      for (final change in [
+        () => phone.isMac = true,
+        () => phone
+          ..isMac = false
+          ..isRelease = false,
+      ]) {
+        change();
+        await start();
+        await phone.updater.lookNow();
+        await phone.updater.lookOnGitHub(true);
+        await phone.updater.download();
+        await reopen(after: const Duration(days: 2));
+        expect(phone.updater.canLookOnGitHub, isFalse);
+        expect(phone.updater.looksOnGitHub, isFalse);
+        expect(phone.updater.isConnected, isFalse);
+        expect(phone.updater.update, isNull);
+        expect(gitHub.requests, isEmpty);
+      }
     });
   });
 

@@ -16,9 +16,9 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 3. Finding an update
 
-- [ ] 3.1 Have the updater look after an unlock, at most once in 24 hours, and remember the answer (design 5). Verify in `test/updates/updater_test.dart` with a clock that is moved: a newer release, looked already, no connection, a wrong clock, a locked journal, without sync, and a bad answer that leaves what was known.
-- [ ] 3.2 Put both ways together, with the source of a download. Verify there: GitHub ahead, Google Drive ahead, the same in both, "Later" for both, and a part from GitHub that goes on from Google Drive.
-- [ ] 3.3 Add the switch and looking at once to the updater. Verify there that nothing connects to GitHub while it is off, that turning it off ends a download from there and drops the update, and that a Mac and a debug build never connect.
+- [x] 3.1 Have the updater look after an unlock, at most once in 24 hours, and remember the answer (design 5). Verify in `test/updates/updater_test.dart` with a clock that is moved: a newer release, looked already, no connection, a wrong clock, a locked journal, without sync, and a bad answer that leaves what was known.
+- [x] 3.2 Put both ways together, with the source of a download. Verify there: GitHub ahead, Google Drive ahead, the same in both, "Later" for both, and a part from GitHub that goes on from Google Drive.
+- [x] 3.3 Add the switch and looking at once to the updater. Verify there that nothing connects to GitHub while it is off, that turning it off ends a download from there and drops the update, and that a Mac and a debug build never connect.
 
 ## 4. What someone sees
 
