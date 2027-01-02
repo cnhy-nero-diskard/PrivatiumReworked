@@ -22,6 +22,7 @@ import 'package:privatium/vault/vault_crypto.dart';
 
 import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'fake_github.dart';
 import 'fake_installer.dart';
 import 'memory_storage.dart';
 import 'sync_device.dart';
@@ -89,6 +90,12 @@ final class InstalledApp {
   Directory cache;
   final FakeAccount account;
   final installer = FakeInstaller();
+
+  /// Where it looks for releases from the next start on, if this is set.
+  FakeGitHub? gitHub;
+
+  /// Whether it is an app for a Mac, which is replaced by hand.
+  bool isMac = false;
   final VaultCrypto _crypto;
 
   late Vault vault;
@@ -131,7 +138,8 @@ final class InstalledApp {
       sync,
       UpdateDownload(Directory('${cache.path}/updates')),
       isEnabled: isRelease,
-      installer: installer,
+      installer: isMac ? null : installer,
+      releases: gitHub?.connect,
       installedVersion: () async => installed,
       changelog: () async => changelog,
       now: now,

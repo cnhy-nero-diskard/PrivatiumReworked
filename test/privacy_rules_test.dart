@@ -11,14 +11,15 @@ void main() {
     for (final match in RegExp(pattern).allMatches(text)) match[1]!,
   };
 
-  final code = [
+  final files = {
     for (final folder in ['lib', 'android/app/src', 'macos/Runner'])
       for (final file in Directory(folder).listSync(recursive: true))
         if (RegExp(r'\.(dart|kt|swift|xml|plist)$').hasMatch(file.path))
-          read(file.path),
-  ].join('\n');
+          file.path: read(file.path),
+  };
+  final code = files.values.join('\n');
 
-  test('the code names no other host than those sync needs', () {
+  test('the code names no other host than those in the rules', () {
     expect(
       found(
           r'\b(?!android\.|java\.)((?:[a-z0-9-]+\.)+(?:com|co|net|org|io|dev|app|ai))\b',
@@ -27,12 +28,54 @@ void main() {
         // In comments and file headers, and as an example of what to type.
         ..removeAll([
           'developer.android.com',
-          'github.com',
           'schemas.android.com',
           'www.apple.com',
           'abcd.supabase.co',
         ]),
-      {'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'},
+      {
+        'accounts.google.com',
+        'oauth2.googleapis.com',
+        'www.googleapis.com',
+        'github.com',
+        'githubusercontent.com',
+      },
+    );
+  });
+
+  test('only one file has a way to GitHub', () {
+    expect(
+      {
+        for (final MapEntry(key: path, value: text) in files.entries)
+          // The list of words for the recovery code says where that is from.
+          if (text
+              .replaceAll(
+                RegExp(r'^/// https://github\.com/.*$', multiLine: true),
+                '',
+              )
+              .contains(RegExp(r'github(usercontent)?\.com')))
+            path,
+      },
+      {'lib/updates/github_releases.dart'},
+    );
+    // Sync has one of its own, which doesn't know that one.
+    expect(
+      {
+        for (final MapEntry(key: path, value: text) in files.entries)
+          if (text.contains('github_releases.dart')) path,
+      },
+      {
+        'lib/main.dart',
+        'lib/updates/updater.dart',
+        // For the address that someone can type into a browser.
+        'lib/widgets/update_status.dart',
+      },
+    );
+    expect(
+      read('docs/MVP_PLAN.md'),
+      allOf(
+        contains('connects to github.com'),
+        contains('githubusercontent.com'),
+      ),
     );
   });
 

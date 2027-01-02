@@ -154,6 +154,7 @@ void main() {
     final byHand = find.text(updateByHand);
     expect(byHand, findsOneWidget);
     if (defaultTargetPlatform == TargetPlatform.android) {
+      expect(find.textContaining("this phone's browser"), findsOneWidget);
       expect(find.textContaining('adb install -r'), findsOneWidget);
       expect(find.textContaining('Never uninstall Privatium'), findsOneWidget);
     } else {

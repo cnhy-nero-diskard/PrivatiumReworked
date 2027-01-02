@@ -128,7 +128,12 @@ class _UnlockScreenState extends State<UnlockScreen>
     final problem = widget.updater.problem;
     if (problem == null) return const [];
     return [
-      ProblemText(updateProblem(problem)!),
+      ProblemText(
+        updateProblem(
+          problem,
+          isFromGitHub: widget.updater.isProblemFromGitHub,
+        )!,
+      ),
       if (isUpToHand(problem)) Callout(updateByHand),
     ];
   }

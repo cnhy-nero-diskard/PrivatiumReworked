@@ -40,7 +40,7 @@ The app SHALL show the size of an update before it is downloaded, and how far th
 
 ### Requirement: A download goes on from where it stopped
 
-After a lost connection, a lock or the end of the app, a download that wasn't cancelled SHALL go on from what is already there. It SHALL do so with the next sync, or when someone tries again.
+After a lost connection, a lock or the end of the app, a download that wasn't cancelled SHALL go on from what is already there. It SHALL do so with the next sync, or when someone tries again. If it comes from GitHub, it SHALL do so after the next unlock in place of the next sync.
 
 #### Scenario: The connection is lost
 
@@ -62,6 +62,11 @@ After a lost connection, a lock or the end of the app, a download that wasn't ca
 
 - **WHEN** an even newer version is sent before the download is done
 - **THEN** what has arrived of the older one is deleted, and the newer one is offered
+
+#### Scenario: The Mac sends it in the meantime
+
+- **WHEN** a part has arrived from GitHub, and then the Mac sends the same APK through Google Drive
+- **THEN** the rest comes from Google Drive, and nothing is downloaded twice
 
 ### Requirement: Only the announced update reaches Android
 
@@ -240,3 +245,22 @@ For updates, the app SHALL ask Android for the permission to request installs an
 
 - **WHEN** the permissions of the app are compared with the ones it had before
 - **THEN** `REQUEST_INSTALL_PACKAGES` is the only new one
+
+### Requirement: An update from GitHub is checked like any other
+
+An update from GitHub SHALL only be downloaded after a tap, and SHALL pass the same checks as one from Google Drive before Android gets it. Where the app says what to do about a problem with it, that MUST work without sending anything from the Mac.
+
+#### Scenario: Another signing key
+
+- **WHEN** the APK of a release on GitHub is signed with a key that isn't the one of the installed app
+- **THEN** it is deleted, Android never sees it, and the app says not to uninstall Privatium for it
+
+#### Scenario: A damaged APK
+
+- **WHEN** what has arrived from GitHub doesn't have the checksum from the note of the release
+- **THEN** it is deleted, and the app offers to download it again
+
+#### Scenario: The release is gone
+
+- **WHEN** the release was taken down before the APK has arrived
+- **THEN** the app says that it isn't on GitHub any more, and asks GitHub again for the newest one

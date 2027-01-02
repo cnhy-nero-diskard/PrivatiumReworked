@@ -17,7 +17,7 @@ final class Changelog {
     final versions = [for (final match in _heading.allMatches(text)) match[1]!];
     return Changelog._([
       for (final (at, version) in versions.indexed)
-        (version: version, news: _plain(sections[at])),
+        (version: version, news: plain(sections[at])),
     ]);
   }
 
@@ -33,8 +33,9 @@ final class Changelog {
     multiLine: true,
   );
 
-  /// Without Markdown. A line that is indented goes on from the one before.
-  static String _plain(String section) => section
+  /// A section without Markdown. A line that is indented goes on from the one
+  /// before. What is plain text already stays as it is.
+  static String plain(String section) => section
       .trim()
       .replaceAll(RegExp(r'\n[^\S\n]+(?=\S)'), ' ')
       .replaceAll(RegExp(r'^[-*] +', multiLine: true), '• ');

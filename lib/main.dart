@@ -12,6 +12,7 @@ import 'sync/google_account.dart';
 import 'sync/sync.dart';
 import 'sync/sync_account.dart';
 import 'updates/app_installer.dart';
+import 'updates/github_releases.dart';
 import 'updates/update_download.dart';
 import 'updates/updater.dart';
 import 'vault/auto_lock.dart';
@@ -30,8 +31,12 @@ Future<void> main() async {
   );
 }
 
-/// Starts the app, with [account] as the way to the folder that devices share.
-Future<void> start(SyncAccount account) async {
+/// Starts the app, with [account] as the way to the folder that devices share, and
+/// [releases] as the one to GitHub.
+Future<void> start(
+  SyncAccount account, {
+  GithubReleases Function() releases = GithubReleases.new,
+}) async {
   final appFolder = await getApplicationSupportDirectory();
   final appearance = await AppearanceSettings.load(
     File('${appFolder.path}/appearance.json'),
@@ -50,6 +55,7 @@ Future<void> start(SyncAccount account) async {
     UpdateDownload(Directory('${cache.path}/updates')),
     isEnabled: kReleaseMode,
     installer: Platform.isAndroid ? const AndroidInstaller() : null,
+    releases: Platform.isAndroid && kReleaseMode ? releases : null,
   );
   unawaited(updater.start());
   unawaited(followMotionSetting());

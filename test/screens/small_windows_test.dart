@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:privatium/widgets/private_text_field.dart';
 
+import '../support/fake_github.dart';
 import '../support/import_app.dart';
 import '../support/import_files.dart';
 import '../support/journal_app.dart';
@@ -195,6 +196,44 @@ void main() {
     await tester.reach('Import');
     await tester.reach('From the old Privatium');
     expectWhole(title('Import from the old Privatium'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('the page of the update fits on a phone', (tester) async {
+    final gitHub = FakeGitHub()..release(version: '1.1.0', build: 4);
+    final test = await TestVault.withJournal(tester);
+    test
+      ..isRelease = true
+      ..gitHub = gitHub;
+    watchScreen(tester);
+    tester.makeSmall();
+    await tester.pumpApp(test);
+    await tester.see(find.text('Your journal is open, and still empty.'));
+    await tester.until(() => test.updater.hasAnswer, reason: 'for GitHub');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(RegExp('^Settings')).hitTestable());
+    await tester.pumpAndSettle();
+    await tester.reach('Version 1.1.0 (4)');
+    await tester.see(find.text('Up to date'));
+
+    gitHub.isOffline = true;
+    await tester.reach('Check now');
+    await tester.see(find.textContaining("GitHub can't be reached"));
+    gitHub
+      ..isOffline = false
+      ..release(news: '- It is quicker.');
+    await tester.reach('Check now');
+    await tester.see(find.text('Version 1.2.0 is available'));
+    await tester.reach('Look for updates on GitHub');
+    await tester.see(find.text('Not looking for updates'));
+    await tester.reach('Look for updates on GitHub');
+    await tester.see(find.text('Version 1.2.0 is available'));
+    // And not the title of the page.
+    final update = find.widgetWithText(FilledButton, 'Update');
+    await tester.ensureVisible(update);
+    await tester.pumpAndSettle();
+    expect(update.hitTestable(), findsOneWidget);
+    await tester.tap(update);
+    await tester.see(find.textContaining('Android asks'));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('so do sync and sending an update, on a Mac', (tester) async {

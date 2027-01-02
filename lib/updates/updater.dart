@@ -13,11 +13,13 @@ import '../vault/keyring.dart';
 import '../vault/vault.dart';
 import 'app_installer.dart';
 import 'changelog.dart';
+import 'github_releases.dart';
 import 'update_download.dart';
 import 'update_note.dart';
 
 /// Knows whether there is a newer version of the app than this one, and gets it.
-/// Sync is what looks for that, see [SyncEngine].
+/// Sync looks for that in the folder of the journal, see [SyncEngine]. On a phone,
+/// this also looks on GitHub, see [GithubReleases].
 ///
 /// It lives as long as the app does. The pages only show what it says, so nothing
 /// ends because one of them closes.
@@ -28,6 +30,7 @@ final class Updater extends ChangeNotifier {
     this._download, {
     required this.isEnabled,
     this._installer,
+    this._releases,
     this._installedVersion = installedVersion,
     this._changelog = Changelog.ofThisApp,
     this._now = DateTime.now,
@@ -36,10 +39,16 @@ final class Updater extends ChangeNotifier {
   /// How long [later] puts an update off.
   static const _laterFor = Duration(days: 7);
 
+  /// How long to wait after GitHub responds.
+  static const _lookEvery = Duration(hours: 24);
+
   // The rows in the journal's meta table
   static const _laterRow = 'update.later';
   static const _wantedRow = 'update.wanted';
   static const _seenRow = 'update.seen';
+  static const _gitHubRow = 'update.github';
+  static const _gitHubCheckedRow = 'update.githubCheckedAt';
+  static const _lookRow = 'update.lookOnGitHub';
 
   /// Whether this build takes part. Only release builds do: any other is an app
   /// of its own, and what is in the folder can't take its place.
@@ -51,6 +60,9 @@ final class Updater extends ChangeNotifier {
 
   /// Null on a Mac, where the app is replaced by hand.
   final AppInstaller? _installer;
+
+  /// Opens a way to GitHub, for one thing at a time. Null if this device has none.
+  final GithubReleases Function()? _releases;
   final Future<AppVersion?> Function() _installedVersion;
   final Future<Changelog> Function() _changelog;
   final DateTime Function() _now;
@@ -66,10 +78,11 @@ final class Updater extends ChangeNotifier {
   /// What the system is about to install, which goes on while the journal is
   /// locked.
   _Install? _install;
+  bool _takingBack = false;
 
   /// What went wrong last, and with which update. Someone may only see that on
   /// the unlock screen, or after the next unlock.
-  ({UpdateNote note, Object reason})? _problem;
+  ({UpdateNote note, Object reason, bool isFromGitHub})? _problem;
 
   Future<void> start() async {
     final installed = this.installed = await _installedVersion();
@@ -88,7 +101,7 @@ final class Updater extends ChangeNotifier {
   void stop() {
     _vault.removeListener(_onVaultChange);
     _sync.removeListener(_onChange);
-    _session?.getting?.stop();
+    _session?.close();
     _session = null;
   }
 
@@ -97,7 +110,7 @@ final class Updater extends ChangeNotifier {
         ? _vault.database
         : null;
     if (database == _session?.database) return;
-    _session?.getting?.stop();
+    _session?.close();
     _session = database == null ? null : _Session(database);
     if (_session case final session?) {
       // Or the system could end the app while someone is writing.
@@ -111,6 +124,7 @@ final class Updater extends ChangeNotifier {
 
   Future<void> _begin(_Session session) async {
     try {
+      if (canLookOnGitHub) await _recallGitHub(session);
       if (await session.database.readMeta(_laterRow) case final row?) {
         final json = jsonDecode(row) as Map<String, Object?>;
         session.later = (
@@ -132,7 +146,35 @@ final class Updater extends ChangeNotifier {
       debugPrint('${error.runtimeType}');
     }
     session.isRead = true;
-    if (session == _session) _onChange();
+    if (session != _session) return;
+    // This goes on with what someone wants, also if it comes from GitHub.
+    _onChange();
+    if (_isDue(session)) await _look(session);
+  }
+
+  /// Reads what GitHub has said last, and whether to ask it at all. If that can't
+  /// be read, nobody has said that the app may look there.
+  Future<void> _recallGitHub(_Session session) async {
+    final row = await session.database.readMeta(_gitHubRow);
+    try {
+      if (row != null) session.gitHub = _Answer.parse(row);
+    } catch (error) {
+      // It is as good as none.
+      debugPrint('${error.runtimeType}');
+    }
+    try {
+      if (await session.database.readMeta(_gitHubCheckedRow)
+          case final checkedAt?) {
+        session.gitHubCheckedAt = DateTime.parse(checkedAt);
+      }
+    } catch (error) {
+      debugPrint('${error.runtimeType}');
+    }
+    session.gitHubCheckedAt ??= session.gitHub?.at;
+    if (row != null && session.gitHub == null) {
+      session.gitHubCheckedAt = null;
+    }
+    session.looksOnGitHub = await session.database.readMeta(_lookRow) != 'no';
   }
 
   /// Finds out what is new since this journal was last open, if that was in an
@@ -156,10 +198,11 @@ final class Updater extends ChangeNotifier {
         session.isReachable = _sync.failure is! StorageException;
       }
       session.wasSyncing = _sync.isRunning;
-      // Until all of that is known, there only seems to be no update.
-      if (session.isRead && isConnected && installed != null) {
+      // Until all of that is known, there only seems to be no update, or none that
+      // is newer than the one from GitHub.
+      if (session.isRead && _sync.isRead && isConnected && installed != null) {
         _compare(session);
-        if (session.isReachable &&
+        if (session.mayGoOn &&
             session.wanted != null &&
             !session.needsPermission) {
           unawaited(_get(session));
@@ -169,17 +212,36 @@ final class Updater extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Lets go of what is here of any other update than the newest one.
+  /// Lets go of what is here of any other update than the newest one. If the same
+  /// file is somewhere else now, the rest of it comes from there.
   void _compare(_Session session) {
+    // Android may still be reading the APK; compare again when it gives it back.
+    if (_install != null || _takingBack) return;
     final update = this.update;
-    if (session.hasCompared && session.note == update) return;
+    final isFromGitHub = this.isFromGitHub;
+    // Sync is off, and may still have the one that was here last.
+    if (update == null && !_sync.isOn && !session.isFromGitHub) return;
+    final before = session.note;
+    if (session.hasCompared &&
+        before == update &&
+        session.isFromGitHub == isFromGitHub) {
+      return;
+    }
+    // Someone may be in the setting for it right now.
+    final isSameFile =
+        before?.build == update?.build && before?.sha256 == update?.sha256;
     session
       ..hasCompared = true
       ..note = update
-      ..needsPermission = false
+      ..isFromGitHub = isFromGitHub
+      ..needsPermission = isSameFile && session.needsPermission
       ..isReady = update != null && _download.find(update) != null;
-    if (_problem?.note != update) _problem = null;
-    if (session.getting case final getting? when getting.note != update) {
+    if (_problem case final problem?
+        when problem.note != update || problem.isFromGitHub != isFromGitHub) {
+      _problem = null;
+    }
+    if (session.getting case final getting?
+        when getting.note != update || getting.isFromGitHub != isFromGitHub) {
       getting.stop();
       session.getting = null;
     }
@@ -205,16 +267,62 @@ final class Updater extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether an update could get here at all, as they come through sync.
-  bool get isConnected => _sync.isOn;
+  /// Whether the Mac can send an update to here.
+  bool get isSyncing => _sync.isOn;
 
-  /// The newest version that was sent, if it is newer than this one.
-  UpdateNote? get update => switch ((_sync.update?.note, installed)) {
+  /// Whether this device can hear of an update at all.
+  bool get isConnected => _sync.isOn || looksOnGitHub;
+
+  /// Whether anything has said which version is the newest. Until then, nobody can
+  /// say that this one is.
+  bool get hasAnswer => _sync.isOn || lookedAt != null;
+
+  /// Whether this device could look on GitHub. A Mac never does, as releases are
+  /// made there.
+  bool get canLookOnGitHub =>
+      isEnabled && _installer != null && _releases != null;
+
+  /// Whether it does. That is up to whoever uses it, see [lookOnGitHub].
+  bool get looksOnGitHub =>
+      canLookOnGitHub && (_session?.looksOnGitHub ?? false);
+
+  /// Whether the journal has said that already. Until then, it can't be changed.
+  bool get isRead => _session?.isRead ?? false;
+
+  bool get isLooking => _session?.looking != null;
+
+  /// When GitHub last gave a readable note. Null if it never has, or isn't asked.
+  DateTime? get lookedAt => _gitHub?.at;
+
+  /// Why [lookNow] got no answer the last time. Null if it did.
+  Object? get lookProblem => _session?.lookProblem;
+
+  _Answer? get _gitHub => looksOnGitHub ? _session?.gitHub : null;
+
+  /// The newest version that is in Google Drive or on GitHub, if it is newer than
+  /// this one.
+  UpdateNote? get update => switch ((_newest?.note, installed)) {
     (final note?, (version: _, :final build)?)
         when isEnabled && note.build > build =>
       note,
     _ => null,
   };
+
+  /// Whether [update] is from GitHub.
+  bool get isFromGitHub => update != null && _newest!.isFromGitHub;
+
+  /// The one with the higher build number. If both have the same, GitHub doesn't
+  /// have to know who gets it.
+  ({UpdateNote note, bool isFromGitHub})? get _newest =>
+      switch ((_sync.update?.note, _gitHub?.note)) {
+        (final sent?, final released?) when released.build > sent.build => (
+          note: released,
+          isFromGitHub: true,
+        ),
+        (final sent?, _) => (note: sent, isFromGitHub: false),
+        (null, final released?) => (note: released, isFromGitHub: true),
+        (null, null) => null,
+      };
 
   /// Whether to bring [update] up, and not only show it to who looks for it.
   bool get isOffered {
@@ -251,7 +359,8 @@ final class Updater extends ChangeNotifier {
   int get arrived => _session?.getting?.arrived ?? 0;
 
   /// Whether someone has started to download [update], and not all of it is here
-  /// yet. If that has stopped, it goes on after the next sync.
+  /// yet. If that has stopped, it goes on after the next sync, or after the next
+  /// unlock if it is from GitHub.
   bool get isWanted => _session?.wanted != null;
 
   /// Whether all of [update] is here, and is what was sent.
@@ -264,6 +373,9 @@ final class Updater extends ChangeNotifier {
   /// Why [update] couldn't be downloaded or installed the last time. Null if that
   /// didn't fail. While the journal is locked, it is why nothing was installed.
   Object? get problem => _problem?.reason;
+
+  /// Whether that was about an update from GitHub.
+  bool get isProblemFromGitHub => _problem?.isFromGitHub ?? false;
 
   /// Whether the system has to let this app install updates first. [askToAllow]
   /// leads to that.
@@ -288,12 +400,12 @@ final class Updater extends ChangeNotifier {
     if (session != _session || note == null) return;
     if ((note.android ?? 0) > level) {
       const reason = NotInstalled(InstallProblem.systemTooOld);
-      _problem = (note: note, reason: reason);
+      _problem = (note: note, reason: reason, isFromGitHub: isFromGitHub);
       return _changed(session);
     }
     session.needsPermission = !await installer.isAllowed;
     if (session.needsPermission) return _changed(session);
-    await _get(session);
+    await _get(session, lookAfterMissing: true);
   }
 
   /// Leads to the setting that lets this app install updates. If that is allowed,
@@ -309,17 +421,26 @@ final class Updater extends ChangeNotifier {
     // It has locked in the meantime, or there is an even newer version.
     if (session != _session || session.note != note) return;
     session.needsPermission = false;
-    if (isAllowed) return session.isReady ? install() : _get(session);
+    if (isAllowed) {
+      return session.isReady
+          ? install()
+          : _get(session, lookAfterMissing: true);
+    }
     await _want(session, null);
     _changed(session);
   }
 
-  Future<void> _get(_Session session) async {
+  Future<void> _get(_Session session, {bool lookAfterMissing = false}) async {
     final note = session.note;
     if (note == null || session.isReady || session.getting != null) return;
-    final folder = _sync.openFolder();
-    if (folder == null) return;
-    final getting = session.getting = _Getting(note, folder);
+    final isFromGitHub = session.isFromGitHub;
+    final source = isFromGitHub ? _releases!() : _folder();
+    if (source == null) return;
+    final getting = session.getting = _Getting(
+      note,
+      source,
+      isFromGitHub: isFromGitHub,
+    );
     _problem = null;
     notifyListeners();
     try {
@@ -327,7 +448,7 @@ final class Updater extends ChangeNotifier {
       if (getting.isStopped) return;
       await _download.get(
         note,
-        folder,
+        source,
         onProgress: (arrived) {
           getting.arrived = arrived;
           _changed(session);
@@ -338,22 +459,115 @@ final class Updater extends ChangeNotifier {
       await _want(session, null);
     } catch (error, stack) {
       if (getting.isStopped) return;
-      _problem = (note: note, reason: error);
+      _problem = (note: note, reason: error, isFromGitHub: isFromGitHub);
       // The reasons of the storage are only ever about the app and the account.
       debugPrint(
         error is StorageException ? '$error' : '${error.runtimeType}\n$stack',
       );
       if (error is StorageException) {
-        session.isReachable = false;
+        if (!isFromGitHub) {
+          session.isReachable = false;
+        } else {
+          session.isGitHubReachable = false;
+          // Someone has taken the release down, so there may be another one.
+          if (error.problem == StorageProblem.missing &&
+              (lookAfterMissing || _isDue(session))) {
+            unawaited(_look(session));
+          }
+        }
       } else {
         // Trying again takes all of it once more, so that isn't up to the app.
         await _want(session, null);
       }
     } finally {
-      folder.close();
+      source.close();
       if (session.getting == getting) session.getting = null;
       _changed(session);
     }
+  }
+
+  UpdateSource? _folder() => switch (_sync.openFolder()) {
+    final folder? => FolderSource(folder),
+    null => null,
+  };
+
+  // Looking on GitHub
+
+  bool _isDue(_Session session) {
+    final at = session.gitHubCheckedAt;
+    if (at == null) return true;
+    final past = _now().difference(at);
+    // If a clock was wrong, it could be years until the next time.
+    return past < Duration.zero || past >= _lookEvery;
+  }
+
+  /// Looks for a newer release, whenever that was last done. See [lookProblem].
+  Future<void> lookNow() async {
+    final session = _session;
+    if (session == null || !session.isRead) return;
+    session.lookProblem = null;
+    session.lookProblem = await _look(session);
+    _changed(session);
+  }
+
+  /// Asks GitHub which release is the newest. Returns why that didn't work, or
+  /// null. Without an answer, all stays as it was.
+  Future<Object?> _look(_Session session) async {
+    if (session != _session || !looksOnGitHub || isLooking) return null;
+    final looking = session.looking = _releases!();
+    notifyListeners();
+    try {
+      final note = await looking.newest(
+        onFirstResponse: () async {
+          if (session.looking != looking) return;
+          final checkedAt = _now();
+          session.gitHubCheckedAt = checkedAt;
+          await _write(
+            session,
+            _gitHubCheckedRow,
+            checkedAt.toUtc().toIso8601String(),
+          );
+        },
+      );
+      // The journal has locked, or someone has turned this off.
+      if (session.looking != looking) return null;
+      final answer = session.gitHub = _Answer(note, _now());
+      session.lookProblem = null;
+      await _write(session, _gitHubRow, answer.text);
+      return null;
+    } catch (error) {
+      if (session.looking != looking) return null;
+      debugPrint(error is StorageException ? '$error' : '${error.runtimeType}');
+      return error;
+    } finally {
+      looking.close();
+      if (session.looking == looking) {
+        session.looking = null;
+        if (session == _session) _onChange();
+      }
+    }
+  }
+
+  /// Turns looking on GitHub on or off, on this device only. While it is off,
+  /// nothing connects to GitHub, and there is no update from there.
+  ///
+  /// Throws if the journal can't keep that. It still counts until it is locked.
+  Future<void> lookOnGitHub(bool isOn) async {
+    final session = _session;
+    if (session == null || !canLookOnGitHub || !session.isRead) return;
+    session
+      ..looksOnGitHub = isOn
+      ..lookProblem = null;
+    if (!isOn) {
+      session.stopLooking();
+      _compare(session);
+    }
+    _onChange();
+    final database = session.database;
+    await (isOn
+        ? database.deleteMeta(_lookRow)
+        : database.writeMeta(_lookRow, 'no'));
+    if (isOn && _isDue(session)) await _look(session);
   }
 
   /// Ends the download, and deletes what is here of [update].
@@ -377,8 +591,11 @@ final class Updater extends ChangeNotifier {
     final session = _session;
     final note = session?.note;
     if (session == null || note == null || !session.isReady) return;
-    if (_install != null) return;
-    final install = _install = _Install(note);
+    if (_install != null || _takingBack) return;
+    final install = _install = _Install(
+      note,
+      isFromGitHub: session.isFromGitHub,
+    );
     _problem = null;
     notifyListeners();
     try {
@@ -387,7 +604,8 @@ final class Updater extends ChangeNotifier {
       session.needsPermission = !await installer.isAllowed;
       if (session.needsPermission) {
         _install = null;
-        return _changed(session);
+        _onChange();
+        return;
       }
       final apk = _download.find(note);
       if (apk == null) throw const NotInstalled(InstallProblem.gone);
@@ -395,7 +613,7 @@ final class Updater extends ChangeNotifier {
       // open.
       final id = install.id = await installer.prepare(apk, build: note.build);
       // The journal was locked and opened again meanwhile, which takes it back.
-      if (_install != install) return;
+      if (_install != install || install.isTakenBack) return;
       await closeJournal();
       await installer.commit(id);
     } on NotInstalled catch (reason) {
@@ -405,6 +623,7 @@ final class Updater extends ChangeNotifier {
 
   /// The result can come late, and be about something that was taken back.
   void _onNotInstalled(int id, NotInstalled reason) {
+    if (_takingBack) return;
     if (_install case final install? when install.id == id) {
       unawaited(_fail(install, reason));
     }
@@ -413,7 +632,11 @@ final class Updater extends ChangeNotifier {
   Future<void> _fail(_Install install, NotInstalled reason) async {
     if (_install != install) return;
     debugPrint('$reason');
-    _problem = (note: install.note, reason: reason);
+    _problem = (
+      note: install.note,
+      reason: reason,
+      isFromGitHub: install.isFromGitHub,
+    );
     if (_session case final session? when reason.isAboutApk) {
       session.isReady = false;
       unawaited(_download.dropAllBut(null));
@@ -423,12 +646,18 @@ final class Updater extends ChangeNotifier {
 
   /// Nothing is installed any more, whatever someone answers.
   Future<void> _takeBack() async {
-    _install = null;
-    notifyListeners();
+    if (_takingBack) return;
+    final install = _install;
+    if (install != null) install.isTakenBack = true;
+    _takingBack = true;
     try {
       await _installer?.giveUp();
     } on NotInstalled catch (reason) {
       debugPrint('$reason');
+    } finally {
+      if (_install == install) _install = null;
+      _takingBack = false;
+      _onChange();
     }
   }
 
@@ -484,8 +713,19 @@ final class _Session {
   /// The build number of the update that someone wants, until all of it is here.
   int? wanted;
 
+  // What GitHub has said last, and whether to ask it. That is only so once the
+  // journal doesn't say otherwise.
+  _Answer? gitHub;
+  DateTime? gitHubCheckedAt;
+  bool looksOnGitHub = false;
+
+  /// Someone is waiting for its answer right now.
+  GithubReleases? looking;
+  Object? lookProblem;
+
   /// The newest update, once it was compared with what is on this device.
   UpdateNote? note;
+  bool isFromGitHub = false;
   bool hasCompared = false;
 
   // How far that one is
@@ -496,32 +736,74 @@ final class _Session {
   /// Whether the shared folder could be reached the last time.
   bool isReachable = false;
   bool wasSyncing = false;
+
+  /// Whether a download from GitHub hasn't failed since the journal was opened.
+  bool isGitHubReachable = true;
+
+  /// Whether a download that someone wants can go on by itself.
+  bool get mayGoOn => isFromGitHub ? isGitHubReachable : isReachable;
+
+  void stopLooking() {
+    looking?.close();
+    looking = null;
+  }
+
+  /// The journal is locked, or the app ends.
+  void close() {
+    getting?.stop();
+    stopLooking();
+  }
+}
+
+/// What GitHub has said about the newest release, and when.
+final class _Answer {
+  _Answer(this.note, this.at);
+
+  /// Throws if [row] isn't the [text] of one.
+  factory _Answer.parse(String row) {
+    final json = jsonDecode(row) as Map<String, Object?>;
+    return _Answer(
+      UpdateNote.fromJson(json['note']! as Map<String, Object?>),
+      DateTime.parse(json['at']! as String),
+    );
+  }
+
+  final UpdateNote note;
+  final DateTime at;
+
+  String get text =>
+      jsonEncode({'note': note.toJson(), 'at': at.toUtc().toIso8601String()});
 }
 
 /// A download that is going on.
 final class _Getting {
-  _Getting(this.note, this._folder);
+  _Getting(this.note, this._source, {required this.isFromGitHub});
 
   final UpdateNote note;
-  final SyncStorage _folder;
+  final UpdateSource _source;
+  final bool isFromGitHub;
   int arrived = 0;
   bool isStopped = false;
 
   /// What comes of it doesn't matter any more.
   void stop() {
     isStopped = true;
-    _folder.close();
+    _source.close();
   }
 }
 
 /// An update on its way to the system.
 final class _Install {
-  _Install(this.note);
+  _Install(this.note, {required this.isFromGitHub});
 
   final UpdateNote note;
+  final bool isFromGitHub;
 
   /// What the system calls it. Null until it has it.
   int? id;
+
+  /// Whether the journal was reopened while Android had this install.
+  bool isTakenBack = false;
 }
 
 /// Whether [problem] is one that is gone after an update.

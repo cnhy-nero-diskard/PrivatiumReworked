@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:privatium/updates/changelog.dart';
+import 'package:privatium/updates/update_note.dart';
 
 const _apk = 'build/app/outputs/flutter-apk/app-release.apk';
 const _app = 'build/macos/Build/Products/Release/Privatium.app';
@@ -27,6 +30,8 @@ void main() {
 
   File kept(String version) =>
       File('${folder.path}/Privatium-releases/Privatium-$version.apk');
+  File keptNote(String version) =>
+      File('${folder.path}/Privatium-releases/Privatium-$version.json');
 
   String git(List<String> arguments, {String? where}) {
     final result = Process.runSync(
@@ -102,9 +107,12 @@ esac
 call="gh $*" there=$HOME/published
 echo "$call" >> "$HOME/calls"
 . "$HOME/behavior"
+# All of the files among what it was called with.
 upload() {
-  cp "$1" "$there/apk"
-  echo "https://github.com/made-up/app/$tag.apk" > "$there/url"
+  mkdir -p "$there/files"
+  for each in "$@"; do
+    case $each in *.apk | *.json) cp "$each" "$there/files" ;; esac
+  done
 }
 tag=${3:-}
 case $call in
@@ -113,7 +121,10 @@ case $call in
     [ -d "$there" ] || { echo 'release not found' >&2; exit 1; }
     case $5 in
       isDraft) cat "$there/is_draft" ;;
-      assets) cat "$there/url" ;;
+      assets)
+        ls "$there/files" | while read -r name; do
+          echo "$name https://github.com/made-up/app/releases/download/$tag/$name"
+        done ;;
     esac ;;
   'gh release create '*)
     git ls-remote --exit-code origin "refs/tags/$tag" > /dev/null || exit 1
@@ -121,8 +132,8 @@ case $call in
     for notes in "$@"; do :; done
     cp "$notes" "$there/notes"
     echo false > "$there/is_draft"
-    upload "$4" ;;
-  'gh release upload '*) upload "$4" ;;
+    upload "$@" ;;
+  'gh release upload '*) upload "$@" ;;
   'gh release edit '*--draft=false*) echo false > "$there/is_draft" ;;
   *) exit 1 ;;
 esac
@@ -132,13 +143,14 @@ call="curl $*"
 echo "$call" >> "$HOME/calls"
 . "$HOME/behavior"
 while [ "$1" != --output ]; do shift; done
-cp "$HOME/published/apk" "$2"
+cp "$HOME/published/files/${3##*/}" "$2"
 ''');
     script('sdk/build-tools/9.0.0/apksigner', 'exit 1\n');
     script('sdk/build-tools/10.0.0/aapt2', r'''
 read -r full key < "$3"
 echo "package: name='x' versionCode='${full#*+}' versionName='${full%+*}' y='16'"
-echo "sdkVersion:'28'"
+echo "minSdkVersion:'28'"
+echo "targetSdkVersion:'36'"
 ''');
     script('sdk/build-tools/10.0.0/apksigner', r'''
 read -r full key < "$3"
@@ -174,6 +186,10 @@ echo "Signer #1 certificate SHA-1 digest: $key"
     git(['tag', 'v1.0.0']);
     git(['push', '--quiet', 'origin', 'v1.0.0']);
     raise('1.1.0+4');
+    write(
+      'lib/updates/github_releases.dart',
+      '// This version finds releases.\n',
+    );
     merge('Another version');
     write('android/key.properties', 'storeFile=made up\n');
     write('.env.google', 'made up\n');
@@ -212,6 +228,7 @@ echo "Signer #1 certificate SHA-1 digest: $key"
     }
     expect(git(['tag']), 'v1.0.0');
     expect(kept('1.1.0+4').existsSync(), isFalse);
+    expect(keptNote('1.1.0+4').existsSync(), isFalse);
     expect(calls.readAsLinesSync(), isChecked ? isNotEmpty : isEmpty);
     expect(calls.readAsStringSync(), isNot(contains('gh ')));
   }
@@ -219,6 +236,8 @@ echo "Signer #1 certificate SHA-1 digest: $key"
   /// What is on GitHub: the commits and tags, and a file of the release.
   String onGitHub() => git(['ls-remote', 'origin']);
   File published(String name) => File('${folder.path}/published/$name');
+  File publishedApk() => published('files/Privatium-1.1.0+4.apk');
+  File publishedNote() => published('files/update.json');
 
   /// What it has asked of GitHub that changes something there.
   List<String> changes() => [
@@ -267,7 +286,66 @@ echo "Signer #1 certificate SHA-1 digest: $key"
 
     Directory('$repository/build').deleteSync(recursive: true);
     expect(apk.readAsStringSync(), '1.1.0+4 ab12\n');
-    expect(apk.parent.listSync(), hasLength(2));
+    expect(apk.parent.listSync(), hasLength(3));
+  });
+
+  test('the note of a release is one that the app can read', () {
+    const news =
+        '- It says "hello", and \'bye\' with a \\ and a \$HOME.\n'
+        '- On a Mac, ⌘/ shows all keys,\n'
+        '  and `this` goes on.\n'
+        '\n'
+        '- 100 % of it – really.';
+    raise('1.1.0+4', news: news);
+    merge('More to say');
+    final (:exitCode, :text) = release();
+    expect(exitCode, 0, reason: text);
+
+    final json = jsonDecode(keptNote('1.1.0+4').readAsStringSync());
+    final apk = kept('1.1.0+4').readAsBytesSync();
+    final note = UpdateNote.fromJson(json as Map<String, Object?>);
+    expect(
+      note,
+      UpdateNote(
+        version: '1.1.0',
+        build: 4,
+        size: apk.length,
+        sha256: '${sha256.convert(apk)}',
+        news: news,
+        android: 28,
+      ),
+    );
+    // Neither more nor less than what goes through Google Drive.
+    expect(json, note.toJson());
+    // As the Mac would say it, which reads the changelog in the APK.
+    expect(
+      Changelog.plain(note.news),
+      Changelog.parse('## 1.1.0\n\n$news\n').newsOf('1.1.0'),
+    );
+  });
+
+  test('a release for any Android has a note as well', () {
+    final aapt = File('${tools.path}/sdk/build-tools/10.0.0/aapt2');
+    final before = aapt.readAsStringSync();
+    addTearDown(() => aapt.writeAsStringSync(before));
+    for (final (says, android) in [
+      ('', null),
+      // What an older one calls it.
+      ("sdkVersion:'29'", 29),
+    ]) {
+      aapt.writeAsStringSync(
+        before.replaceFirst("echo \"minSdkVersion:'28'\"", 'echo "$says"'),
+      );
+      final (:exitCode, :text) = release();
+      expect(exitCode, 0, reason: text);
+      final note = UpdateNote.fromJson(
+        jsonDecode(keptNote('1.1.0+4').readAsStringSync())
+            as Map<String, Object?>,
+      );
+      expect(note.android, android);
+      git(['tag', '--delete', 'v1.1.0']);
+      kept('1.1.0+4').deleteSync();
+    }
   });
 
   test('it does what the README asks for before a commit', () {
@@ -451,7 +529,7 @@ echo "Signer #1 certificate SHA-1 digest: $key"
 
   group('on GitHub,', () {
     /// Expects it to end well, with the whole release there.
-    String expectPublished({String answer = 'yes\n'}) {
+    String expectPublished({String answer = 'yes\n', bool hasNote = true}) {
       final (:exitCode, :text) = release(answer: answer);
       expect(exitCode, 0, reason: text);
       expect(
@@ -460,9 +538,17 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       );
       expect(published('is_draft').readAsStringSync(), 'false\n');
       expect(
-        published('apk').readAsBytesSync(),
+        publishedApk().readAsBytesSync(),
         kept('1.1.0+4').readAsBytesSync(),
       );
+      if (hasNote) {
+        expect(
+          publishedNote().readAsBytesSync(),
+          keptNote('1.1.0+4').readAsBytesSync(),
+        );
+      } else {
+        expect(publishedNote().existsSync(), isFalse);
+      }
       expect(text, contains('github.com/made-up/app/releases/tag/v1.1.0'));
       return text;
     }
@@ -494,6 +580,8 @@ echo "Signer #1 certificate SHA-1 digest: $key"
         '1.1.0 (4) is built',
         'Should it go on GitHub now?',
         'releases/tag/v1.1.0',
+        'within a day, or at once with "Check now"',
+        'Settings > About',
         'Open that page in its browser',
         'Send update',
         kept('1.1.0+4').path,
@@ -519,18 +607,32 @@ echo "Signer #1 certificate SHA-1 digest: $key"
 
       expect(
         changes().single,
-        startsWith(
-          'gh release create v1.1.0 ${kept('1.1.0+4').path} --verify-tag '
+        startsWith('gh release create v1.1.0 ${kept('1.1.0+4').path} '),
+      );
+      expect(
+        changes().single,
+        contains(
+          '/update.json --verify-tag '
           '--latest --title Privatium 1.1.0 --notes-file ',
         ),
       );
       // What arrives is looked at as by anyone, without the sign-in of whoever
       // has published it, and isn't left behind.
-      final arrived = RegExp(
-        r'^curl --fail --silent --show-error --location --output (\S+) '
-        r'https://github\.com/made-up/app/v1\.1\.0\.apk$',
-      ).firstMatch(calls.readAsLinesSync().last)![1]!;
-      expect(File(arrived).parent.existsSync(), isFalse);
+      final asked = calls.readAsLinesSync();
+      for (final (call, path) in [
+        (
+          asked[asked.length - 2],
+          'releases/download/v1.1.0/Privatium-1.1.0+4.apk',
+        ),
+        // The very address that the app asks.
+        (asked.last, 'releases/latest/download/update.json'),
+      ]) {
+        final arrived = RegExp(
+          r'^curl --fail --silent --show-error --location --output (\S+) '
+          '${RegExp.escape('https://github.com/made-up/app/$path')}\$',
+        ).firstMatch(call)![1]!;
+        expect(File(arrived).parent.existsSync(), isFalse);
+      }
       expect(git(['status', '--porcelain']), isEmpty);
     });
 
@@ -548,6 +650,10 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       expect(
         published('notes').readAsStringSync(),
         startsWith('- It is quicker.\n'),
+      );
+      expect(
+        publishedNote().readAsStringSync(),
+        allOf(contains('It is quicker.'), isNot(contains('came later'))),
       );
       // Or someone would delete the app on the Mac, and have no other.
       expectInOrder(text, [
@@ -574,20 +680,20 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       fail('gh release create ');
       expectFailure(['Run this again to go on from here']);
       expect(onGitHub(), contains('refs/tags/v1.1.0'));
-      expect(published('apk').existsSync(), isFalse);
+      expect(publishedApk().existsSync(), isFalse);
 
       behavior.writeAsStringSync('');
       expectPublished();
       expectNotBuilt();
     });
 
-    test('it goes on if the APK was cut off', () {
+    test('it goes on if the files were cut off', () {
       // What is left of that is a draft, which nobody else can see.
       fail(
         'gh release create ',
         first:
-            'mkdir "\$there"; echo true > "\$there/is_draft"; '
-            'echo half > "\$there/apk"; echo made up > "\$there/url";',
+            'mkdir -p "\$there/files"; echo true > "\$there/is_draft"; '
+            'echo half > "\$there/files/Privatium-1.1.0+4.apk";',
       );
       expectFailure(['Run this again to go on from here']);
 
@@ -598,18 +704,73 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       behavior.writeAsStringSync('');
       expectPublished();
       expectNotBuilt();
-      expect(changes(), [
-        'gh release upload v1.1.0 ${kept('1.1.0+4').path} --clobber',
+      final [upload, edit] = changes();
+      expect(
+        upload,
+        allOf(
+          startsWith('gh release upload v1.1.0 ${kept('1.1.0+4').path} '),
+          endsWith('/update.json --clobber'),
+        ),
+      );
+      expect(
+        edit,
         'gh release edit v1.1.0 --verify-tag --draft=false --latest',
-      ]);
+      );
     });
 
-    test('a release without an APK gets it', () {
+    test('a release without one of the files gets it', () {
       expectPublished();
-      published('apk').deleteSync();
-      published('url').writeAsStringSync('');
+      publishedApk().deleteSync();
       expectPublished();
       expect(changes(), ['gh release upload v1.1.0 ${kept('1.1.0+4').path}']);
+
+      publishedNote().deleteSync();
+      expectPublished();
+      expect(changes().single, endsWith('/update.json'));
+
+      // Phones go by the note, so the APK has to be there by then.
+      publishedApk().deleteSync();
+      publishedNote().deleteSync();
+      fail('gh release upload v1.1.0 ${kept('1.1.0+4').path}');
+      expectFailure(['Run this again to go on from here']);
+      expect(publishedNote().existsSync(), isFalse);
+      behavior.writeAsStringSync('');
+      expectPublished();
+      expect(changes(), hasLength(2));
+    });
+
+    test('a release from before there were notes has none', () {
+      release();
+      File('$repository/lib/updates/github_releases.dart').deleteSync();
+      commit('Before phone update notes');
+      git(['tag', '--force', 'v1.1.0']);
+      git(['push', '--quiet', 'origin', 'main']);
+      git(['push', '--quiet', '--force', 'origin', 'refs/tags/v1.1.0']);
+      keptNote('1.1.0+4').deleteSync();
+      for (final answer in ['yes\n', '']) {
+        final text = expectPublished(answer: answer, hasNote: false);
+        expect(text, contains('before releases had a note'));
+        expect(text, isNot(contains('Check now')));
+        expect(calls.readAsStringSync(), isNot(contains('update.json')));
+      }
+    });
+
+    test('it is only fine if the note is where the app looks', () {
+      const latest =
+          'https://github.com/made-up/app/releases/latest/download/update.json';
+      behavior.writeAsStringSync(
+        'case \$call in "curl "*"$latest") exit 1 ;; esac\n',
+      );
+      expectFailure(["isn't where phones look", latest, 'run this again']);
+
+      // There is nothing to ask for that.
+      behavior.writeAsStringSync('');
+      expectPublished(answer: '');
+      expect(changes(), isEmpty);
+
+      publishedNote().writeAsStringSync('{}');
+      expectFailure(["isn't where phones look", 'gh release delete v1.1.0']);
+      expect(changes(), isEmpty);
     });
 
     test('it is only fine if the APK arrives as it was kept', () {
@@ -624,10 +785,26 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       expectNotBuilt();
       expect(changes(), isEmpty);
 
-      published('apk').writeAsStringSync('1.1.0+4 cd34\n');
+      publishedApk().writeAsStringSync('1.1.0+4 cd34\n');
       expectFailure(["isn't the APK", 'gh release delete v1.1.0']);
       expect(changes(), isEmpty);
     });
+
+    test(
+      'a missing note for a release phones can find stops before publishing',
+      () {
+        release();
+        final note = keptNote('1.1.0+4');
+        note.deleteSync();
+
+        final (:exitCode, :text) = release(answer: 'yes\n');
+        expect(exitCode, 1, reason: text);
+        expect(text, contains('note for release 1.1.0 is missing'));
+        expect(text, contains(note.path));
+        expect(changes(), isEmpty);
+        expect(publishedNote().existsSync(), isFalse);
+      },
+    );
 
     test('a release waits for the GitHub CLI', () {
       final before = onGitHub();
@@ -653,7 +830,12 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       }
 
       git(['tag', 'v1.1.0']);
-      expectNothing([kept('1.1.0+4').path, 'another file']);
+      keptNote('1.1.0+4').writeAsStringSync('{}');
+      expectNothing([
+        kept('1.1.0+4').path,
+        keptNote('1.1.0+4').path,
+        'another file',
+      ]);
 
       kept('1.1.0+4').writeAsStringSync('1.1.0+4 ab12\n');
       git(['commit', '--quiet', '--allow-empty', '--message', 'Only here']);

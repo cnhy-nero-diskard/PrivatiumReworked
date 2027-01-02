@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../sync/storage.dart';
 import '../updates/app_installer.dart';
+import '../updates/github_releases.dart';
 import '../updates/update_download.dart';
 import '../updates/update_note.dart';
 import '../updates/updater.dart';
@@ -29,7 +30,11 @@ String get thisDeviceName => canGetUpdates ? 'This phone' : 'This Mac';
 
 /// Whether there is an update and how far it is, in a few words.
 String updateStatus(Updater updater) {
-  if (!updater.isConnected) return 'Updates come through sync, which is off';
+  if (!updater.isConnected) {
+    return updater.canLookOnGitHub
+        ? 'Not looking for updates'
+        : 'Not looking for updates, as sync is off';
+  }
   if (updater.installing case final version?) {
     return 'About to install version $version';
   }
@@ -39,14 +44,64 @@ String updateStatus(Updater updater) {
     if (updater.isWanted) return "Version $version isn't all here yet";
     return 'Version $version is available';
   }
+  if (updater.isLooking) return 'Looking for updates';
   if (updater.isUnreadable) {
     return "The last update can't be read, and has to be sent again";
   }
-  return updater.isBehind ? 'Another device has a newer version' : 'Up to date';
+  if (updater.isBehind) return 'Another device has a newer version';
+  return updater.hasAnswer ? 'Up to date' : 'No answer from GitHub yet';
 }
 
-/// What to say about an update that didn't get here, or wasn't installed.
-String? updateProblem(Object error) => switch (error) {
+/// What to say if [Updater.lookNow] got no answer.
+String lookProblem(Object error) => switch (error) {
+  StorageException(problem: StorageProblem.offline) => _noGitHub,
+  _ =>
+    "GitHub didn't say which version is the newest. Try again later, or look at "
+        "the releases in this phone's browser.",
+};
+
+const _noGitHub =
+    "GitHub can't be reached right now. Check your connection, and try again.";
+
+/// What to say about an update that didn't get here, or wasn't installed. Nobody
+/// can do anything on the Mac about one from GitHub.
+String? updateProblem(Object error, {bool isFromGitHub = false}) =>
+    (isFromGitHub ? _gitHubProblem(error) : null) ?? _problem(error);
+
+/// Null if it is the same for every update.
+String? _gitHubProblem(Object error) => switch (error) {
+  UpdateDamaged() =>
+    "What has arrived isn't the update that was announced, so it was deleted. "
+        'Try again. If that happens once more, wait for the next version.',
+  StorageException(problem: StorageProblem.missing) =>
+    "This version isn't on GitHub any more, so Privatium has asked there for "
+        'the newest one again. Wait for the next version if this one is still '
+        'here.',
+  StorageException(problem: StorageProblem.offline) => _noGitHub,
+  StorageException() =>
+    "GitHub didn't send this version. Try again later, or download it in this "
+        "phone's browser.",
+  NotInstalled(:final problem) => switch (problem) {
+    InstallProblem.otherApp =>
+      "What GitHub has sent isn't Privatium, so it was deleted. Wait for the "
+          'next version.',
+    InstallProblem.otherBuild =>
+      "What GitHub has sent isn't a newer version of Privatium, so it was "
+          'deleted. Wait for the next version.',
+    InstallProblem.otherKey =>
+      "This update wasn't built with the signing key of your Privatium, so it "
+          'was deleted. Wait for the next version. Never uninstall Privatium '
+          'to install this one anyway, as that deletes the journal on this '
+          'phone.',
+    InstallProblem.unreadable =>
+      "Android can't read this update, so it was deleted. Try again. If that "
+          'happens once more, wait for the next version.',
+    _ => null,
+  },
+  _ => null,
+};
+
+String? _problem(Object error) => switch (error) {
   NotInstalled(:final problem, :final message) => _whyNotInstalled(
     problem,
     message,
@@ -163,9 +218,11 @@ class UpdateProgress extends StatelessWidget {
 
 /// How to get a newer version without any help from this one.
 String get updateByHand => canGetUpdates
-    ? 'Connect this phone to the Mac with a cable, and install the new version '
-          'from there with adb install -r. The README says how. Never uninstall '
-          'Privatium for that, as it deletes the journal on this phone.'
+    ? "Open ${GithubReleases.page} in this phone's browser, download the APK "
+          'and open it. Or connect this phone to the Mac with a cable, and '
+          'install the new version from there with adb install -r. The README '
+          'says how. Never uninstall Privatium for that, as it deletes the '
+          'journal on this phone.'
     : 'Quit Privatium, and put the new version in its place in your '
           'Applications folder. The README says how. Your journal stays as it '
           'is.';

@@ -24,6 +24,7 @@ import 'package:privatium/widgets/private_text_field.dart';
 
 import 'fake_account.dart';
 import 'fake_biometric_seal.dart';
+import 'fake_github.dart';
 import 'fake_installer.dart';
 import 'memory_storage.dart';
 
@@ -64,6 +65,9 @@ final class TestVault {
   Future<AppVersion?> Function() installed = () async =>
       (version: '1.1.0', build: 4);
   late final installer = FakeInstaller()..onCommit = _end;
+
+  /// Where the app looks for releases, if this is set before it is on screen.
+  FakeGitHub? gitHub;
   late final updater = Updater(
     vault,
     sync,
@@ -72,6 +76,7 @@ final class TestVault {
     installer: defaultTargetPlatform == TargetPlatform.android
         ? installer
         : null,
+    releases: gitHub?.connect,
     installedVersion: installed,
     changelog: () async => changelog,
     now: () => DateTime.now().add(ahead),

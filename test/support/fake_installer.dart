@@ -59,6 +59,9 @@ final class FakeInstaller implements AppInstaller {
   /// From here on, Android can end the app at any time.
   FutureOr<void> Function()? onCommit;
 
+  /// What happens when the app takes the install back.
+  FutureOr<void> Function()? onGiveUp;
+
   @override
   Future<void> commit(int id) => _inTurn(() async {
     calls.add('commit $id');
@@ -69,7 +72,10 @@ final class FakeInstaller implements AppInstaller {
   /// Only counts as a call if there is something to give up.
   @override
   Future<void> giveUp() => _inTurn(() async {
-    if (sessions.isNotEmpty) calls.add('give up');
+    if (sessions.isNotEmpty) {
+      calls.add('give up');
+      await onGiveUp?.call();
+    }
     sessions.clear();
   });
 
