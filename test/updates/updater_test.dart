@@ -1497,12 +1497,17 @@ void main() {
       test('a response counts while off', () async {
         gitHub.release();
         final held = Completer<void>();
-        gitHub.beforePart = (_) => held.future;
+        var hasResponded = false;
+        gitHub.beforePart = (_) {
+          hasResponded = true;
+          return held.future;
+        };
         await phone.sync.turnOff();
         phone.gitHub = gitHub;
         await phone.kill();
         await phone.vault.unlockWithPassword(testPassword);
-        await phone.until(() => phone.updater.isLooking);
+        await phone.until(() => hasResponded);
+        expect(phone.updater.isLooking, isTrue);
         await phone.updater.lookOnGitHub(false);
         expect(phone.updater.isLooking, isFalse);
         expect(gitHub.open, 0);
@@ -1516,6 +1521,31 @@ void main() {
         expect(phone.updater.update, isNull);
         expect(gitHub.looks, 1);
         await reopen(after: const Duration(hours: 24));
+        expect(phone.updater.update, isNotNull);
+        expect(gitHub.looks, 2);
+      });
+
+      test('before a response, it looks once it is on again', () async {
+        gitHub.release();
+        final held = Completer<void>();
+        gitHub.before = (_) async {
+          await held.future;
+          return null;
+        };
+        await phone.sync.turnOff();
+        phone.gitHub = gitHub;
+        await phone.kill();
+        await phone.vault.unlockWithPassword(testPassword);
+        await phone.until(() => gitHub.looks == 1);
+        await phone.updater.lookOnGitHub(false);
+        expect(gitHub.open, 0);
+        held.complete();
+        await phone.idle();
+        expect(phone.updater.update, isNull);
+        expect(gitHub.looks, 1);
+
+        gitHub.before = null;
+        await phone.updater.lookOnGitHub(true);
         expect(phone.updater.update, isNotNull);
         expect(gitHub.looks, 2);
       });
