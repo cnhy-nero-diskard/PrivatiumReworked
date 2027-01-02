@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets the owner build a version of the app on their Mac that the installed ones accept as an update, and send it to their other devices without a cable or a server.
+Lets the owner build a version of the app on their Mac that the installed ones accept as an update, send it to their other devices without a cable or a server, and offer it as a download on GitHub.
 
 ## Requirements
 
