@@ -1,13 +1,15 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _apk = 'build/app/outputs/flutter-apk/app-release.apk';
 const _app = 'build/macos/Build/Products/Release/Privatium.app';
 
 /// Runs tool/release.sh in a made-up repository, with a GitHub of its own next to
-/// it. Whatever it calls to check, build and look at the app is a stand-in. These
-/// apps are text files that say `<version> <key>`.
+/// it. Whatever it calls to check, build, look at and publish the app is a
+/// stand-in, so nothing can get to the real GitHub. These apps are text files that
+/// say `<version> <key>`.
 void main() {
   /// The stand-ins. macOS takes a moment to look at every new script, so these
   /// are only written once.
@@ -95,6 +97,43 @@ esac
     for (final name in ['flutter', 'dart']) {
       Link('${tools.path}/bin/$name').createSync('${tools.path}/stand_in');
     }
+    // GitHub, apart from what Git does there. The release is in `published`.
+    script('bin/gh', r'''
+call="gh $*" there=$HOME/published
+echo "$call" >> "$HOME/calls"
+. "$HOME/behavior"
+upload() {
+  cp "$1" "$there/apk"
+  echo "https://github.com/made-up/app/$tag.apk" > "$there/url"
+}
+tag=${3:-}
+case $call in
+  'gh repo view '*) echo https://github.com/made-up/app ;;
+  'gh release view '*)
+    [ -d "$there" ] || { echo 'release not found' >&2; exit 1; }
+    case $5 in
+      isDraft) cat "$there/is_draft" ;;
+      assets) cat "$there/url" ;;
+    esac ;;
+  'gh release create '*)
+    git ls-remote --exit-code origin "refs/tags/$tag" > /dev/null || exit 1
+    mkdir "$there"
+    for notes in "$@"; do :; done
+    cp "$notes" "$there/notes"
+    echo false > "$there/is_draft"
+    upload "$4" ;;
+  'gh release upload '*) upload "$4" ;;
+  'gh release edit '*--draft=false*) echo false > "$there/is_draft" ;;
+  *) exit 1 ;;
+esac
+''');
+    script('bin/curl', r'''
+call="curl $*"
+echo "$call" >> "$HOME/calls"
+. "$HOME/behavior"
+while [ "$1" != --output ]; do shift; done
+cp "$HOME/published/apk" "$2"
+''');
     script('sdk/build-tools/9.0.0/apksigner', 'exit 1\n');
     script('sdk/build-tools/10.0.0/aapt2', r'''
 read -r full key < "$3"
@@ -174,39 +213,61 @@ echo "Signer #1 certificate SHA-1 digest: $key"
     expect(git(['tag']), 'v1.0.0');
     expect(kept('1.1.0+4').existsSync(), isFalse);
     expect(calls.readAsLinesSync(), isChecked ? isNotEmpty : isEmpty);
+    expect(calls.readAsStringSync(), isNot(contains('gh ')));
   }
 
-  test('a release is kept and tagged, on this Mac only', () {
-    final onGitHub = git(['ls-remote', 'origin']);
-    final (:exitCode, :text) = release();
-    expect(exitCode, 0, reason: text);
-    // Only a name for the commit, without the one of whoever made it.
-    expect(git(['cat-file', '-t', 'v1.1.0']), 'commit');
-    expect(git(['rev-parse', 'v1.1.0']), git(['rev-parse', 'HEAD']));
-    expect(git(['ls-remote', 'origin']), onGitHub);
-    expect(git(['status', '--porcelain']), isEmpty);
+  /// What is on GitHub: the commits and tags, and a file of the release.
+  String onGitHub() => git(['ls-remote', 'origin']);
+  File published(String name) => File('${folder.path}/published/$name');
 
-    // What is left to do, in the order to do it.
+  /// What it has asked of GitHub that changes something there.
+  List<String> changes() => [
+    for (final call in calls.readAsLinesSync())
+      if (call.startsWith('gh ') && !call.contains(' view ')) call,
+  ];
+
+  /// Expects all [steps] to be in [text], one after the other.
+  void expectInOrder(String text, List<String> steps) {
+    var at = 0;
+    for (final step in steps) {
+      final place = text.indexOf(step, at);
+      expect(place, isNonNegative, reason: 'No "$step" after that in $text');
+      at = place + step.length;
+    }
+  }
+
+  test('without a yes, a release is kept and tagged on this Mac only', () {
+    final before = onGitHub();
     final apk = kept('1.1.0+4');
-    final places = [
-      for (final step in [
-        '1.1.0 (4)',
-        'git push origin v1.1.0',
+    for (final (at, answer) in ['', 'no\n', 'y\n'].indexed) {
+      final (:exitCode, :text) = release(answer: answer);
+      expect(exitCode, 0, reason: text);
+      // Only a name for the commit, without the one of whoever made it.
+      expect(git(['cat-file', '-t', 'v1.1.0']), 'commit');
+      expect(git(['rev-parse', 'v1.1.0']), git(['rev-parse', 'HEAD']));
+      expect(onGitHub(), before);
+      expect(changes(), isEmpty);
+      expect(git(['status', '--porcelain']), isEmpty);
+
+      // It is only made once, and then what is left to do, in the order to do it.
+      expectInOrder(text, [
+        at == 0 ? '1.1.0 (4) is built' : 'a release 1.1.0 already',
+        'Should it go on GitHub now?',
+        "isn't on GitHub. Run this again",
         'Send update',
         apk.path,
         'rm -r /Applications/Privatium.app',
         'ditto $_app /Applications/Privatium.app',
-      ])
-        text.indexOf(step),
-    ];
-    expect(places, everyElement(isNonNegative));
-    expect(places, [...places]..sort());
+      ]);
+      expect(
+        calls.readAsStringSync(),
+        at == 0 ? contains('flutter') : isNot(contains('flutter')),
+      );
+    }
 
     Directory('$repository/build').deleteSync(recursive: true);
     expect(apk.readAsStringSync(), '1.1.0+4 ab12\n');
     expect(apk.parent.listSync(), hasLength(2));
-    // There is no second one of the same.
-    expect(release().text, contains('a release 1.1.0 already'));
   });
 
   test('it does what the README asks for before a commit', () {
@@ -224,7 +285,10 @@ echo "Signer #1 certificate SHA-1 digest: $key"
         match[1] ?? match[0]!,
     ];
     expect(commands, hasLength(8));
-    expect(calls.readAsLinesSync(), [
+    final asked = calls.readAsLinesSync();
+    final first = asked.indexWhere((call) => call.startsWith('gh '));
+    expect(asked.skip(first), everyElement(startsWith('gh ')));
+    expect(asked.take(first), [
       ...commands,
       'flutter build apk --release --target-platform android-arm64',
       'flutter build macos --release --dart-define-from-file=.env.google',
@@ -259,6 +323,8 @@ echo "Signer #1 certificate SHA-1 digest: $key"
     expect(exitCode, 0, reason: text);
     expect(git(['tag']), 'v1.0.0\nv1.1.0');
     expect(kept('1.1.0+4').existsSync(), isTrue);
+    // That was about the key, and not about GitHub.
+    expect(changes(), isEmpty);
   });
 
   group('it stops', () {
@@ -307,7 +373,7 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       expectStop(['The version in pubspec.yaml is 1.1,']);
       raise('1.0.0+5');
       merge('An old version');
-      expectStop(['a release 1.0.0 already']);
+      expectStop(['a release 1.0.0 already', '1.0.0+1. Raise the version']);
     });
 
     test('if the build number is not higher than all before', () {
@@ -380,6 +446,224 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       behavior.writeAsStringSync('');
       kept('1.0.0+1').writeAsStringSync('');
       expectStop(["wouldn't accept", kept('1.0.0+1').path], isChecked: true);
+    });
+  });
+
+  group('on GitHub,', () {
+    /// Expects it to end well, with the whole release there.
+    String expectPublished({String answer = 'yes\n'}) {
+      final (:exitCode, :text) = release(answer: answer);
+      expect(exitCode, 0, reason: text);
+      expect(
+        git(['ls-remote', 'origin', 'refs/tags/v1.1.0']),
+        '${git(['rev-parse', 'v1.1.0'])}\trefs/tags/v1.1.0',
+      );
+      expect(published('is_draft').readAsStringSync(), 'false\n');
+      expect(
+        published('apk').readAsBytesSync(),
+        kept('1.1.0+4').readAsBytesSync(),
+      );
+      expect(text, contains('github.com/made-up/app/releases/tag/v1.1.0'));
+      return text;
+    }
+
+    /// Expects it to fail with something that has all of [words] in it, and that
+    /// the release that was made is still there to go on with.
+    void expectFailure(List<String> words, {String answer = 'yes\n'}) {
+      final (:exitCode, :text) = release(answer: answer);
+      expect(exitCode, 1, reason: text);
+      for (final word in words) {
+        expect(text, contains(word));
+      }
+      expect(git(['tag']), 'v1.0.0\nv1.1.0');
+      expect(kept('1.1.0+4').readAsStringSync(), '1.1.0+4 ab12\n');
+    }
+
+    /// Has [call] fail, after it has done [first].
+    void fail(String call, {String first = ''}) => behavior.writeAsStringSync(
+      'case \$call in "$call"*) $first exit 1 ;; esac\n',
+    );
+
+    /// That nothing is built a second time, as that would be another file.
+    void expectNotBuilt() =>
+        expect(calls.readAsStringSync(), isNot(contains('flutter')));
+
+    test('a release has the APK that was kept, and what is new', () {
+      final text = expectPublished();
+      expectInOrder(text, [
+        '1.1.0 (4) is built',
+        'Should it go on GitHub now?',
+        'releases/tag/v1.1.0',
+        'Open that page in its browser',
+        'Send update',
+        kept('1.1.0+4').path,
+        'rm -r /Applications/Privatium.app',
+        'ditto $_app /Applications/Privatium.app',
+      ]);
+
+      final notes = published('notes').readAsStringSync();
+      expect(
+        notes,
+        startsWith('- It is quicker.\n\n## Install it on Android\n\n'),
+      );
+      expect(notes, contains("**Don't uninstall Privatium"));
+      expect(
+        notes,
+        contains(
+          '(https://github.com/made-up/app/blob/v1.1.0/README.md'
+          '#release-builds)',
+        ),
+      );
+      final sum = sha256.convert(kept('1.1.0+4').readAsBytesSync());
+      expect(notes, endsWith('`$sum`\n'));
+
+      expect(
+        changes().single,
+        startsWith(
+          'gh release create v1.1.0 ${kept('1.1.0+4').path} --verify-tag '
+          '--latest --title Privatium 1.1.0 --notes-file ',
+        ),
+      );
+      // What arrives is looked at as by anyone, without the sign-in of whoever
+      // has published it, and isn't left behind.
+      final arrived = RegExp(
+        r'^curl --fail --silent --show-error --location --output (\S+) '
+        r'https://github\.com/made-up/app/v1\.1\.0\.apk$',
+      ).firstMatch(calls.readAsLinesSync().last)![1]!;
+      expect(File(arrived).parent.existsSync(), isFalse);
+      expect(git(['status', '--porcelain']), isEmpty);
+    });
+
+    test('a release can wait, and is then what it was when it was made', () {
+      release();
+      raise('1.1.0+4', news: '- This came later.');
+      merge('Something else');
+      Directory('$repository/build').deleteSync(recursive: true);
+      File('$repository/.env.google').deleteSync();
+      File('$repository/android/key.properties').deleteSync();
+
+      final text = expectPublished();
+      expectNotBuilt();
+      expect(git(['rev-parse', 'v1.1.0']), git(['rev-parse', 'HEAD~1']));
+      expect(
+        published('notes').readAsStringSync(),
+        startsWith('- It is quicker.\n'),
+      );
+      // Or someone would delete the app on the Mac, and have no other.
+      expectInOrder(text, [
+        "isn't in the build folder any more",
+        'git switch --detach v1.1.0',
+        'flutter build macos --release --dart-define-from-file=.env.google',
+        'rm -r /Applications/Privatium.app',
+      ]);
+    });
+
+    test('it goes on if the tag did not get there', () {
+      final before = onGitHub();
+      git(['config', 'remote.origin.pushurl', '${folder.path}/nowhere']);
+      expectFailure(['Run this again to go on from here']);
+      expect(onGitHub(), before);
+      expect(changes(), isEmpty);
+
+      git(['config', '--unset', 'remote.origin.pushurl']);
+      expectPublished();
+      expectNotBuilt();
+    });
+
+    test('it goes on if only the tag got there', () {
+      fail('gh release create ');
+      expectFailure(['Run this again to go on from here']);
+      expect(onGitHub(), contains('refs/tags/v1.1.0'));
+      expect(published('apk').existsSync(), isFalse);
+
+      behavior.writeAsStringSync('');
+      expectPublished();
+      expectNotBuilt();
+    });
+
+    test('it goes on if the APK was cut off', () {
+      // What is left of that is a draft, which nobody else can see.
+      fail(
+        'gh release create ',
+        first:
+            'mkdir "\$there"; echo true > "\$there/is_draft"; '
+            'echo half > "\$there/apk"; echo made up > "\$there/url";',
+      );
+      expectFailure(['Run this again to go on from here']);
+
+      fail('gh release upload ');
+      expectFailure(['Run this again to go on from here']);
+      expect(published('is_draft').readAsStringSync(), 'true\n');
+
+      behavior.writeAsStringSync('');
+      expectPublished();
+      expectNotBuilt();
+      expect(changes(), [
+        'gh release upload v1.1.0 ${kept('1.1.0+4').path} --clobber',
+        'gh release edit v1.1.0 --verify-tag --draft=false --latest',
+      ]);
+    });
+
+    test('a release without an APK gets it', () {
+      expectPublished();
+      published('apk').deleteSync();
+      published('url').writeAsStringSync('');
+      expectPublished();
+      expect(changes(), ['gh release upload v1.1.0 ${kept('1.1.0+4').path}']);
+    });
+
+    test('it is only fine if the APK arrives as it was kept', () {
+      fail('curl ');
+      expectFailure(['is on GitHub, but', "couldn't be downloaded"]);
+
+      // What is there isn't made again, and there is nothing to ask for that.
+      behavior.writeAsStringSync('');
+      final text = expectPublished(answer: '');
+      expect(text, contains('a release 1.1.0 already, so nothing is built'));
+      expect(text, isNot(contains('Type yes')));
+      expectNotBuilt();
+      expect(changes(), isEmpty);
+
+      published('apk').writeAsStringSync('1.1.0+4 cd34\n');
+      expectFailure(["isn't the APK", 'gh release delete v1.1.0']);
+      expect(changes(), isEmpty);
+    });
+
+    test('a release waits for the GitHub CLI', () {
+      final before = onGitHub();
+      fail('gh ');
+      expectFailure(['kept and tagged on this Mac', 'gh auth login']);
+      expect(onGitHub(), before);
+      behavior.writeAsStringSync('');
+      expectPublished();
+      expectNotBuilt();
+    });
+
+    test('there is nothing that was not released from here', () {
+      /// Expects it to stop before it asks GitHub for anything.
+      void expectNothing(List<String> words) {
+        final before = onGitHub();
+        final (:exitCode, :text) = release(answer: 'yes\n');
+        expect(exitCode, 1, reason: text);
+        for (final word in words) {
+          expect(text, contains(word));
+        }
+        expect(onGitHub(), before);
+        expect(calls.readAsLinesSync(), isEmpty);
+      }
+
+      git(['tag', 'v1.1.0']);
+      expectNothing([kept('1.1.0+4').path, 'another file']);
+
+      kept('1.1.0+4').writeAsStringSync('1.1.0+4 ab12\n');
+      git(['commit', '--quiet', '--allow-empty', '--message', 'Only here']);
+      git(['tag', '--force', 'v1.1.0']);
+      git(['reset', '--quiet', '--hard', 'HEAD~1']);
+      expectNothing(["a commit that isn't in main"]);
+
+      // The same name for something else.
+      git(['push', '--quiet', 'origin', 'HEAD:refs/tags/v1.1.0']);
+      expectNothing(['a tag there is on another commit']);
     });
   });
 }

@@ -210,13 +210,18 @@ It takes a few minutes, and stops at the first thing that is wrong. `main` has t
 
 If there is no earlier APK in there, it shows you the SHA-1 of the key. Compare that with the one of the Android client in your Google Cloud project, and type "yes" only if they are the same.
 
-It doesn't push, send or install anything. That is left for you, and it ends with the commands for it. Keep to this order:
+Then it asks whether to put the release on GitHub. Until you type "yes", nothing leaves your Mac. After that, it pushes the tag, and makes a [release on GitHub](https://github.com/cnhy-nero-diskard/PrivatiumReworked/releases) with the APK that it kept, what's new and the checksum. **Anyone can download it from then on.** In the end, it downloads the APK without signing in, and compares it with yours. This needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 
-1. Push the tag.
-2. Open the Privatium that is still on your Mac, go to Settings > Send update, and choose the APK. The app shows the version, the build number, the size and what's new, and only then sends it.
-3. Quit Privatium, and replace it with the new one.
+If you want to try the APK first, or if something goes wrong on the way, run `tool/release.sh` again later. It builds nothing then, and goes on with what isn't on GitHub yet. That works until you raise the version.
+
+It doesn't send or install anything. That is left for you, and it ends with the commands for it. Keep to this order:
+
+1. [Update your phone](#update-your-phone), with the APK on GitHub or from your Mac. For the second, open the Privatium that is still on your Mac, go to Settings > Send update, and choose the APK. The app shows the version, the build number, the size and what's new, and only then sends it.
+2. Quit Privatium, and replace it with the new one.
 
 If a version syncs in a new format, the Mac would otherwise use that before your phone has anything to update to.
+
+**Your devices don't hear of a release that is only on GitHub.** Privatium never looks there, as its [privacy rules](docs/MVP_PLAN.md#privacy-rules) don't allow that. It says that there is an update once you have sent that from your Mac.
 
 The Mac refuses to send an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder that your devices sync with. It isn't encrypted, because it has nothing of your journal in it. If it is gone or damaged there, you can send the very same file again from `~/Privatium-releases`. One that you build again needs a higher build number.
 
@@ -224,13 +229,17 @@ The app for the Mac is signed without an Apple account, which is enough for the 
 
 ### Update your phone
 
-Your phone finds the update with its next sync, and says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to. This works from version 1.1.0 on.
+There are three ways, and all of them keep your journal: from inside the app, in the phone's browser, or with a cable.
+
+If you have sent the update from your Mac, your phone finds it with its next sync, and says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to. This works from version 1.1.0 on.
 
 "Later" hides the update on the home page for a week, but not in Settings > About. If the download stops halfway, what has arrived is kept. The rest comes after the next sync, or when you press "Resume" on the page of the update if it has only paused. If it stopped because the connection dropped, reconnect and press "Try again" there instead, and it goes on from what has arrived. "Cancel" deletes the part that has arrived, and gives up on it until you press "Update" again.
 
 Google's Play Protect may then ask whether to scan the app, as it has never seen your build before. "Scan app" sends the app to Google, but nothing of your journal. "Install without scanning" is under "More details", and wants your fingerprint or PIN. Answer before you open Privatium again, or it counts as a no, and you have to start the update once more.
 
-You can always do it by hand too, with a cable:
+Without sending it from the Mac, open [the newest release](https://github.com/cnhy-nero-diskard/PrivatiumReworked/releases/latest) in the phone's browser, download the APK and open it. The first time, you have to allow the browser to install apps. Android then asks whether to update Privatium, and Play Protect may ask the same as above.
+
+With a cable, run this on the Mac:
 
 ```sh
 adb install -r ~/Privatium-releases/Privatium-1.1.0+4.apk
@@ -238,9 +247,9 @@ adb install -r ~/Privatium-releases/Privatium-1.1.0+4.apk
 
 **Use `adb install -r` for that, and nothing else.** `flutter install` uninstalls the app first, and `flutter run --release` does that when Android refuses the update. Both delete the journal on the phone, and don't ask.
 
-If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, or Privatium that the update has another signing key, uninstalling the app to get past that deletes the journal too. Build the update with the right key instead.
+If `adb` says `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, Privatium that the update has another signing key, or Android that the package conflicts with an existing one, uninstalling the app to get past that deletes the journal too. Build the update with the right key instead.
 
-Some phones don't let an app install anything, whatever you allow. On a Xiaomi phone, F-Droid got `INSTALL_FAILED_INTERNAL_ERROR: Permission Denied`, until ["MIUI optimization" was turned off](https://gitlab.com/fdroid/fdroidclient/-/work_items/3409) in the developer options. If your phone has no such setting, or it doesn't help, do it by hand.
+Some phones don't let an app install anything, whatever you allow. On a Xiaomi phone, F-Droid got `INSTALL_FAILED_INTERNAL_ERROR: Permission Denied`, until ["MIUI optimization" was turned off](https://gitlab.com/fdroid/fdroidclient/-/work_items/3409) in the developer options. If your phone has no such setting, or it doesn't help, use the browser or a cable.
 
 ### Register the app with Google
 
@@ -262,7 +271,7 @@ Everything around the app will have moved on, so go slowly:
 1. See whether you still have `~/Privatium-key`, `android/key.properties`, `.env.google` and the last APK in `~/Privatium-releases`. Get back what is missing from your copy, and never make a new key for an app that is on a phone.
 2. Install the version of Flutter that is in `.github/workflows/ci.yml`, and run [the required checks](#run-the-required-checks) on `main` before you change anything. What fails now isn't because of your change. A newer Flutter is a change of its own.
 3. Look at whether the app is still registered with Google, and whether Android asks for anything new.
-4. After `tool/release.sh`, try the update in an emulator before you send it. Install the last APK there, make a journal in it, and then do the same as for a phone, with the name that `adb devices` shows:
+4. When `tool/release.sh` asks about GitHub, press Enter, and try the update in an emulator before you publish or send it. Install the last APK there, make a journal in it, and then do the same as for a phone, with the name that `adb devices` shows:
 
 ```sh
 adb -s emulator-5554 install -r ~/Privatium-releases/Privatium-1.1.0+4.apk
