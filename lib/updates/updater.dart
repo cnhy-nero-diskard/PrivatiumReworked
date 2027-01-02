@@ -270,6 +270,9 @@ final class Updater extends ChangeNotifier {
   bool get looksOnGitHub =>
       canLookOnGitHub && (_session?.looksOnGitHub ?? false);
 
+  /// Whether the journal has said that already. Until then, it can't be changed.
+  bool get isRead => _session?.isRead ?? false;
+
   bool get isLooking => _session?.looking != null;
 
   /// When GitHub has answered last. Null if it never has, or isn't asked.

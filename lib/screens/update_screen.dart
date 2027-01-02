@@ -208,8 +208,8 @@ class _UpdateScreenState extends State<UpdateScreen> with ActionState {
 
   /// Whether to look on GitHub, and what came of that.
   Widget get _gitHub {
-    // That would take away what Android is about to get.
-    final isFixed = busy || _updater.installing != null;
+    // Later, that would take away what Android is about to get.
+    final isFixed = !_updater.isRead || busy || _updater.installing != null;
     return Section(
       title: 'GitHub',
       children: [

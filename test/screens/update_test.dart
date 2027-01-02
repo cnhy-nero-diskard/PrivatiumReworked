@@ -1449,12 +1449,38 @@ void main() {
       expect(gitHub.requests, hasLength(asked));
 
       await open(tester);
+      await tester.until(() => test.updater.isRead, reason: 'for the journal');
+      await tester.pump();
       await tester.scrollAndTap(theSwitch);
       await tester.see(_offer);
       await tester.until(
         () => gitHub.requests.length > asked && !test.updater.isLooking,
         reason: 'for GitHub',
       );
+    });
+
+    testWidgets('can not change that before the journal says what it is', (
+      tester,
+    ) async {
+      gitHub.release(version: '1.1.0', build: 4);
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      await open(tester);
+      await tester.finish(test.vault.lock);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      // Everything else that wants to read has to wait for this.
+      final held = Completer<void>();
+      final holding = test.database.transaction(() => held.future);
+      await tester.pumpAndSettle();
+      await open(tester);
+      expect(test.updater.isRead, isFalse);
+      expect(tester.widget<SwitchListTile>(theSwitch).onChanged, isNull);
+
+      held.complete();
+      await tester.finish(() => holding);
+      await tester.until(() => test.updater.isRead, reason: 'for the journal');
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(theSwitch).value, isTrue);
+      expect(tester.widget<SwitchListTile>(theSwitch).onChanged, isNotNull);
     });
 
     testWidgets('says if the journal can not keep that', (tester) async {
