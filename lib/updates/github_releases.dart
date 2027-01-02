@@ -68,34 +68,37 @@ final class GithubReleases implements UpdateSource {
 
   /// What GitHub says about the newest release. Throws a [StorageException] if
   /// that is nothing, or nothing that can be true.
-  Future<UpdateNote> newest() => _try(() async {
-    final answer = await _get(_note);
-    _expect(answer, {HttpStatus.ok});
-    final bytes = <int>[];
-    await for (final part in _asItArrives(answer)) {
-      bytes.addAll(part);
-      if (bytes.length > _longestNote) throw _refused('too long for a note');
-    }
-    final UpdateNote note;
-    try {
-      note = UpdateNote.fromJson(
-        jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
-      );
-    } on FormatException {
-      throw _refused('not a note');
-    } on TypeError {
-      throw _refused('not a note');
-    }
-    if (!_version.hasMatch(note.version)) throw _refused('not a version');
-    return UpdateNote(
-      version: note.version,
-      build: note.build,
-      size: note.size,
-      sha256: note.sha256,
-      news: _shorten(Changelog.plain(note.news)),
-      android: note.android,
-    );
-  });
+  Future<UpdateNote> newest({FutureOr<void> Function()? onFirstResponse}) =>
+      _try(() async {
+        final answer = await _get(_note, onFirstResponse: onFirstResponse);
+        _expect(answer, {HttpStatus.ok});
+        final bytes = <int>[];
+        await for (final part in _asItArrives(answer)) {
+          bytes.addAll(part);
+          if (bytes.length > _longestNote) {
+            throw _refused('too long for a note');
+          }
+        }
+        final UpdateNote note;
+        try {
+          note = UpdateNote.fromJson(
+            jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
+          );
+        } on FormatException {
+          throw _refused('not a note');
+        } on TypeError {
+          throw _refused('not a note');
+        }
+        if (!_version.hasMatch(note.version)) throw _refused('not a version');
+        return UpdateNote(
+          version: note.version,
+          build: note.build,
+          size: note.size,
+          sha256: note.sha256,
+          news: _shorten(Changelog.plain(note.news)),
+          android: note.android,
+        );
+      });
 
   static String _shorten(String news) => news.runes.length <= _longestNews
       ? news
@@ -124,7 +127,12 @@ final class GithubReleases implements UpdateSource {
   });
 
   /// Goes to [url], and on from there until there is an answer.
-  Future<http.StreamedResponse> _get(Uri url, {int from = 0}) async {
+  Future<http.StreamedResponse> _get(
+    Uri url, {
+    int from = 0,
+    FutureOr<void> Function()? onFirstResponse,
+  }) async {
+    var hasResponse = false;
     for (var left = _mostRedirects; ; left--) {
       _check(url);
       final request = http.Request('GET', url)
@@ -136,7 +144,11 @@ final class GithubReleases implements UpdateSource {
         ..headers['accept-encoding'] = 'identity';
       if (from > 0) request.headers['range'] = 'bytes=$from-';
       final answer = await _inner.send(request).timeout(_patience);
-      _hasResponse = true;
+      if (!hasResponse) {
+        hasResponse = true;
+        _hasResponse = true;
+        await onFirstResponse?.call();
+      }
       if (!_redirects.contains(answer.statusCode)) return answer;
       _drop(answer);
       if (left == 0) throw _refused('sent on too often');

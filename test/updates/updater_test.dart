@@ -675,6 +675,8 @@ void main() {
     });
 
     test('does not go on if the journal was locked meanwhile', () async {
+      phone.installer.onGiveUp = () =>
+          Future<void>.delayed(const Duration(milliseconds: 20));
       for (final comesBack in [false, true]) {
         phone.installer.calls.clear();
         phone.installer.onPrepare = (_) async {
@@ -682,8 +684,8 @@ void main() {
           if (comesBack) await phone.unlock();
         };
         await phone.updater.install();
+        await phone.until(() => phone.updater.installing == null);
         expect(phone.installer.calls, ['prepare 5', 'give up']);
-        expect(phone.updater.installing, isNull);
         expect(phone.vault.status, switch (comesBack) {
           true => VaultStatus.unlocked,
           false => VaultStatus.locked,
@@ -907,6 +909,30 @@ void main() {
       },
     );
 
+    test('a failed take back does not block another release', () async {
+      gitHub.release();
+      await start();
+      await phone.updater.download();
+      await phone.updater.install();
+      expect(phone.vault.status, VaultStatus.locked);
+
+      var fail = true;
+      phone.installer.onGiveUp = () {
+        if (fail) {
+          fail = false;
+          throw const NotInstalled(InstallProblem.other);
+        }
+      };
+      final newer = gitHub.release(version: '1.3.0', build: 6);
+      await reopen();
+      await phone.until(() => phone.updater.installing == null);
+      await phone.updater.lookNow();
+
+      expect(phone.updater.update, newer);
+      expect(phone.updater.installing, isNull);
+      expect(status(), 'Version 1.3.0 is available');
+    });
+
     test('it is found the next day, and asked no more than that', () async {
       gitHub.release(version: '1.1.0', build: 4);
       await start();
@@ -994,7 +1020,7 @@ void main() {
       expect(gitHub.looks, 2);
     });
 
-    test('nothing is asked while the journal is locked', () async {
+    test('a response counts at lock', () async {
       gitHub.release();
       await phone.sync.turnOff();
       phone.gitHub = gitHub;
@@ -1007,16 +1033,27 @@ void main() {
 
       // And what was asked is over when it locks.
       final held = Completer<void>();
-      gitHub.beforePart = (_) => held.future;
+      final responseReceived = Completer<void>();
+      gitHub.beforePart = (_) {
+        if (!responseReceived.isCompleted) responseReceived.complete();
+        return held.future;
+      };
       await phone.vault.unlockWithPassword(testPassword);
       await phone.until(() => phone.updater.isLooking);
+      await responseReceived.future;
       await phone.vault.lock();
       expect(gitHub.open, 0);
       held.complete();
       await phone.idle();
       expect(phone.updater.isLooking, isFalse);
       gitHub.beforePart = null;
-      await reopen();
+      for (var unlock = 0; unlock < 5; unlock++) {
+        await reopen(after: const Duration(hours: 1));
+      }
+      expect(gitHub.looks, 1);
+      expect(phone.updater.update, isNull);
+      await reopen(after: const Duration(hours: 19));
+      expect(gitHub.looks, 2);
       expect(phone.updater.update, isNotNull);
     });
 
@@ -1311,6 +1348,22 @@ void main() {
         expect(phone.updater.update, older);
       });
 
+      test('an automatic retry only looks again when due', () async {
+        gitHub.files.remove('v1.2.0/Privatium-1.2.0+5.apk');
+        await phone.updater.download();
+        await quiet();
+        expect(gitHub.looks, 2, reason: 'the tap asks once after the 404');
+        expect(phone.updater.isWanted, isTrue);
+
+        for (var unlock = 0; unlock < 5; unlock++) {
+          await reopen(after: const Duration(hours: 1));
+        }
+        expect(gitHub.looks, 2);
+
+        await reopen(after: const Duration(hours: 19));
+        expect(gitHub.looks, 3, reason: 'the 24-hour interval has passed');
+      });
+
       test('ends if there is an even newer release', () async {
         await begin();
         final newer = gitHub.release(version: '1.3.0', build: 6);
@@ -1441,7 +1494,7 @@ void main() {
         expect(phone.installer.calls, isEmpty);
       });
 
-      test('what is being asked is over', () async {
+      test('a response counts while off', () async {
         gitHub.release();
         final held = Completer<void>();
         gitHub.beforePart = (_) => held.future;
@@ -1457,10 +1510,14 @@ void main() {
         await phone.idle();
         expect(phone.updater.update, isNull);
 
-        // And someone who turns it on again wants to know.
+        // Turning it on again doesn't ask twice in a day.
         gitHub.beforePart = null;
         await phone.updater.lookOnGitHub(true);
+        expect(phone.updater.update, isNull);
+        expect(gitHub.looks, 1);
+        await reopen(after: const Duration(hours: 24));
         expect(phone.updater.update, isNotNull);
+        expect(gitHub.looks, 2);
       });
 
       test('a download from Google Drive goes on', () async {

@@ -405,7 +405,7 @@ final class Updater extends ChangeNotifier {
     }
     session.needsPermission = !await installer.isAllowed;
     if (session.needsPermission) return _changed(session);
-    await _get(session);
+    await _get(session, lookAfterMissing: true);
   }
 
   /// Leads to the setting that lets this app install updates. If that is allowed,
@@ -421,12 +421,16 @@ final class Updater extends ChangeNotifier {
     // It has locked in the meantime, or there is an even newer version.
     if (session != _session || session.note != note) return;
     session.needsPermission = false;
-    if (isAllowed) return session.isReady ? install() : _get(session);
+    if (isAllowed) {
+      return session.isReady
+          ? install()
+          : _get(session, lookAfterMissing: true);
+    }
     await _want(session, null);
     _changed(session);
   }
 
-  Future<void> _get(_Session session) async {
+  Future<void> _get(_Session session, {bool lookAfterMissing = false}) async {
     final note = session.note;
     if (note == null || session.isReady || session.getting != null) return;
     final isFromGitHub = session.isFromGitHub;
@@ -466,7 +470,8 @@ final class Updater extends ChangeNotifier {
         } else {
           session.isGitHubReachable = false;
           // Someone has taken the release down, so there may be another one.
-          if (error.problem == StorageProblem.missing) {
+          if (error.problem == StorageProblem.missing &&
+              (lookAfterMissing || _isDue(session))) {
             unawaited(_look(session));
           }
         }
@@ -512,7 +517,18 @@ final class Updater extends ChangeNotifier {
     final looking = session.looking = _releases!();
     notifyListeners();
     try {
-      final note = await looking.newest();
+      final note = await looking.newest(
+        onFirstResponse: () async {
+          if (session.looking != looking) return;
+          final checkedAt = _now();
+          session.gitHubCheckedAt = checkedAt;
+          await _write(
+            session,
+            _gitHubCheckedRow,
+            checkedAt.toUtc().toIso8601String(),
+          );
+        },
+      );
       // The journal has locked, or someone has turned this off.
       if (session.looking != looking) return null;
       final answer = session.gitHub = _Answer(note, _now());
@@ -526,19 +542,8 @@ final class Updater extends ChangeNotifier {
     } finally {
       looking.close();
       if (session.looking == looking) {
-        final checkedAt = looking.hasResponse ? _now() : null;
-        if (checkedAt != null) {
-          await _write(
-            session,
-            _gitHubCheckedRow,
-            checkedAt.toUtc().toIso8601String(),
-          );
-        }
-        if (session.looking == looking) {
-          if (checkedAt != null) session.gitHubCheckedAt = checkedAt;
-          session.looking = null;
-          if (session == _session) _onChange();
-        }
+        session.looking = null;
+        if (session == _session) _onChange();
       }
     }
   }
@@ -608,7 +613,7 @@ final class Updater extends ChangeNotifier {
       // open.
       final id = install.id = await installer.prepare(apk, build: note.build);
       // The journal was locked and opened again meanwhile, which takes it back.
-      if (_install != install) return;
+      if (_install != install || install.isTakenBack) return;
       await closeJournal();
       await installer.commit(id);
     } on NotInstalled catch (reason) {
@@ -641,14 +646,16 @@ final class Updater extends ChangeNotifier {
 
   /// Nothing is installed any more, whatever someone answers.
   Future<void> _takeBack() async {
+    if (_takingBack) return;
     final install = _install;
+    if (install != null) install.isTakenBack = true;
     _takingBack = true;
     try {
       await _installer?.giveUp();
-      if (_install == install) _install = null;
     } on NotInstalled catch (reason) {
       debugPrint('$reason');
     } finally {
+      if (_install == install) _install = null;
       _takingBack = false;
       _onChange();
     }
@@ -794,6 +801,9 @@ final class _Install {
 
   /// What the system calls it. Null until it has it.
   int? id;
+
+  /// Whether the journal was reopened while Android had this install.
+  bool isTakenBack = false;
 }
 
 /// Whether [problem] is one that is gone after an update.
