@@ -2,6 +2,14 @@
 
 What is new in each version of Privatium, the newest first. This is for whoever uses the app, which shows a section as it is here. So write plain sentences without links or other formatting.
 
+## 1.3.0
+
+- Your phone now looks on GitHub for a new version by itself, at most once a day, after you unlock your journal. GitHub can tell from that on which days you open your journal, but sees nothing of what is in it. To turn this off, tap the version under About in Settings, and then "Look for updates on GitHub".
+- "Check now" on the same page looks at once.
+- This works without sync too. Nothing is downloaded before you tap "Update", and a new version still has to be signed with the same key as yours.
+- If a download from GitHub is interrupted, it goes on after the next unlock from where it stopped.
+- Your Mac never looks on GitHub. It can send new versions to your phone as before.
+
 ## 1.2.0
 
 - Privatium has a new look, in light and in dark. In Settings > Appearance, each device has its own theme, font and text size.
