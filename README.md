@@ -221,7 +221,7 @@ It doesn't send or install anything. That is left for you, and it ends with the 
 
 If a version syncs in a new format, the Mac would otherwise use that before your phone has anything to update to.
 
-**From version 1.3.0 on, your phone looks on GitHub for a new release by itself,** at most once a day, after you unlock your journal. Until it has that version, and for a release that isn't on GitHub, it only hears of an update that you have sent from your Mac. The app for the Mac never looks there. What GitHub sees of that is in the [privacy rules](docs/MVP_PLAN.md#privacy-rules).
+**From version 1.3.0 on, your phone looks on GitHub for a new release by itself,** at most once a day, after you unlock your journal. Until it has that version, and for a release that isn't on GitHub, it only hears of an update that you have sent from your Mac. The app for the Mac never looks there. GitHub can tell from that on which days you open your journal, but sees nothing of what is in there. All that it sees is in the [privacy rules](docs/MVP_PLAN.md#privacy-rules).
 
 The Mac refuses to send an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder that your devices sync with. It isn't encrypted, because it has nothing of your journal in it. If it is gone or damaged there, you can send the very same file again from `~/Privatium-releases`. One that you build again needs a higher build number.
 

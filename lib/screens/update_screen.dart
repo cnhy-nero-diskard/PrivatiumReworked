@@ -11,6 +11,7 @@ import '../widgets/quit_guard.dart';
 import '../widgets/screen.dart';
 import '../widgets/section.dart';
 import '../widgets/status_card.dart';
+import '../widgets/sync_status.dart' show momentText;
 import '../widgets/update_status.dart';
 
 /// What there is to know about a newer version of the app, and how to get it.
@@ -23,7 +24,7 @@ class UpdateScreen extends StatefulWidget {
   State<UpdateScreen> createState() => _UpdateScreenState();
 }
 
-class _UpdateScreenState extends State<UpdateScreen> {
+class _UpdateScreenState extends State<UpdateScreen> with ActionState {
   Updater get _updater => widget.updater;
 
   /// For as long as someone watches a download, the screen stays on.
@@ -77,11 +78,22 @@ class _UpdateScreenState extends State<UpdateScreen> {
   }
 
   String get _text {
-    if (!_updater.isConnected) return 'You can turn it on in Settings > Sync.';
+    if (!_updater.isConnected) {
+      return _updater.canLookOnGitHub
+          ? 'Privatium can look on GitHub, which you can turn on below. Or turn '
+                'on sync in Settings > Sync, and your Mac can send a version to '
+                'this phone.'
+          : 'You can turn it on in Settings > Sync.';
+    }
     final update = _updater.update;
     if (update == null) {
-      return 'To send a version to your other devices, go to Settings > Send '
-          'update on the Mac.';
+      return [
+        if (_updater.looksOnGitHub)
+          'A new version on GitHub shows up here by itself.',
+        if (_updater.isSyncing)
+          'To send a version to your other devices, go to Settings > Send '
+              'update on the Mac.',
+      ].join(' ');
     }
     if (_updater.isDownloading) {
       return 'You can go on writing. If the journal locks, the download goes on '
@@ -97,7 +109,8 @@ class _UpdateScreenState extends State<UpdateScreen> {
           'versions of itself, and Android still asks before each one.';
     }
     if (_updater.isWanted) {
-      return 'What has arrived is kept. The rest comes after the next sync, or '
+      final next = _updater.isFromGitHub ? 'unlock' : 'sync';
+      return 'What has arrived is kept. The rest comes after the next $next, or '
           'when you go on with it here.';
     }
     if (_updater.isReady) {
@@ -119,20 +132,30 @@ class _UpdateScreenState extends State<UpdateScreen> {
           _updater.needsPermission
       ? null
       : switch (_updater.problem) {
-          final error? => updateProblem(error),
+          final error? => updateProblem(
+            error,
+            isFromGitHub: _updater.isProblemFromGitHub,
+          ),
           null => null,
         };
 
   (Status, IconData) get _status {
-    if (!_updater.isConnected) return (Status.unavailable, Icons.sync_disabled);
+    if (!_updater.isConnected) {
+      return (
+        Status.unavailable,
+        _updater.canLookOnGitHub ? Icons.update_disabled : Icons.sync_disabled,
+      );
+    }
     if (_updater.installing != null) {
       return (Status.working, Icons.system_update);
     }
     if (_updater.update == null) {
+      if (_updater.isLooking) return (Status.working, Icons.update);
       if (_updater.isUnreadable) return (Status.failed, Icons.error_outline);
-      return _updater.isBehind
-          ? (Status.idle, Icons.new_releases_outlined)
-          : (Status.done, Icons.check_circle_outline);
+      if (_updater.isBehind) return (Status.idle, Icons.new_releases_outlined);
+      return _updater.hasAnswer
+          ? (Status.done, Icons.check_circle_outline)
+          : (Status.idle, Icons.update);
     }
     if (_updater.isDownloading) return (Status.working, Icons.downloading);
     if (_problem != null) return (Status.failed, Icons.error_outline);
@@ -173,6 +196,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
           ),
           if (_updater.update case final update? when update.news.isNotEmpty)
             Section(title: "What's new", children: [Text(update.news)]),
+          if (_updater.canLookOnGitHub) _gitHub,
           Section(
             title: 'How to update by hand',
             children: [Text(updateByHand)],
@@ -181,6 +205,55 @@ class _UpdateScreenState extends State<UpdateScreen> {
       );
     },
   );
+
+  /// Whether to look on GitHub, and what came of that.
+  Widget get _gitHub {
+    // That would take away what Android is about to get.
+    final isFixed = busy || _updater.installing != null;
+    return Section(
+      title: 'GitHub',
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Look for updates on GitHub'),
+          subtitle: const Text(
+            'Once a day, after you unlock your journal. GitHub sees the IP '
+            'address of this phone, and that Privatium asks. So it can tell on '
+            'which days you open your journal, but it sees nothing of what is '
+            'in there.',
+          ),
+          value: _updater.looksOnGitHub,
+          onChanged: isFixed
+              ? null
+              : (isOn) => attempt(() => _updater.lookOnGitHub(isOn)),
+        ),
+        if (problem case final problem?)
+          ProblemText("That isn't kept for the next time. $problem"),
+        if (_updater.looksOnGitHub) ...[
+          _lastLook,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ActionButton(
+              label: 'Check now',
+              busy: _updater.isLooking,
+              isSecond: true,
+              onPressed: _updater.lookNow,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget get _lastLook => switch (_updater) {
+    Updater(isLooking: true) => const Text('Looking on GitHub'),
+    Updater(lookProblem: final error?) => ProblemText(lookProblem(error)),
+    Updater(:final lookedAt?) => Semantics(
+      liveRegion: true,
+      child: Text('Last looked ${momentText(context, lookedAt)}'),
+    ),
+    _ => const Text("GitHub hasn't answered yet"),
+  };
 
   /// What there is to press.
   List<Widget> get _actions {

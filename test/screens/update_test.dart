@@ -15,6 +15,7 @@ import 'package:privatium/screens/update_screen.dart';
 import 'package:privatium/updates/app_installer.dart';
 import 'package:privatium/sync/storage.dart';
 import 'package:privatium/updates/changelog.dart';
+import 'package:privatium/updates/update_download.dart';
 import 'package:privatium/vault/vault.dart';
 import 'package:privatium/widgets/action_state.dart';
 import 'package:privatium/widgets/entry_tile.dart';
@@ -23,6 +24,7 @@ import 'package:privatium/widgets/private_text_field.dart';
 import 'package:privatium/widgets/status_card.dart';
 import 'package:privatium/widgets/update_status.dart';
 
+import '../support/fake_github.dart';
 import '../support/import_app.dart';
 import '../support/import_files.dart';
 import '../support/journal_app.dart';
@@ -65,10 +67,17 @@ late List<bool> _screen;
 extension on WidgetTester {
   /// The app with an entry in the journal, as a release build that syncs. The
   /// journal was last open in the version called [seen].
-  Future<TestVault> openApp({bool isRelease = true, String? seen}) async {
+  /// It looks for releases on [gitHub], if there is one.
+  Future<TestVault> openApp({
+    bool isRelease = true,
+    String? seen,
+    FakeGitHub? gitHub,
+    bool syncs = true,
+  }) async {
     final test = await TestVault.withJournal(this);
     test
       ..isRelease = isRelease
+      ..gitHub = gitHub
       ..changelog = Changelog.parse(_changelog);
     if (seen != null) {
       await finish(() => test.database.writeMeta('update.seen', seen));
@@ -87,8 +96,17 @@ extension on WidgetTester {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await pumpApp(test);
     await see(find.byType(EntryTile));
-    await finish(test.sync.connect);
-    await synced(test);
+    if (syncs) {
+      await finish(test.sync.connect);
+      await synced(test);
+    }
+    if (gitHub != null && test.updater.canLookOnGitHub) {
+      await until(
+        () => gitHub.opened > 0 && !test.updater.isLooking,
+        reason: 'for GitHub',
+      );
+      await pumpAndSettle();
+    }
     return test;
   }
 
@@ -1239,7 +1257,7 @@ void main() {
 
       await tester.finish(test.sync.turnOff);
       await tester.pumpAndSettle();
-      expect(find.textContaining('through sync, which is off'), findsOneWidget);
+      expect(find.textContaining('updates, as sync is off'), findsOneWidget);
       expect(find.textContaining('Settings > Sync'), findsOneWidget);
       expect(find.text(updateByHand), findsOneWidget);
     });
@@ -1298,6 +1316,289 @@ void main() {
       await tester.see(find.byType(ProblemText));
       await tester.pumpAndSettle();
       await check();
+    });
+  });
+
+  group('with GitHub, its page', () {
+    late FakeGitHub gitHub;
+
+    setUp(() => gitHub = FakeGitHub());
+
+    Future<void> open(WidgetTester tester) =>
+        tester.openSetting(find.text('Version 1.1.0 (4)'));
+    final theSwitch = find.widgetWithText(
+      SwitchListTile,
+      'Look for updates on GitHub',
+    );
+    final checkNow = find.widgetWithText(FilledButton, 'Check now');
+
+    /// Presses "Check now", and waits for what comes of it.
+    Future<void> check(WidgetTester tester, TestVault test) async {
+      await tester.scrollAndTap(checkNow);
+      await tester.until(() => !test.updater.isLooking, reason: 'for GitHub');
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('leads to a release that nobody has sent', (tester) async {
+      gitHub.release(news: '- Entries can have a photo.');
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      expect(find.descendant(of: _card, matching: _offer), findsOneWidget);
+      expect(find.text('• Entries can have a photo.'), findsOneWidget);
+      await tester.openSetting(_offer);
+      expect(_offer, findsOneWidget);
+      expect(gitHub.asksForApk, isEmpty);
+
+      test.installer.onPrepare = (_) =>
+          throw const NotInstalled(InstallProblem.otherKey);
+      await tester.scrollAndTap(_update);
+      await tester.see(find.textContaining('Never uninstall Privatium to'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('from the Mac.'), findsNothing);
+      expect(test.installer.calls, ['prepare 5']);
+      expect(test.vault.status, VaultStatus.unlocked);
+
+      test.installer.onPrepare = null;
+      await tester.scrollAndTap(find.text('Try again'));
+      await tester.until(() => test.ended, reason: 'for the install');
+      expect(test.installer.calls.last, startsWith('commit'));
+    });
+
+    testWidgets('looks at once, and says what came of it', (tester) async {
+      gitHub.release(version: '1.1.0', build: 4);
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      await open(tester);
+      expect(find.text('Up to date'), findsOneWidget);
+      expect(find.textContaining('Last looked at '), findsOneWidget);
+
+      // While it looks, it says so, and can't be asked twice.
+      final held = Completer<void>();
+      gitHub.beforePart = (_) => held.future;
+      await tester.scrollAndTap(checkNow);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Looking for updates'), findsOneWidget);
+      expect(find.text('Looking on GitHub'), findsOneWidget);
+      expect(find.text('Up to date'), findsNothing);
+      expect(checkNow, findsNothing);
+      held.complete();
+      gitHub.beforePart = null;
+      await tester.until(() => !test.updater.isLooking, reason: 'for GitHub');
+      await tester.pumpAndSettle();
+      expect(find.text('Up to date'), findsOneWidget);
+
+      gitHub.release();
+      await check(tester, test);
+      expect(_offer, findsOneWidget);
+      expect(checkNow, findsOneWidget);
+
+      // Also if there is one already.
+      gitHub.release(version: '1.3.0', build: 6);
+      await check(tester, test);
+      expect(find.text('Version 1.3.0 is available'), findsOneWidget);
+    });
+
+    testWidgets('is never up to date without an answer', (tester) async {
+      gitHub.isOffline = true;
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      await tester.openSettings();
+      await tester.see(
+        find.text('No answer from GitHub yet', skipOffstage: false),
+      );
+      await tester.choose(find.byType(BackButton));
+      await open(tester);
+      expect(find.text('No answer from GitHub yet'), findsOneWidget);
+      expect(find.byType(ProblemText), findsNothing);
+      for (final (change, says) in [
+        (() {}, "GitHub can't be reached right now"),
+        (() => gitHub.isOffline = false, "didn't say which version"),
+        (() => gitHub.say('nonsense'), "didn't say which version"),
+      ]) {
+        change();
+        await check(tester, test);
+        expect(find.textContaining(says), findsOneWidget);
+        expect(find.text('Up to date'), findsNothing);
+      }
+
+      gitHub.release(version: '1.1.0', build: 4);
+      await check(tester, test);
+      expect(find.text('Up to date'), findsOneWidget);
+      expect(find.byType(ProblemText), findsNothing);
+    });
+
+    testWidgets('can turn it off, and then says so', (tester) async {
+      gitHub.release();
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      await open(tester);
+      expect(tester.widget<SwitchListTile>(theSwitch).value, isTrue);
+      expect(find.textContaining('IP address'), findsOneWidget);
+      await tester.scrollAndTap(theSwitch);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(theSwitch).value, isFalse);
+      expect(_offer, findsNothing);
+      expect(_update, findsNothing);
+      expect(checkNow, findsNothing);
+      expect(find.text('Not looking for updates'), findsOneWidget);
+      expect(find.text('Up to date'), findsNothing);
+
+      final asked = gitHub.requests.length;
+      await tester.finish(test.vault.lock);
+      test.ahead = const Duration(days: 2);
+      await tester.finish(() => test.vault.unlockWithPassword(testPassword));
+      await tester.see(find.byType(EntryTile));
+      await tester.wait(const Duration(seconds: 1));
+      expect(_card, findsNothing);
+      expect(gitHub.requests, hasLength(asked));
+
+      await open(tester);
+      await tester.scrollAndTap(theSwitch);
+      await tester.see(_offer);
+      await tester.until(
+        () => gitHub.requests.length > asked && !test.updater.isLooking,
+        reason: 'for GitHub',
+      );
+    });
+
+    testWidgets('says if the journal can not keep that', (tester) async {
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      await open(tester);
+      await tester.finish(
+        () => test.database.customStatement(
+          'CREATE TRIGGER full BEFORE INSERT ON meta '
+          "BEGIN SELECT RAISE(FAIL, 'full'); END",
+        ),
+      );
+      await tester.scrollAndTap(theSwitch);
+      await tester.see(find.textContaining("isn't kept for the next time"));
+      expect(test.updater.looksOnGitHub, isFalse);
+    });
+
+    testWidgets('only exists on a phone', (tester) async {
+      gitHub.release();
+      await tester.openApp(gitHub: gitHub);
+      await open(tester);
+      expect(find.text('Up to date'), findsOneWidget);
+      expect(find.textContaining('GitHub'), findsNothing);
+      expect(theSwitch, findsNothing);
+      expect(checkNow, findsNothing);
+      expect(gitHub.requests, isEmpty);
+    }, variant: _mac);
+
+    testWidgets('and not in a debug build', (tester) async {
+      gitHub.release();
+      final test = await tester.openApp(gitHub: gitHub, isRelease: false);
+      await tester.wait(const Duration(seconds: 1));
+      expect(test.updater.canLookOnGitHub, isFalse);
+      expect(gitHub.requests, isEmpty);
+    });
+
+    testWidgets('fits on a small screen with large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      gitHub.release(version: '1.1.0', build: 4);
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      tester.view.physicalSize = const Size(320, 568);
+      await tester.pumpAndSettle();
+      await open(tester);
+
+      Future<void> meetsGuidelines(Finder part) async {
+        await tester.ensureVisible(part);
+        await tester.pumpAndSettle();
+        for (final guideline in [
+          androidTapTargetGuideline,
+          labeledTapTargetGuideline,
+          textContrastGuideline,
+        ]) {
+          await expectLater(tester, meetsGuideline(guideline));
+        }
+      }
+
+      await meetsGuidelines(find.text('Up to date'));
+      await meetsGuidelines(checkNow);
+      await meetsGuidelines(find.text(updateByHand));
+      gitHub.isOffline = true;
+      await check(tester, test);
+      await meetsGuidelines(find.byType(ProblemText));
+      gitHub
+        ..isOffline = false
+        ..release();
+      await check(tester, test);
+      await meetsGuidelines(_update);
+      await meetsGuidelines(find.byType(Switch));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await meetsGuidelines(find.text('Not looking for updates'));
+    });
+
+    testWidgets('a problem is told apart on the unlock screen', (tester) async {
+      gitHub.release();
+      final test = await tester.openApp(gitHub: gitHub, syncs: false);
+      await tester.finish(test.updater.download);
+      await tester.finish(test.updater.install);
+      test.installer.refuse(InstallProblem.unreadable);
+      await tester.see(find.textContaining('wait for the next version'));
+      expect(find.text('Your journal is locked'), findsOneWidget);
+      expect(find.textContaining('from the Mac.'), findsNothing);
+    });
+  });
+
+  group('what is said about an update from GitHub', () {
+    final problems = <Object>[
+      const UpdateDamaged(),
+      const FileSystemException('No space left on device'),
+      for (final problem in StorageProblem.values) StorageException(problem),
+      for (final problem in InstallProblem.values) NotInstalled(problem),
+    ];
+
+    test('never needs anything from the Mac or Google Drive', () {
+      for (final problem in problems) {
+        final text = updateProblem(problem, isFromGitHub: true);
+        expect(text, isNotEmpty);
+        expect(
+          text,
+          isNot(
+            contains(
+              RegExp(r'\bMac\b|[Ss]end (it|the|that)|[Bb]uild it|Drive|sync'),
+            ),
+          ),
+          reason: '$problem',
+        );
+      }
+    });
+
+    test('is what it was for one from the Mac', () {
+      for (final (problem, says) in [
+        (const UpdateDamaged(), 'send it again from the Mac'),
+        (
+          const StorageException(StorageProblem.missing),
+          'send it again from the Mac',
+        ),
+        (const NotInstalled(InstallProblem.otherKey), 'send that one'),
+      ]) {
+        expect(updateProblem(problem), contains(says));
+      }
+    });
+
+    test('never leads to uninstalling the app', () {
+      expect(
+        updateProblem(
+          const NotInstalled(InstallProblem.otherKey),
+          isFromGitHub: true,
+        ),
+        contains('Never uninstall Privatium'),
+      );
+    });
+
+    test('by hand, a phone has a browser and a cable', () {
+      expect(
+        updateByHand,
+        allOf(
+          contains(
+            'github.com/cnhy-nero-diskard/PrivatiumReworked/releases/latest',
+          ),
+          contains("this phone's browser"),
+          contains('adb install -r'),
+          contains('Never uninstall'),
+        ),
+      );
     });
   });
 }

@@ -23,6 +23,9 @@ final class GithubReleases implements UpdateSource {
   static const _host = 'github.com';
   static const _releases = '/cnhy-nero-diskard/PrivatiumReworked/releases';
 
+  /// The page of the newest release, for someone who types it into a browser.
+  static const page = '$_host$_releases/latest';
+
   /// Where GitHub sends downloads to. It has changed the first part before, and
   /// nobody could tell an app that is out there about the next one.
   static const _fileHosts = '.githubusercontent.com';

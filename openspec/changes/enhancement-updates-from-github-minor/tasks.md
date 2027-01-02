@@ -22,9 +22,9 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 4. What someone sees
 
-- [ ] 4.1 Add "Check now" and the switch to the page of the update, and the states of design 6. Verify in `test/screens/update_test.dart`: looking, found, nothing newer, no connection, and never "Up to date" without an answer. In the smallest window and with the largest text, as `test/screens/small_windows_test.dart` does.
-- [ ] 4.2 Give problems of an update from GitHub words that work without the Mac, and name the browser in what is said about updating by hand, also on the unlock screen. Verify with tests for each problem, and that none of them asks to send something from the Mac.
-- [ ] 4.3 Draw before and after pictures of the page in light and dark with a made-up journal, for the pull request.
+- [x] 4.1 Add "Check now" and the switch to the page of the update, and the states of design 6. Verify in `test/screens/update_test.dart`: looking, found, nothing newer, no connection, and never "Up to date" without an answer. In the smallest window and with the largest text, as `test/screens/small_windows_test.dart` does.
+- [x] 4.2 Give problems of an update from GitHub words that work without the Mac, and name the browser in what is said about updating by hand, also on the unlock screen. Verify with tests for each problem, and that none of them asks to send something from the Mac.
+- [x] 4.3 Draw before and after pictures of the page in light and dark with a made-up journal, for the pull request.
 
 ## 5. All of it together
 

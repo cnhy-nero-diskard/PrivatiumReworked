@@ -119,7 +119,7 @@ void main() {
     await phone.syncNow();
     await phone.sync.turnOff();
     expect(phone.updater.update, isNull);
-    expect(status(), 'Updates come through sync, which is off');
+    expect(status(), 'Not looking for updates, as sync is off');
 
     await phone.sync.connect();
     await phone.synced();
@@ -484,7 +484,7 @@ void main() {
     test('waits while sync is off', () async {
       await begin(bytes: 4000);
       await phone.sync.turnOff();
-      expect(status(), 'Updates come through sync, which is off');
+      expect(status(), 'Not looking for updates, as sync is off');
       phone.account.beforePart = null;
       await phone.updater.download();
       expect(asked(), ['0']);
@@ -828,10 +828,16 @@ void main() {
     /// is completed.
     Future<Completer<void>> begin({int bytes = 4000}) async {
       final held = Completer<void>();
-      gitHub.beforePart = (at) => at == bytes ? held.future : null;
+      final reached = Completer<void>();
+      gitHub.beforePart = (at) {
+        // Only this time, as it goes on from there later.
+        if (at != bytes || reached.isCompleted) return null;
+        reached.complete();
+        return held.future;
+      };
       unawaited(phone.updater.download());
+      await reached.future;
       await phone.until(() => phone.updater.arrived == bytes);
-      gitHub.beforePart = null;
       return held;
     }
 

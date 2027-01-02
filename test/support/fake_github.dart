@@ -41,8 +41,9 @@ final class FakeGitHub {
 
   bool isOffline = false;
 
-  /// How many ways to it are open right now.
+  /// How many ways to it are open right now, and how many there ever were.
   int open = 0;
+  int opened = 0;
 
   /// How often someone has looked for the newest release.
   int get looks => requests
@@ -53,6 +54,7 @@ final class FakeGitHub {
   GithubReleases connect() => GithubReleases(client());
   http.Client client() {
     open++;
+    opened++;
     return _Client(this);
   }
 

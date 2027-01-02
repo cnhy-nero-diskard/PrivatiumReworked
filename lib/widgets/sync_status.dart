@@ -30,11 +30,12 @@ String syncStatus(BuildContext context, Sync sync) {
 /// When everything was the same on this device and in the shared folder.
 String lastSync(BuildContext context, Sync sync) => switch (sync.lastDone) {
   null => 'Not synced yet',
-  final time => 'Synced ${_timeText(context, time.toLocal())}',
+  final time => 'Synced ${momentText(context, time)}',
 };
 
 /// Such as "at 10:12 AM", with the day in front if that isn't today.
-String _timeText(BuildContext context, DateTime time) {
+String momentText(BuildContext context, DateTime moment) {
+  final time = moment.toLocal();
   final at = 'at ${timeText(context, ClockTime.of(time))}';
   final day = Day.of(time);
   return day == Day.of(DateTime.now())

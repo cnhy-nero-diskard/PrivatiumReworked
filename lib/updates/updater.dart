@@ -251,6 +251,9 @@ final class Updater extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the Mac can send an update to here.
+  bool get isSyncing => _sync.isOn;
+
   /// Whether this device can hear of an update at all.
   bool get isConnected => _sync.isOn || looksOnGitHub;
 

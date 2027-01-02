@@ -173,7 +173,7 @@ void main() {
       final version = find.text('Version 1.1.0 (4)');
       await tester.see(version);
       await tester.ensureVisible(version);
-      expect(says('Updates come through sync, which is off'), findsOneWidget);
+      expect(says('Not looking for updates, as sync is off'), findsOneWidget);
 
       await tester.finish(test.sync.connect);
       await tester.see(says('Up to date'));
@@ -194,7 +194,7 @@ void main() {
       await tester.see(says('Up to date'));
 
       await tester.finish(test.sync.turnOff);
-      await tester.see(says('Updates come through sync, which is off'));
+      await tester.see(says('Not looking for updates, as sync is off'));
       expect(version, findsOneWidget);
     });
 

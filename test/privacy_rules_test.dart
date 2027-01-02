@@ -58,10 +58,18 @@ void main() {
       {'lib/updates/github_releases.dart'},
     );
     // Sync has one of its own, which doesn't know that one.
-    expect({
-      for (final MapEntry(key: path, value: text) in files.entries)
-        if (text.contains('github_releases.dart')) path,
-    }, everyElement(anyOf('lib/main.dart', 'lib/updates/updater.dart')));
+    expect(
+      {
+        for (final MapEntry(key: path, value: text) in files.entries)
+          if (text.contains('github_releases.dart')) path,
+      },
+      {
+        'lib/main.dart',
+        'lib/updates/updater.dart',
+        // For the address that someone can type into a browser.
+        'lib/widgets/update_status.dart',
+      },
+    );
     expect(
       read('docs/MVP_PLAN.md'),
       allOf(

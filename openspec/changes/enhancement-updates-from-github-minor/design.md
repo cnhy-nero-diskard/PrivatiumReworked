@@ -112,7 +112,7 @@ On a Mac and in a debug build there is no source for GitHub at all, as `main.dar
 
 ### 6. What the page says
 
-`isConnected` becomes "has a way to hear of updates". The page gets "Check now" and the switch "Look for updates on GitHub", with: "Once a day, after you unlock your journal. GitHub sees the IP address of this phone, and that Privatium asks. It sees nothing of your journal." While it looks, the page says so.
+`isConnected` becomes "has a way to hear of updates". The page gets "Check now" and the switch "Look for updates on GitHub", with: "Once a day, after you unlock your journal. GitHub sees the IP address of this phone, and that Privatium asks. So it can tell on which days you open your journal, but it sees nothing of what is in there." While it looks, the page says so.
 
 "Up to date" needs an answer: a sync that is on, or one from GitHub. `updateProblem` gets to know where the update came from, as most of its advice is to send it again from the Mac. For GitHub, it is to try again, or to wait for the next version.
 
