@@ -94,6 +94,13 @@ On 2027-01-02, in an emulator with Android 17, with release builds that had a pa
 
 Play Protect didn't know this made-up app, and asked each time whether to send it to Google. It was installed without that.
 
+The review then changed the updater and `tool/release.sh`. So all of this but turning on the permission to install was done again on the same day, with new builds of the reviewed code, and came out the same. Two more things were tried:
+
+| What was tried | What came of it |
+| --- | --- |
+| Two unlocks after GitHub had answered that there is no note | It isn't asked again |
+| Going back to the app while Android asks, and unlocking | The install is taken back, the journal stays open with both entries, and 1.3.0 can still be installed |
+
 ## Recorded
 
 - **What is in a request.** The stand-in wrote down all 19 requests of the rehearsal. Besides the address, they only have `user-agent: Privatium`, `accept-encoding: identity`, and where a download goes on. The addresses are those of the newest note, and of the note and the APK of a release.
@@ -110,12 +117,12 @@ As the real 1.2.0 has no note, the app had nothing to download there. That its f
 
 ## The checks from the README
 
-Run on 2027-01-02 before the last commit of this change.
+Run on 2027-01-02 on the reviewed code.
 
 | Check | Result |
 | --- | --- |
 | `dart format --output=none --set-exit-if-changed .` | passed |
 | `flutter analyze` | no issues |
-| `flutter test` | 1,719 passed, 1 skipped |
+| `flutter test` | 1,724 passed, 1 skipped |
 | `flutter build apk --debug` | built, and `tool/check_identity.sh` found the debug id |
 | `flutter build macos --debug` | built, and `tool/check_identity.sh` found the debug id |
