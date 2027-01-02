@@ -28,10 +28,10 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 5. All of it together
 
-- [ ] 5.1 Read the real release 1.2.0 with the client once, without publishing anything: the address of a note gives "missing", and the APK arrives whole when it is cut off and goes on. Verify with its SHA-256.
-- [ ] 5.2 Rehearse it in an emulator with release builds, a package name and a signing key made up for it, and a stand-in for GitHub: from one version to the next without sync, with the connection cut off halfway, and with an APK that has another key. Verify that the journal opens with every entry after each.
-- [ ] 5.3 Record the requests of the app in that emulator for an unlock, "Check now" and with the switch off. Verify that they go to the hosts in the plan and have nothing in them that the spec rules out.
-- [ ] 5.4 Write what shows each scenario in `verification.md`, and run the README's required checks.
+- [x] 5.1 Read the real release 1.2.0 with the client once, without publishing anything: the address of a note gives "missing", and the APK arrives whole when it is cut off and goes on. Verify with its SHA-256.
+- [x] 5.2 Rehearse it in an emulator with release builds, a package name and a signing key made up for it, and a stand-in for GitHub: from one version to the next without sync, with the connection cut off halfway, and with an APK that has another key. Verify that the journal opens with every entry after each.
+- [x] 5.3 Record the requests of the app in that emulator for an unlock, "Check now" and with the switch off. Verify that they go to the hosts in the plan and have nothing in them that the spec rules out.
+- [x] 5.4 Write what shows each scenario in `verification.md`, and run the README's required checks.
 
 ## Workflow follow-up
 
