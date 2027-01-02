@@ -17,6 +17,8 @@ Each scenario of this change, and the test that shows it. Every journal in here 
 | Another file arrives | release: "it is only fine if the APK arrives as it was kept" |
 | The download doesn't work | release: "it is only fine if the APK arrives as it was kept" |
 | The note isn't where the app looks | release: "it is only fine if the note is where the app looks" |
+| A required note was lost | release: "a missing note for a release phones can find stops before publishing" |
+| A release predates phone update discovery | release: "a release from before there were notes has none" |
 | Making a release | release: "a release has the APK that was kept, and what is new". The notes of the rehearsal were made by the same lines of `tool/release.sh`, from real APKs, and the app could read them |
 | Going on with it later | release: "a release can wait, and is then what it was when it was made", "it goes on if the files were cut off" and "a release without one of the files gets it" |
 
@@ -41,7 +43,7 @@ Each scenario of this change, and the test that shows it. Every journal in here 
 | GitHub is ahead | updater: "the higher build number counts" |
 | The same in both | updater: "the one from Google Drive does if they are the same" |
 | "Later" counts for both | updater: '"Later" is about both' |
-| A release without a note | github_releases: "without a release or its files, there is nothing" and "what is not a note is no answer"; updater: "a bad answer leaves what was known". Also with the real 1.2.0, see below |
+| A release without a note | github_releases: "without a release or its files, there is nothing" and "what is not a note is no answer"; updater: "a response without a note counts for timing, not as an answer" and "a bad answer leaves what was known". Also with the real 1.2.0, see below |
 | A note with more in it | github_releases: "a note with more in it is fine" |
 
 ## update-installation
@@ -52,6 +54,7 @@ Each scenario of this change, and the test that shows it. Every journal in here 
 | The journal locks | updater: "goes on after the next unlock, without looking first". Rehearsed, after a lost connection |
 | The APK is gone from the folder | Unchanged, and still shown by the tests for an update from the Mac |
 | A newer update in the meantime | updater: "ends if there is an even newer release" and "a download from there is not lost to an older release" |
+| A look during install preparation | updater: "a look during prepare keeps the APK until install is taken back" |
 | The Mac sends it in the meantime | updater: "the rest of a download can come from there" and "also if it is still going on" |
 | Another signing key | updater: "with another key is deleted before Android sees it"; update page: "leads to a release that nobody has sent" and "never leads to uninstalling the app". Rehearsed |
 | A damaged APK | updater: "of something else is deleted, and can be tried again" |

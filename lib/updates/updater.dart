@@ -39,7 +39,7 @@ final class Updater extends ChangeNotifier {
   /// How long [later] puts an update off.
   static const _laterFor = Duration(days: 7);
 
-  /// How long an answer from GitHub is good for.
+  /// How long to wait after GitHub responds.
   static const _lookEvery = Duration(hours: 24);
 
   // The rows in the journal's meta table
@@ -47,6 +47,7 @@ final class Updater extends ChangeNotifier {
   static const _wantedRow = 'update.wanted';
   static const _seenRow = 'update.seen';
   static const _gitHubRow = 'update.github';
+  static const _gitHubCheckedRow = 'update.githubCheckedAt';
   static const _lookRow = 'update.lookOnGitHub';
 
   /// Whether this build takes part. Only release builds do: any other is an app
@@ -77,6 +78,7 @@ final class Updater extends ChangeNotifier {
   /// What the system is about to install, which goes on while the journal is
   /// locked.
   _Install? _install;
+  bool _takingBack = false;
 
   /// What went wrong last, and with which update. Someone may only see that on
   /// the unlock screen, or after the next unlock.
@@ -160,6 +162,18 @@ final class Updater extends ChangeNotifier {
       // It is as good as none.
       debugPrint('${error.runtimeType}');
     }
+    try {
+      if (await session.database.readMeta(_gitHubCheckedRow)
+          case final checkedAt?) {
+        session.gitHubCheckedAt = DateTime.parse(checkedAt);
+      }
+    } catch (error) {
+      debugPrint('${error.runtimeType}');
+    }
+    session.gitHubCheckedAt ??= session.gitHub?.at;
+    if (row != null && session.gitHub == null) {
+      session.gitHubCheckedAt = null;
+    }
     session.looksOnGitHub = await session.database.readMeta(_lookRow) != 'no';
   }
 
@@ -201,6 +215,8 @@ final class Updater extends ChangeNotifier {
   /// Lets go of what is here of any other update than the newest one. If the same
   /// file is somewhere else now, the rest of it comes from there.
   void _compare(_Session session) {
+    // Android may still be reading the APK; compare again when it gives it back.
+    if (_install != null || _takingBack) return;
     final update = this.update;
     final isFromGitHub = this.isFromGitHub;
     // Sync is off, and may still have the one that was here last.
@@ -275,7 +291,7 @@ final class Updater extends ChangeNotifier {
 
   bool get isLooking => _session?.looking != null;
 
-  /// When GitHub has answered last. Null if it never has, or isn't asked.
+  /// When GitHub last gave a readable note. Null if it never has, or isn't asked.
   DateTime? get lookedAt => _gitHub?.at;
 
   /// Why [lookNow] got no answer the last time. Null if it did.
@@ -473,7 +489,7 @@ final class Updater extends ChangeNotifier {
   // Looking on GitHub
 
   bool _isDue(_Session session) {
-    final at = session.gitHub?.at;
+    final at = session.gitHubCheckedAt;
     if (at == null) return true;
     final past = _now().difference(at);
     // If a clock was wrong, it could be years until the next time.
@@ -510,8 +526,19 @@ final class Updater extends ChangeNotifier {
     } finally {
       looking.close();
       if (session.looking == looking) {
-        session.looking = null;
-        if (session == _session) _onChange();
+        final checkedAt = looking.hasResponse ? _now() : null;
+        if (checkedAt != null) {
+          await _write(
+            session,
+            _gitHubCheckedRow,
+            checkedAt.toUtc().toIso8601String(),
+          );
+        }
+        if (session.looking == looking) {
+          if (checkedAt != null) session.gitHubCheckedAt = checkedAt;
+          session.looking = null;
+          if (session == _session) _onChange();
+        }
       }
     }
   }
@@ -559,7 +586,7 @@ final class Updater extends ChangeNotifier {
     final session = _session;
     final note = session?.note;
     if (session == null || note == null || !session.isReady) return;
-    if (_install != null) return;
+    if (_install != null || _takingBack) return;
     final install = _install = _Install(
       note,
       isFromGitHub: session.isFromGitHub,
@@ -572,7 +599,8 @@ final class Updater extends ChangeNotifier {
       session.needsPermission = !await installer.isAllowed;
       if (session.needsPermission) {
         _install = null;
-        return _changed(session);
+        _onChange();
+        return;
       }
       final apk = _download.find(note);
       if (apk == null) throw const NotInstalled(InstallProblem.gone);
@@ -590,6 +618,7 @@ final class Updater extends ChangeNotifier {
 
   /// The result can come late, and be about something that was taken back.
   void _onNotInstalled(int id, NotInstalled reason) {
+    if (_takingBack) return;
     if (_install case final install? when install.id == id) {
       unawaited(_fail(install, reason));
     }
@@ -612,12 +641,16 @@ final class Updater extends ChangeNotifier {
 
   /// Nothing is installed any more, whatever someone answers.
   Future<void> _takeBack() async {
-    _install = null;
-    notifyListeners();
+    final install = _install;
+    _takingBack = true;
     try {
       await _installer?.giveUp();
+      if (_install == install) _install = null;
     } on NotInstalled catch (reason) {
       debugPrint('$reason');
+    } finally {
+      _takingBack = false;
+      _onChange();
     }
   }
 
@@ -676,6 +709,7 @@ final class _Session {
   // What GitHub has said last, and whether to ask it. That is only so once the
   // journal doesn't say otherwise.
   _Answer? gitHub;
+  DateTime? gitHubCheckedAt;
   bool looksOnGitHub = false;
 
   /// Someone is waiting for its answer right now.

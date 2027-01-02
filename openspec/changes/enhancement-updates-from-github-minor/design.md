@@ -99,12 +99,13 @@ What has to outlive the app goes in the `meta` table, which needs no change of t
 
 | Row | Holds |
 | --- | --- |
-| `update.github` | What GitHub has said last, and when it has answered |
+| `update.github` | The last readable note from GitHub, and when it was read |
+| `update.githubCheckedAt` | When GitHub last responded, even if it had no readable note |
 | `update.lookOnGitHub` | `no` if someone has turned it off |
 
-Neither starts with `sync.`, so they stay when sync is turned off, and aren't sent to other devices. A bad or missing answer changes neither.
+Neither starts with `sync.`, so they stay when sync is turned off, and aren't sent to other devices. A response without a readable note keeps the last valid note but updates `update.githubCheckedAt`; a failure before a response changes neither.
 
-The updater looks when a journal is open, its rows are read, the switch is on, and the last answer isn't from the last 24 hours. An answer from the future counts as none, as for "Later". A download that was wanted from GitHub goes on after an unlock, without looking first.
+The updater looks when a journal is open, its rows are read, the switch is on, and GitHub hasn't responded in the last 24 hours. A response time from the future counts as none, as for "Later". A download that was wanted from GitHub goes on after an unlock, without looking first.
 
 Two things keep a download from Google Drive safe from a release on GitHub that is older. The updater compares nothing before sync has read from the journal whether it is on, and what it knows. That takes a small getter in `Sync`. And while sync is off, a part from Google Drive stays, as before, unless GitHub has an update too.
 

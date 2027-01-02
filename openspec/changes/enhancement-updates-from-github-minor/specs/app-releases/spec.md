@@ -46,3 +46,13 @@ The release command SHALL make a note out of the APK that it has confirmed, keep
 
 - **WHEN** a release is published in a later run
 - **THEN** the note is the one that was kept with the APK, and isn't made again
+
+#### Scenario: A required note was lost
+
+- **WHEN** the tagged release includes phone update discovery, but its kept note is missing
+- **THEN** the command stops before publishing and names the note file to restore
+
+#### Scenario: A release predates phone update discovery
+
+- **WHEN** the tagged release predates phone update discovery and has no note
+- **THEN** the command can confirm and report the APK without a note

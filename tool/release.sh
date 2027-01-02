@@ -263,10 +263,24 @@ if git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
 $tagged. Raise the version in pubspec.yaml."
   git merge-base --is-ancestor "$tag" main ||
     stop "There is a tag $tag already, but on a commit that isn't in main."
+  has_note=false
+  needed="this file"
+  if git cat-file -e "$tag:lib/updates/github_releases.dart" 2> /dev/null; then
+    has_note=true
+    needed="both files"
+    restore="$copy
+$kept_note"
+  else
+    restore=$copy
+  fi
   [ -f "$copy" ] || stop "There is a release $version already. For a new one, raise the version in
-pubspec.yaml. To put that one on GitHub, get this back from your copy, as another
+pubspec.yaml. To put that one on GitHub, get $needed back from your copy, as another
 build would be another file:
-$copy"
+$restore"
+  if [ "$has_note" = true ] && [ ! -f "$kept_note" ]; then
+    stop "The note for release $version is missing. Get it back from your copy:
+$kept_note"
+  fi
   read_news "$tag"
   echo "There is a release $version already, so nothing is built. For a new one, raise the
 version in pubspec.yaml."

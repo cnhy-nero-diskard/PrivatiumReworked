@@ -877,6 +877,36 @@ void main() {
       expect(phone.installer.calls, ['prepare 5', 'commit 1']);
     });
 
+    test(
+      'a look during prepare keeps the APK until install is taken back',
+      () async {
+        final note = gitHub.release();
+        await start();
+        await phone.updater.download();
+        final preparing = Completer<void>();
+        final continuePrepare = Completer<void>();
+        phone.installer.onPrepare = (_) {
+          preparing.complete();
+          return continuePrepare.future;
+        };
+
+        final installing = phone.updater.install();
+        await preparing.future;
+        final newer = gitHub.release(version: '1.3.0', build: 6);
+        await phone.updater.lookNow();
+        expect(phone.updater.installing, '1.2.0');
+        expect(kept(), {'apk': note.size});
+
+        continuePrepare.complete();
+        await installing;
+        expect(kept(), {'apk': note.size});
+        await phone.kill();
+        await reopen();
+        expect(phone.updater.update, newer);
+        expect(kept(), isEmpty);
+      },
+    );
+
     test('it is found the next day, and asked no more than that', () async {
       gitHub.release(version: '1.1.0', build: 4);
       await start();
@@ -932,17 +962,36 @@ void main() {
       expect(phone.updater.update, isNotNull);
     });
 
+    test(
+      'a response without a note counts for timing, not as an answer',
+      () async {
+        await start();
+        expect(gitHub.looks, 1);
+        expect(phone.updater.lookedAt, isNull);
+        expect(phone.updater.hasAnswer, isFalse);
+        expect(status(), 'No answer from GitHub yet');
+
+        await reopen(after: const Duration(hours: 23));
+        expect(gitHub.looks, 1);
+        await reopen(after: const Duration(hours: 1));
+        expect(gitHub.looks, 2);
+        expect(phone.updater.lookedAt, isNull);
+        expect(phone.updater.hasAnswer, isFalse);
+      },
+    );
+
     test('a clock that was wrong does not stop it for years', () async {
+      gitHub.release();
       phone.ahead = const Duration(days: 900);
       await start();
-      gitHub.release();
+      expect(gitHub.looks, 1);
       await reopen();
-      expect(gitHub.looks, 2, reason: 'there was no answer the first time');
+      expect(gitHub.looks, 1);
       phone.ahead = Duration.zero;
       await reopen();
-      expect(gitHub.looks, 3);
+      expect(gitHub.looks, 2);
       await reopen();
-      expect(gitHub.looks, 3);
+      expect(gitHub.looks, 2);
     });
 
     test('nothing is asked while the journal is locked', () async {
@@ -974,7 +1023,8 @@ void main() {
     test('a bad answer leaves what was known', () async {
       final note = gitHub.release();
       await start();
-      for (final change in [
+      final lookedAt = phone.updater.lookedAt;
+      for (final (index, change) in [
         () => gitHub.say('not a note'),
         () => gitHub.say({...note.toJson(), 'news': 'a' * 70000}),
         () => gitHub.say({...note.toJson(), 'build': -6}),
@@ -984,14 +1034,15 @@ void main() {
         () =>
             gitHub.before = (_) =>
                 FakeGitHub.sendOn('https://example.com/note'),
-      ]) {
+      ].indexed) {
         change();
         final looks = gitHub.looks;
         await reopen(after: const Duration(days: 1));
-        // It counts as none, so the next time isn't a day away.
+        // Without an HTTP response, the next unlock tries again.
         await reopen();
-        expect(gitHub.looks, looks + 2);
+        expect(gitHub.looks, looks + (index == 5 ? 2 : 1));
         expect(phone.updater.update, note);
+        expect(phone.updater.lookedAt, lookedAt);
         expect(status(), 'Version 1.2.0 is available');
       }
     });

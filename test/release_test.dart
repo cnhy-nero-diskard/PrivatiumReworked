@@ -186,6 +186,10 @@ echo "Signer #1 certificate SHA-1 digest: $key"
     git(['tag', 'v1.0.0']);
     git(['push', '--quiet', 'origin', 'v1.0.0']);
     raise('1.1.0+4');
+    write(
+      'lib/updates/github_releases.dart',
+      '// This version finds releases.\n',
+    );
     merge('Another version');
     write('android/key.properties', 'storeFile=made up\n');
     write('.env.google', 'made up\n');
@@ -737,6 +741,11 @@ echo "Signer #1 certificate SHA-1 digest: $key"
 
     test('a release from before there were notes has none', () {
       release();
+      File('$repository/lib/updates/github_releases.dart').deleteSync();
+      commit('Before phone update notes');
+      git(['tag', '--force', 'v1.1.0']);
+      git(['push', '--quiet', 'origin', 'main']);
+      git(['push', '--quiet', '--force', 'origin', 'refs/tags/v1.1.0']);
       keptNote('1.1.0+4').deleteSync();
       for (final answer in ['yes\n', '']) {
         final text = expectPublished(answer: answer, hasNote: false);
@@ -781,6 +790,22 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       expect(changes(), isEmpty);
     });
 
+    test(
+      'a missing note for a release phones can find stops before publishing',
+      () {
+        release();
+        final note = keptNote('1.1.0+4');
+        note.deleteSync();
+
+        final (:exitCode, :text) = release(answer: 'yes\n');
+        expect(exitCode, 1, reason: text);
+        expect(text, contains('note for release 1.1.0 is missing'));
+        expect(text, contains(note.path));
+        expect(changes(), isEmpty);
+        expect(publishedNote().existsSync(), isFalse);
+      },
+    );
+
     test('a release waits for the GitHub CLI', () {
       final before = onGitHub();
       fail('gh ');
@@ -805,7 +830,12 @@ echo "Signer #1 certificate SHA-1 digest: $key"
       }
 
       git(['tag', 'v1.1.0']);
-      expectNothing([kept('1.1.0+4').path, 'another file']);
+      keptNote('1.1.0+4').writeAsStringSync('{}');
+      expectNothing([
+        kept('1.1.0+4').path,
+        keptNote('1.1.0+4').path,
+        'another file',
+      ]);
 
       kept('1.1.0+4').writeAsStringSync('1.1.0+4 ab12\n');
       git(['commit', '--quiet', '--allow-empty', '--message', 'Only here']);

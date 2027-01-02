@@ -50,7 +50,7 @@ When a journal can't be opened because a newer version of the app has changed it
 
 ### Requirement: A phone looks on GitHub once a day
 
-After an unlock, a phone SHALL look on GitHub for a newer release, unless GitHub has answered within the last 24 hours. What it has found SHALL still be known without a connection. If GitHub can't be reached, the app SHALL try again after the next unlock, and say nothing about it in the meantime.
+After an unlock, a phone SHALL look on GitHub for a newer release, unless GitHub has responded within the last 24 hours. What it has found SHALL still be known without a connection. If GitHub can't be reached before it responds, the app SHALL try again after the next unlock, and say nothing about it in the meantime. A response without a readable note SHALL leave the last readable note unchanged, count toward the 24-hour interval, and not by itself count as an answer that the app is up to date.
 
 #### Scenario: A newer release
 
@@ -64,12 +64,18 @@ After an unlock, a phone SHALL look on GitHub for a newer release, unless GitHub
 
 #### Scenario: No connection
 
-- **WHEN** GitHub can't be reached after an unlock
+- **WHEN** GitHub can't be reached before responding after an unlock
 - **THEN** nothing gets in the way, sync goes on as usual, and the next unlock tries again
+
+#### Scenario: No readable note
+
+- **WHEN** GitHub responds, but the newest release has no readable note
+- **THEN** the app keeps what it last found, and doesn't ask again for 24 hours
+- **AND** if there was no readable note before, it doesn't say that the app is up to date
 
 #### Scenario: The clock was wrong
 
-- **WHEN** the last answer seems to be from the future
+- **WHEN** the last response seems to be from the future
 - **THEN** the app looks again
 
 ### Requirement: Someone can look on GitHub at once

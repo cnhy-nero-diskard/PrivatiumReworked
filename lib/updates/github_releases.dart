@@ -61,6 +61,10 @@ final class GithubReleases implements UpdateSource {
 
   final http.Client _inner;
   bool _isClosed = false;
+  bool _hasResponse = false;
+
+  /// Whether GitHub sent any HTTP response, even one without a usable note.
+  bool get hasResponse => _hasResponse;
 
   /// What GitHub says about the newest release. Throws a [StorageException] if
   /// that is nothing, or nothing that can be true.
@@ -132,6 +136,7 @@ final class GithubReleases implements UpdateSource {
         ..headers['accept-encoding'] = 'identity';
       if (from > 0) request.headers['range'] = 'bytes=$from-';
       final answer = await _inner.send(request).timeout(_patience);
+      _hasResponse = true;
       if (!_redirects.contains(answer.statusCode)) return answer;
       _drop(answer);
       if (left == 0) throw _refused('sent on too often');
