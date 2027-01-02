@@ -327,7 +327,7 @@ final class Updater extends ChangeNotifier {
       if (getting.isStopped) return;
       await _download.get(
         note,
-        folder,
+        FolderSource(folder),
         onProgress: (arrived) {
           getting.arrived = arrived;
           _changed(session);

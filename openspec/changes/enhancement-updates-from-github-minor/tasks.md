@@ -10,9 +10,9 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 2. Asking GitHub
 
-- [ ] 2.1 Add `lib/updates/github_releases.dart` with the client and its hosts, redirects, limits and errors (design 3). Verify with a stand-in for the connection in `test/updates/github_releases_test.dart`: each answer in the table of the design, a redirect to another host, to HTTP and in a circle, an answer that is too large, and that the whole request is the same whatever is installed.
-- [ ] 2.2 Write the exception into the privacy rules of `docs/MVP_PLAN.md` (Network and Metadata), with what GitHub sees. Verify with `test/privacy_rules_test.dart`, which gets the new hosts, and a new test there that only this one file names them.
-- [ ] 2.3 Give `UpdateDownload` a source in place of the storage (design 4). Verify that all its tests pass as they are for Google Drive, and the ones about a cut-off, a damaged and a too long file for GitHub too.
+- [x] 2.1 Add `lib/updates/github_releases.dart` with the client and its hosts, redirects, limits and errors (design 3). Verify with a stand-in for the connection in `test/updates/github_releases_test.dart`: each answer in the table of the design, a redirect to another host, to HTTP and in a circle, an answer that is too large, and that the whole request is the same whatever is installed.
+- [x] 2.2 Write the exception into the privacy rules of `docs/MVP_PLAN.md` (Network and Metadata), with what GitHub sees. Verify with `test/privacy_rules_test.dart`, which gets the new hosts, and a new test there that only this one file names them.
+- [x] 2.3 Give `UpdateDownload` a source in place of the storage (design 4). Verify that all its tests pass as they are for Google Drive, and the ones about a cut-off, a damaged and a too long file for GitHub too.
 
 ## 3. Finding an update
 

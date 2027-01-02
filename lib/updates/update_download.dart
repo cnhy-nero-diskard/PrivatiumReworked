@@ -8,11 +8,39 @@ import '../sync/storage.dart';
 import '../sync/sync_files.dart';
 import 'update_note.dart';
 
+/// Where the APK of an update is.
+abstract interface class UpdateSource {
+  /// Gets the APK of [note], from the byte at [from] on. Throws a
+  /// [StorageException] if it can't, and so does what arrives.
+  Future<Download> open(UpdateNote note, {int from = 0});
+
+  /// Ends whatever is still going on, which then fails.
+  void close();
+}
+
+/// The folder that the devices of a journal share, once the Mac has sent an
+/// update there.
+final class FolderSource implements UpdateSource {
+  FolderSource(this._folder);
+
+  final SyncStorage _folder;
+
+  @override
+  Future<Download> open(UpdateNote note, {int from = 0}) async {
+    await _folder.list();
+    return _folder.download(SyncFileName.updateApk(note.build), from: from);
+  }
+
+  @override
+  void close() => _folder.close();
+}
+
 /// Gets the APK of an update onto this device, where it stays until it is
 /// installed. There is one at most.
 ///
 /// Its name has the build number and the start of its hash, so that what is here
-/// of one is never continued with another. Until all of it is here and was
+/// of one is never continued with another. It doesn't say where that came from, as
+/// the same file can go on from anywhere. Until all of it is here and was
 /// checked, it ends in .part.
 final class UpdateDownload {
   UpdateDownload(this._folder);
@@ -42,7 +70,7 @@ final class UpdateDownload {
     return apk.existsSync() ? apk : null;
   }
 
-  /// Gets what is missing of the APK of [note] out of [storage], and checks it.
+  /// Gets what is missing of the APK of [note] out of [source], and checks it.
   /// [onProgress] gets how many bytes are here.
   ///
   /// After a [StorageException], such as for a lost connection, it can go on from
@@ -50,7 +78,7 @@ final class UpdateDownload {
   /// [FileSystemException], which can be a full storage.
   Future<File> get(
     UpdateNote note,
-    SyncStorage storage, {
+    UpdateSource source, {
     void Function(int arrived)? onProgress,
   }) => _inTurn(() async {
     if (find(note) case final apk?) return apk;
@@ -58,7 +86,7 @@ final class UpdateDownload {
     final part = _partOf(note);
     try {
       await _folder.create(recursive: true);
-      await _getRest(part, note, storage, onProgress);
+      await _getRest(part, note, source, onProgress);
       if (await _hashOf(part.path) != note.sha256) throw const UpdateDamaged();
       return await part.rename(_apkOf(note).path);
     } on StorageException {
@@ -72,7 +100,7 @@ final class UpdateDownload {
   static Future<void> _getRest(
     File part,
     UpdateNote note,
-    SyncStorage storage,
+    UpdateSource source,
     void Function(int arrived)? onProgress,
   ) async {
     final file = await part.open(mode: FileMode.append);
@@ -80,11 +108,7 @@ final class UpdateDownload {
       var arrived = await file.length();
       // The app can end when only the check is missing.
       if (arrived != note.size) {
-        await storage.list();
-        final (:from, :bytes) = await storage.download(
-          SyncFileName.updateApk(note.build),
-          from: arrived,
-        );
+        final (:from, :bytes) = await source.open(note, from: arrived);
         // It may only be there from the start.
         if (from != arrived) {
           await file.truncate(from);
