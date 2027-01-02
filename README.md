@@ -206,22 +206,22 @@ git pull
 tool/release.sh
 ```
 
-It takes a few minutes, and stops at the first thing that is wrong. `main` has to be the same as on GitHub, and the version, the build number and the changelog have to be new. After [the required checks](#run-the-required-checks), it builds both apps. It confirms that they are the app with the real journal and have the new version, and that the APK is signed with the same key as the last one. Only then does it keep the APK in `~/Privatium-releases` and tag the commit.
+It takes a few minutes, and stops at the first thing that is wrong. `main` has to be the same as on GitHub, and the version, the build number and the changelog have to be new. After [the required checks](#run-the-required-checks), it builds both apps. It confirms that they are the app with the real journal and have the new version, and that the APK is signed with the same key as the last one. Only then does it keep the APK in `~/Privatium-releases`, with a small note about it, and tag the commit.
 
 If there is no earlier APK in there, it shows you the SHA-1 of the key. Compare that with the one of the Android client in your Google Cloud project, and type "yes" only if they are the same.
 
-Then it asks whether to put the release on GitHub. Until you type "yes", nothing leaves your Mac. After that, it pushes the tag, and makes a [release on GitHub](https://github.com/cnhy-nero-diskard/PrivatiumReworked/releases) with the APK that it kept, what's new and the checksum. **Anyone can download it from then on.** In the end, it downloads the APK without signing in, and compares it with yours. This needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+Then it asks whether to put the release on GitHub. Until you type "yes", nothing leaves your Mac. After that, it pushes the tag, and makes a [release on GitHub](https://github.com/cnhy-nero-diskard/PrivatiumReworked/releases) with the APK that it kept, what's new and the checksum. The note goes there too, as `update.json`, and is what phones go by. **Anyone can download the APK from then on, and phones with version 1.3.0 or later find it by themselves.** In the end, it downloads both files without signing in, and compares them with yours. This needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 
 If you want to try the APK first, or if something goes wrong on the way, run `tool/release.sh` again later. It builds nothing then, and goes on with what isn't on GitHub yet. That works until you raise the version.
 
 It doesn't send or install anything. That is left for you, and it ends with the commands for it. Keep to this order:
 
-1. [Update your phone](#update-your-phone), with the APK on GitHub or from your Mac. For the second, open the Privatium that is still on your Mac, go to Settings > Send update, and choose the APK. The app shows the version, the build number, the size and what's new, and only then sends it.
+1. [Update your phone](#update-your-phone), from GitHub or from your Mac. For the second, open the Privatium that is still on your Mac, go to Settings > Send update, and choose the APK. The app shows the version, the build number, the size and what's new, and only then sends it.
 2. Quit Privatium, and replace it with the new one.
 
 If a version syncs in a new format, the Mac would otherwise use that before your phone has anything to update to.
 
-**Your devices don't hear of a release that is only on GitHub.** Privatium never looks there, as its [privacy rules](docs/MVP_PLAN.md#privacy-rules) don't allow that. It says that there is an update once you have sent that from your Mac.
+**From version 1.3.0 on, your phone looks on GitHub for a new release by itself,** at most once a day, after you unlock your journal. Until it has that version, and for a release that isn't on GitHub, it only hears of an update that you have sent from your Mac. The app for the Mac never looks there. What GitHub sees of that is in the [privacy rules](docs/MVP_PLAN.md#privacy-rules).
 
 The Mac refuses to send an APK of another app or of a debug build, and one whose build number isn't higher than that of the last one you sent. Only the newest APK stays in the folder that your devices sync with. It isn't encrypted, because it has nothing of your journal in it. If it is gone or damaged there, you can send the very same file again from `~/Privatium-releases`. One that you build again needs a higher build number.
 
@@ -231,13 +231,15 @@ The app for the Mac is signed without an Apple account, which is enough for the 
 
 There are three ways, and all of them keep your journal: from inside the app, in the phone's browser, or with a cable.
 
-If you have sent the update from your Mac, your phone finds it with its next sync, and says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to. This works from version 1.1.0 on.
+From version 1.3.0 on, your phone finds a release on GitHub within a day, also if you don't sync. "Check now" on the page of the update, which is in Settings > About, looks at once. The switch "Look for updates on GitHub" on the same page turns that off. If you have sent the update from your Mac, your phone finds it with its next sync, which works from version 1.1.0 on. If it is in both places, it comes from your Google Drive.
 
-"Later" hides the update on the home page for a week, but not in Settings > About. If the download stops halfway, what has arrived is kept. The rest comes after the next sync, or when you press "Resume" on the page of the update if it has only paused. If it stopped because the connection dropped, reconnect and press "Try again" there instead, and it goes on from what has arrived. "Cancel" deletes the part that has arrived, and gives up on it until you press "Update" again.
+Either way, the app says so on the home page and in the settings. After "Update", it downloads the APK and checks it, saves and locks your journal, and has Android ask you whether to install it. The first time, you also have to allow Privatium to install apps, in a setting that it leads you to.
+
+"Later" hides the update on the home page for a week, but not in Settings > About. If the download stops halfway, what has arrived is kept. The rest comes after the next sync, or after the next unlock if it is from GitHub, or when you press "Resume" on the page of the update if it has only paused. If it stopped because the connection dropped, reconnect and press "Try again" there instead, and it goes on from what has arrived. "Cancel" deletes the part that has arrived, and gives up on it until you press "Update" again.
 
 Google's Play Protect may then ask whether to scan the app, as it has never seen your build before. "Scan app" sends the app to Google, but nothing of your journal. "Install without scanning" is under "More details", and wants your fingerprint or PIN. Answer before you open Privatium again, or it counts as a no, and you have to start the update once more.
 
-Without sending it from the Mac, open [the newest release](https://github.com/cnhy-nero-diskard/PrivatiumReworked/releases/latest) in the phone's browser, download the APK and open it. The first time, you have to allow the browser to install apps. Android then asks whether to update Privatium, and Play Protect may ask the same as above.
+In the phone's browser, open [the newest release](https://github.com/cnhy-nero-diskard/PrivatiumReworked/releases/latest), download the APK and open it. The first time, you have to allow the browser to install apps. Android then asks whether to update Privatium, and Play Protect may ask the same as above.
 
 With a cable, run this on the Mac:
 

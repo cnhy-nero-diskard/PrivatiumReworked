@@ -30,6 +30,22 @@ version_of_app() {
   echo "$(info CFBundleShortVersionString)+$(info CFBundleVersion)"
 }
 
+# What an APK says about itself, which aapt2 has written down in $badging.
+in_badging() { printf '%s\n' "$badging" | sed -n "$1"; }
+
+# The note about the APK in $1, which lets a phone find the release on GitHub. Its
+# fields are those of UpdateNote, in lib/updates/update_note.dart. What is there
+# now can't be changed or left out later, as any version since 1.3.0 reads it.
+note_about() {
+  jq -n --arg version "$version" --argjson build "$build" \
+    --argjson size "$(wc -c < "$1" | tr -d ' ')" \
+    --arg sha256 "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" \
+    --arg news "$news" \
+    --arg android "$(in_badging "s/^[min]*[Ss]dkVersion:'\([0-9]*\)'.*/\1/p")" \
+    '{$version, $build, $size, $sha256, $news}
+      + if $android == "" then {} else {android: ($android | tonumber)} end'
+}
+
 # What is new in this version, by the CHANGELOG.md of a commit.
 read_news() {
   news=$(git show "$1:CHANGELOG.md" |
@@ -38,22 +54,39 @@ read_news() {
   [ -n "$news" ] || stop "CHANGELOG.md doesn't say what's new in $version."
 }
 
-# Where GitHub has the APK. Nothing if the release there has none.
-url_of_apk() {
+# The names of the files that the release on GitHub has, and where they are.
+list_files() {
   gh release view "$tag" --json assets \
-    --jq ".assets[] | select(.name == \"${copy##*/}\") | .url"
+    --jq '.assets[] | "\(.name) \(.url)"'
 }
 
+# Where GitHub has the file with the name $1. Nothing if it isn't in $files.
+url_of() {
+  printf '%s\n' "$files" | while read -r name url; do
+    [ "$name" != "$1" ] || echo "$url"
+  done
+}
+
+# Whether the release on GitHub still needs the file in $1.
+is_missing() { [ -n "$1" ] && [ -z "$(url_of "${1##*/}")" ]; }
+
 # Puts on GitHub what isn't there yet: all of it, the rest of what was cut off, or
-# only the APK. Nobody else sees a new release before all of its APK is there.
+# only a file. Nobody else sees a new release before all of its files are there.
 send() {
   git push origin "refs/tags/$tag" || return 1
   case $is_draft in
     true)
-      gh release upload "$tag" "$copy" --clobber &&
+      gh release upload "$tag" "$copy" ${note:+"$note"} --clobber &&
         gh release edit "$tag" --verify-tag --draft=false --latest
       ;;
-    false) gh release upload "$tag" "$copy" ;;
+    false)
+      # The note comes last, as phones go by it.
+      for file in "$copy" "$note"; do
+        if is_missing "$file"; then
+          gh release upload "$tag" "$file" || return 1
+        fi
+      done
+      ;;
     *)
       cat > "$work/notes.md" << END
 $news
@@ -68,10 +101,15 @@ The app for the Mac isn't here, as each Mac builds its own. See [Release builds]
 
 SHA-256 of the APK: \`$(shasum -a 256 "$copy" | cut -d ' ' -f 1)\`
 END
-      gh release create "$tag" "$copy" --verify-tag --latest \
+      gh release create "$tag" "$copy" ${note:+"$note"} --verify-tag --latest \
         --title "Privatium $version" --notes-file "$work/notes.md"
       ;;
   esac
+}
+
+# Gets what is at $2 as anyone does, so without the sign-in of the GitHub CLI.
+get() {
+  curl --fail --silent --show-error --location --output "$work/$1" "$2"
 }
 
 # Asks whether the release that was kept and tagged should go on GitHub. Does what
@@ -84,19 +122,28 @@ sign in with gh auth login, and run this again."
   work=$(mktemp -d)
   trap 'rm -r "$work"' EXIT
 
+  # By the name that the app asks for. Empty for a release from before there were
+  # notes.
+  note=
+  if [ -f "$kept_note" ]; then
+    note=$work/update.json
+    cp "$kept_note" "$note"
+  fi
+
   # Empty if there is no release. A draft is one that only you can see.
   is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft \
     2> /dev/null || true)
-  url=
+  files=
   if [ "$is_draft" = false ]; then
-    url=$(url_of_apk) || stop "
-GitHub didn't say whether it has the APK of $version. Run this again."
+    files=$(list_files) || stop "
+GitHub didn't say whether it has the files of $version. Run this again."
   fi
 
-  if [ -z "$url" ]; then
+  if is_missing "$copy" || is_missing "$note"; then
     printf '
 Should it go on GitHub now? That pushes the tag %s, and anyone can download the
-APK from %s/releases then.
+APK from %s/releases then. Phones with 1.3.0 or later
+find it there by themselves.
 Type yes to go on: ' "$tag" "$page"
     read -r answer || answer=
     if [ "$answer" != yes ]; then
@@ -107,12 +154,11 @@ The APK of $version isn't on GitHub. Run this again when it should be."
     fi
     send || stop "
 Not all of Privatium $version is on GitHub. Run this again to go on from here."
-    url=$(url_of_apk) || url=
+    files=$(list_files) || files=
   fi
 
-  # As anyone gets it, so without the sign-in of the GitHub CLI.
-  if [ -z "$url" ] || ! curl --fail --silent --show-error --location \
-    --output "$work/apk" "$url"; then
+  url=$(url_of "${copy##*/}")
+  if [ -z "$url" ] || ! get apk "$url"; then
     stop "
 Privatium $version is on GitHub, but its APK couldn't be downloaded to compare it.
 Run this again for that."
@@ -122,11 +168,32 @@ What GitHub has isn't the APK that was kept here, so nobody should install it. T
 it down, and run this again:
 gh release delete $tag"
 
+  # Where the app looks. See lib/updates/github_releases.dart.
+  latest=$page/releases/latest/download/update.json
+  if [ -n "$note" ]; then
+    { get note "$latest" && cmp -s "$work/note" "$note"; } || stop "
+Privatium $version is on GitHub, but its note isn't where phones look, so none of
+them would find this release:
+$latest
+GitHub can take a moment for that, so run this again. If it still isn't there,
+take the release down, and run this once more:
+gh release delete $tag"
+  fi
+
   echo "
 Privatium $version is on GitHub, and anyone can download its APK there:
 $page/releases/tag/$tag"
-  say_what_is_left "
+  in_browser="
    - Open that page in its browser, and download the APK."
+  if [ -z "$note" ]; then
+    echo "It was made before releases had a note for phones, so they don't find it there."
+    say_what_is_left "$in_browser"
+  else
+    echo "Phones with 1.3.0 or later find it within a day, or at once with \"Check now\"."
+    say_what_is_left "
+   - Open Privatium on it, go to Settings > About, open the page of the update, and
+     press \"Check now\". That works if 1.3.0 or later is on the phone.$in_browser"
+  fi
 }
 
 # With $1 as the first way to update a phone.
@@ -136,8 +203,7 @@ What is left to do, in this order:
 
 1. Update your phone, in any of these ways:$1
    - Open the Privatium that is still on this Mac, go to Settings > Send update, and
-     choose the APK below. Only then does Privatium on the phone say that there is
-     an update.
+     choose the APK below. Privatium on the phone finds it with its next sync.
    - Over a cable, use adb install -r with it.
    $copy
 2. Only then replace that Privatium. Your journal isn't in it."
@@ -187,6 +253,7 @@ version=${full%+*}
 build=${full#*+}
 tag=v$version
 copy=$kept/Privatium-$full.apk
+kept_note=$kept/Privatium-$full.json
 
 # This very release can be there already, without being on GitHub. All of it comes
 # from the tag and the APK that was kept then, as main can have changed since.
@@ -231,6 +298,10 @@ Release builds in the README."
   stop "There is no .env.google, and the app for the Mac can't sync without \
 it. See Set up Google Drive in the README."
 
+command -v jq > /dev/null ||
+  stop "There is no jq, which makes the note about the release. macOS has it \
+from version 15 on, and brew install jq gets it for an older one."
+
 # The checks of the README. test/release_test.dart compares them.
 
 run flutter pub get
@@ -261,7 +332,8 @@ sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 tools=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -n 1)
 tools=$(dirname "$tools")
 
-in_apk=$("$tools/aapt2" dump badging "$apk" | sed -n \
+badging=$("$tools/aapt2" dump badging "$apk")
+in_apk=$(in_badging \
   "s/^package:.* versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2+\1/p")
 [ "$in_apk" = "$full" ] || stop "$apk is $in_apk, and not $full."
 in_app=$(version_of_app)
@@ -309,9 +381,13 @@ fi
 
 mkdir -p "$kept"
 cp "$apk" "$copy.new"
+note_about "$copy.new" > "$kept_note.new" || stop "
+There is no release, because its note couldn't be made."
 # Only a name for the commit. A signed one, or one with a message, would have
 # your name and address in it.
 git tag --no-sign "$tag"
+# The APK comes last, as there is only a release once that is there.
+mv "$kept_note.new" "$kept_note"
 mv "$copy.new" "$copy"
 
 echo "

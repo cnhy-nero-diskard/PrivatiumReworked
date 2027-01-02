@@ -4,9 +4,9 @@ Every task leaves the app working and the README's checks passing, so each can b
 
 ## 1. The note of a release
 
-- [ ] 1.1 Have `tool/release.sh` make the note of a confirmed APK and keep it next to that (design 2). Verify in `test/release_test.dart` that `UpdateNote.fromJson` reads it with every field right, also with quotes, line breaks and ⌘ in the changelog, and that a run that stops leaves none.
-- [ ] 1.2 Publish it as `update.json` together with the APK, also when going on after a cut-off, and compare both as anyone gets them, the note from the address that the app uses. Verify in the same file with the stand-in for GitHub, and that a release without a kept note is only checked for its APK.
-- [ ] 1.3 Say in the steps at the end, in `README.md` and in `.claude/skills/merge-pr/SKILL.md` that phones find a release on GitHub from 1.3.0 on. Verify that nothing there says any more that the app doesn't look.
+- [x] 1.1 Have `tool/release.sh` make the note of a confirmed APK and keep it next to that (design 2). Verify in `test/release_test.dart` that `UpdateNote.fromJson` reads it with every field right, also with quotes, line breaks and ⌘ in the changelog, and that a run that stops leaves none.
+- [x] 1.2 Publish it as `update.json` together with the APK, also when going on after a cut-off, and compare both as anyone gets them, the note from the address that the app uses. Verify in the same file with the stand-in for GitHub, and that a release without a kept note is only checked for its APK.
+- [x] 1.3 Say in the steps at the end, in `README.md` and in `.claude/skills/merge-pr/SKILL.md` that phones find a release on GitHub from 1.3.0 on. Verify that nothing there says any more that the app doesn't look.
 
 ## 2. Asking GitHub
 
